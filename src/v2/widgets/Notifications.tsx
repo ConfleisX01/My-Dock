@@ -104,6 +104,7 @@ export function NotificationsWidget() {
 
     return (
         <PillContainer
+            circular
             id="notifications"
             compact={<Bell className="w-5" />}
             collapsed={

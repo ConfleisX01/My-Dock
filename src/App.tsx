@@ -4,7 +4,6 @@ import { useMediaBridge } from "./features/dock/hooks/useMediaBridge";
 import { useTrackPeek } from "./features/dock/hooks/useTrackPeek";
 import { LayoutGroup } from "motion/react";
 import { Widgets } from "./v2/registry";
-import Dock from "./v2/widgets/Dock";
 
 function App() {
   useClickThrough();
@@ -20,9 +19,6 @@ function App() {
       <div className="flex w-full items-start justify-between p-2">
         <div className="flex flex-1 items-start gap-2">
           {left.map(({ id, component: C }) => <C key={id} />)}
-        </div>
-        <div className="flex justify-center">
-          <Dock />
         </div>
         <div className="flex flex-1 items-start justify-end gap-2">
           {right.map(({ id, component: C }) => <C key={id} />)}

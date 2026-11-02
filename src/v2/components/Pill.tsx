@@ -6,11 +6,10 @@ import { useWidgetsStore } from "../store/widgets.store";
 
 interface PillProps {
     id: string;
-
     collapsed: ReactNode;
     expanded: ReactNode;
-
     compact?: ReactNode;
+    circular?: boolean;
     autoCloseMs?: number;
     className?: string;
 }
@@ -18,7 +17,7 @@ interface PillProps {
 const spring = { type: "spring", duration: 0.5, bounce: 0.2 } as const;
 
 export default function PillContainer({
-    id, collapsed, expanded, compact, className = "", autoCloseMs = 3000,
+    id, collapsed, expanded, circular = false, compact, className = "", autoCloseMs = 3000,
 }: PillProps) {
     const isOpen = useWidgetsStore((s) => s.activeId === id);
     const otherOpen = useWidgetsStore((s) => s.activeId !== null && s.activeId !== id)
@@ -26,6 +25,8 @@ export default function PillContainer({
     const close = useWidgetsStore((s) => s.close);
 
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const isCircle = !isOpen && (circular || otherOpen);
 
     const clearTimer = useCallback(() => {
         if (timer.current) {
@@ -47,6 +48,12 @@ export default function PillContainer({
 
     if (otherOpen && !compact) return null;
 
+    const shape = isOpen
+        ? "p-4 w-fit"
+        : isCircle
+            ? "size-10 p-0 justify-center"
+            : "h-10 px-4 w-fit";
+
     return (
         <motion.div
             data-interactive
@@ -55,9 +62,10 @@ export default function PillContainer({
             onMouseEnter={clearTimer}
             onMouseLeave={() => isOpen && startTimer()}
             transition={{ layout: spring }}
-            style={{ borderRadius: isOpen ? 20 : 100 }}
-            className={`bg-black/50 border border-neutral-800 text-white cursor-pointer overflow-hidden ${isOpen ? "p-4 w-fit" : "px-3 py-2 h-fit"
-                } ${otherOpen ? "opacity-60" : ""} ${className}`}
+            style={{ borderRadius: isOpen ? 20 : 9999 }}
+            className={`flex items-center bg-black/50 border border-neutral-800 text-white cursor-pointer overflow-hidden ${shape} ${
+                otherOpen ? "opacity-60" : ""
+            } ${className}`}
         >
             <motion.div layout="position" className="flex items-center gap-2">
                 {isOpen ? expanded : otherOpen ? compact : collapsed}
