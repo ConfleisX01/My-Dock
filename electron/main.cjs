@@ -1,9 +1,12 @@
-const { app, BrowserWindow, screen, ipcMain, globalShortcut } = require("electron");
-const path = require("path");
+const { app, BrowserWindow, screen, ipcMain, globalShortcut, protocol, net } = require("electron");
 const { startNotificationServer, registerTestShortcut } = require("./notifications.cjs");
 const { startWindowsNotifications } = require("./windows-notifications.cjs");
 const { keepVisible } = require("./keep-visible.cjs");
 const { startWindowsMedia } = require("./windows-media.cjs");
+const steam = require("./steam.cjs");
+
+const path = require("path");
+const { pathToFileURL } = require("url");
 
 let dockWindow = null;
 let server = null;
@@ -78,7 +81,25 @@ ipcMain.on("dock:set-ignore-mouse", (event, ignore) => {
 
 ipcMain.handle("dock:media-get", () => media?.getLast() ?? null);
 
+/// Protocolo para los juegos
+protocol.registerSchemesAsPrivileged([
+    { scheme: "steam-cover", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+ipcMain.handle("launcher:get-games", () => steam.getGames());
+ipcMain.handle("launcher:launch", (_event, appid) => steam.launch(appid));
+
 app.whenReady().then(() => {
+    protocol.handle("steam-cover", async (request) => {
+        const appid = new URL(request.url).pathname.replace("/", "");
+        if (!/^\d+$/.test(appid)) return new Response("Bad request", { status: 400 });
+
+        const file = await steam.findCover(appid);
+        if (!file) return new Response("Not found", { status: 404 });
+
+        return net.fetch(pathToFileURL(file).toString());
+    });
+    
     createWindow();
     server = startNotificationServer(pushNotification);
     registerTestShortcut(pushNotification);

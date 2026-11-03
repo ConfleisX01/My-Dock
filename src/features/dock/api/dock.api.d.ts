@@ -8,6 +8,8 @@ declare global {
             onMedia: (callback: (state: DockMediaState | null) => void) => () => void;
             mediaCommand: (command: "toggle" | "next" | "previous") => void;
             getMedia: () => Promise<DockMediaState | null>;
+            getGames: () => Promise<SteamGame[]>;
+            launchGame: (appid: string) => Promise<void>;
         };
     }
 }

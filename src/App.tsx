@@ -4,12 +4,16 @@ import { useMediaBridge } from "./features/dock/hooks/useMediaBridge";
 import { useTrackPeek } from "./features/dock/hooks/useTrackPeek";
 import { LayoutGroup } from "motion/react";
 import { Widgets } from "./v2/registry";
+import { useThemeVars } from "./v2/hooks/useThemeVars";
+import { useIncomingNotifications } from "./v2/hooks/useIncomingNotifications";
 
 function App() {
   useClickThrough();
   useNotificationBridge();
   useMediaBridge();
   useTrackPeek();
+  useThemeVars();
+  useIncomingNotifications();
 
   const left = Widgets.filter((w) => w.zone === "left");
   const right = Widgets.filter((w) => w.zone === "right");

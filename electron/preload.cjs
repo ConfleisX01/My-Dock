@@ -17,4 +17,7 @@ contextBridge.exposeInMainWorld("dockApi", {
     },
 
     getMedia: () => ipcRenderer.invoke("dock:media-get"),
+
+    getGames: () => ipcRenderer.invoke("launcher:get-games"),
+    launchGame: (appid) => ipcRenderer.invoke("launcher:launch", appid),
 });

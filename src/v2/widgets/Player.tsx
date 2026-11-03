@@ -65,7 +65,7 @@ export default function PlayerWidget() {
         <PillContainer
             id="player"
             autoCloseMs={8000}
-            className={isPlaying ? "bg-white/10 border-white/20" : "bg-black/20"}
+            highlight={isPlaying}
             compact={<Music className="w-5" />}
             collapsed={
                 <div className="flex items-center gap-2">

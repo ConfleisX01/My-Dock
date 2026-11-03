@@ -1,8 +1,11 @@
+import type React from "react";
 import { ClockWidget } from "./widgets/Clock";
 import { CalendarWidget } from "./widgets/Calendar";
 import { NotificationsWidget } from "./widgets/Notifications";
-import type React from "react";
 import PlayerWidget from "./widgets/Player";
+import { ShortcutWidget } from "./widgets/Shortcut";
+import { NotificationToastWidget } from "./widgets/NotificationToast";
+import { SettingsWidget } from "./widgets/Settings";
 
 export interface WidgetDef {
     id: string;
@@ -14,5 +17,8 @@ export const Widgets: WidgetDef[] = [
     { id: "clock", zone: "left", component: ClockWidget },
     { id: "calendar", zone: "left", component: CalendarWidget },
     { id: "player", zone: "right", component: PlayerWidget },
+    { id: "launcher", zone: "right", component: ShortcutWidget },
     { id: "notifications", zone: "right", component: NotificationsWidget },
+    { id: "settings", zone: "right", component: SettingsWidget },
+    { id: "notification-toast", zone: "right", component: NotificationToastWidget },
 ];

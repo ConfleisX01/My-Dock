@@ -28,6 +28,7 @@ export function ClockWidget() {
     return (
         <PillContainer
             id="clock"
+            autoCloseMs={6000}
             compact={<Clock className="w-5" />}
             collapsed={
                 <div className="flex items-center gap-2">

@@ -11,13 +11,14 @@ interface PillProps {
     compact?: ReactNode;
     circular?: boolean;
     autoCloseMs?: number;
+    highlight?: boolean;
     className?: string;
 }
 
 const spring = { type: "spring", duration: 0.5, bounce: 0.2 } as const;
 
 export default function PillContainer({
-    id, collapsed, expanded, circular = false, compact, className = "", autoCloseMs = 3000,
+    id, collapsed, expanded, circular = false, compact, className = "", autoCloseMs = 3000, highlight = false,
 }: PillProps) {
     const isOpen = useWidgetsStore((s) => s.activeId === id);
     const otherOpen = useWidgetsStore((s) => s.activeId !== null && s.activeId !== id)
@@ -62,8 +63,10 @@ export default function PillContainer({
             onMouseEnter={clearTimer}
             onMouseLeave={() => isOpen && startTimer()}
             transition={{ layout: spring }}
-            style={{ borderRadius: isOpen ? 20 : 9999 }}
-            className={`flex items-center bg-black/50 border border-neutral-800 text-white cursor-pointer overflow-hidden ${shape} ${
+            style={{ borderRadius: isOpen ? 20 : 100 }}
+            className={`flex items-center border border-(--pill-border) text-(--pill-fg) cursor-pointer overflow-hidden transition-colors ${
+                highlight ? "bg-(--pill-highlight)" : "bg-(--pill-bg)"
+            } ${shape} ${
                 otherOpen ? "opacity-60" : ""
             } ${className}`}
         >
