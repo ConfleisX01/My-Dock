@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("dockApi", {
     setIgnoreMouseEvents: (ignore) => ipcRenderer.send("dock:set-ignore-mouse", Boolean(ignore)),
+    requestFocus: (focus) => ipcRenderer.send("dock:request-focus", Boolean(focus)),
 
     onMedia: (callback) => {
         const handler = (_event, state) => callback(state);

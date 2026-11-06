@@ -1,5 +1,6 @@
 import { useNotificationBridge } from "@/features/dock/hooks/useNotificationBridge";
 import { useClickThrough } from "./features/dock/hooks/useClickThrough";
+import { useKeyboardFocus } from "./features/dock/hooks/useKeyboardFocus";
 import { useMediaBridge } from "./features/dock/hooks/useMediaBridge";
 import { useTrackPeek } from "./features/dock/hooks/useTrackPeek";
 import { LayoutGroup } from "motion/react";
@@ -9,6 +10,7 @@ import { useIncomingNotifications } from "./v2/hooks/useIncomingNotifications";
 
 function App() {
   useClickThrough();
+  useKeyboardFocus();
   useNotificationBridge();
   useMediaBridge();
   useTrackPeek();

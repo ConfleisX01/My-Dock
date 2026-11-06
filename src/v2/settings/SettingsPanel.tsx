@@ -1,9 +1,10 @@
 "use client";
 
-import { Bell, Info, LayoutGrid, Palette, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Bell, CloudSun, Info, LayoutGrid, Palette, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { AppearanceSection } from "./sections/AppearanceSection";
 import { PlaceholderSection } from "./sections/PlaceholderSection";
+import { WeatherSection } from "./sections/WeatherSection";
 
 interface SettingsSection {
     id: string;
@@ -26,6 +27,7 @@ const SECTIONS: SettingsSection[] = [
             />
         ),
     },
+    { id: "weather", label: "Clima", icon: CloudSun, component: WeatherSection },
     {
         id: "widgets",
         label: "Widgets",

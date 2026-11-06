@@ -56,6 +56,9 @@ function createWindow() {
 
     dockWindow.setIgnoreMouseEvents(true, { forward: true });
 
+    // El foco se presta solo mientras se escribe (ver dock:request-focus); al perderlo se devuelve
+    dockWindow.on("blur", () => dockWindow?.setFocusable(false));
+
     dockWindow.loadURL("http://127.0.0.1:5173");
 
     dockWindow.once("ready-to-show", () => dockWindow.show());
@@ -77,6 +80,22 @@ ipcMain.on("dock:media-command", (_event, command) => media?.send(command));
 ipcMain.on("dock:set-ignore-mouse", (event, ignore) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     win?.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
+});
+
+// La ventana es focusable: false para no robar el foco a otras apps; un campo de texto
+// lo pide al activarse y lo libera al salir, si no el teclado nunca llega al dock
+ipcMain.on("dock:request-focus", (event, focus) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return;
+
+    if (focus) {
+        win.setFocusable(true);
+        win.focus();
+    } else if (win.isFocused()) {
+        win.blur(); // el evento "blur" vuelve a poner focusable: false
+    } else {
+        win.setFocusable(false);
+    }
 });
 
 ipcMain.handle("dock:media-get", () => media?.getLast() ?? null);
