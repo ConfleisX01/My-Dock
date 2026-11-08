@@ -3,6 +3,7 @@ const { startNotificationServer, registerTestShortcut } = require("./notificatio
 const { startWindowsNotifications } = require("./windows-notifications.cjs");
 const { keepVisible } = require("./keep-visible.cjs");
 const { startWindowsMedia } = require("./windows-media.cjs");
+const { startWindowLayer } = require("./window-layer.cjs");
 const steam = require("./steam.cjs");
 
 const path = require("path");
@@ -12,6 +13,7 @@ let dockWindow = null;
 let server = null;
 let winListener = null;
 let media = null;
+let layer = null;
 
 function sendToDock(channel, payload) {
     if (dockWindow && !dockWindow.isDestroyed()) dockWindow.webContents.send(channel, payload);
@@ -19,10 +21,10 @@ function sendToDock(channel, payload) {
 
 function createWindow() {
     const display = screen.getAllDisplays()[0] ?? screen.getPrimaryDisplay();
-    const { x, y, width } = display.workArea;
+    const { x, y, width, height } = display.workArea;
 
     const dockWidth = width;
-    const dockHeight = 600;
+    const dockHeight = height;
 
     dockWindow = new BrowserWindow({
         width: dockWidth,
@@ -39,7 +41,7 @@ function createWindow() {
         maximizable: false,
         minimizable: false,
         fullscreenable: false,
-
+        
         alwaysOnTop: true,
         skipTaskbar: true,
         focusable: false,
@@ -52,8 +54,6 @@ function createWindow() {
         },
     });
 
-    keepVisible(dockWindow);
-
     dockWindow.setIgnoreMouseEvents(true, { forward: true });
 
     // El foco se presta solo mientras se escribe (ver dock:request-focus); al perderlo se devuelve
@@ -62,7 +62,14 @@ function createWindow() {
     dockWindow.loadURL("http://127.0.0.1:5173");
 
     dockWindow.once("ready-to-show", () => dockWindow.show());
-    dockWindow.on("closed", () => (dockWindow = null));
+
+    // Se queda detrás de ventanas en pantalla completa o que tapan las islas
+    layer = startWindowLayer(dockWindow);
+    dockWindow.on("closed", () => {
+        layer?.stop();
+        layer = null;
+        dockWindow = null;
+    });
 
     dockWindow.webContents.on("did-finish-load", () => {
         if (media) sendToDock("dock:media", media.getLast()); // reenvía el estado tras recargar la UI
@@ -97,6 +104,8 @@ ipcMain.on("dock:request-focus", (event, focus) => {
         win.setFocusable(false);
     }
 });
+
+ipcMain.on("dock:islands", (_event, rects) => layer?.setIslands(rects));
 
 ipcMain.handle("dock:media-get", () => media?.getLast() ?? null);
 
@@ -137,6 +146,7 @@ app.on("will-quit", () => {
     winListener?.stop();
     server?.close();
     media?.stop();
+    layer?.stop();
 });
 
 app.on("window-all-closed", () => {
