@@ -28,7 +28,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": [
-    "src"
-, "@/components"  ]
+  "include": ["src"]
 }
