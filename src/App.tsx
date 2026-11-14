@@ -9,6 +9,7 @@ import { Widgets } from "./v2/registry";
 import { useThemeVars } from "./v2/hooks/useThemeVars";
 import { useIncomingNotifications } from "./v2/hooks/useIncomingNotifications";
 import NotificationIsland from "./v2/components/NotificationIsland";
+import GridWidgets from "./v2/widgets/GridWidgets";
 
 function App() {
   useClickThrough();
@@ -25,12 +26,17 @@ function App() {
 
   return (
     <LayoutGroup>
-      <div className="flex w-screen h-screen items-start justify-between p-2 backdrop-blur-xs">
-        <div className="flex flex-1 items-start gap-2 z-10">
-          {left.map(({ id, component: C }) => <C key={id} />)}
+      <div className="flex flex-col gap-2 w-screen h-screen items-start justify-between p-2">
+        <div className="w-full flex">
+          <div className="flex flex-1 items-start gap-2 z-10">
+            {left.map(({ id, component: C }) => <C key={id} />)}
+          </div>
+          <div className="flex flex-1 items-start justify-end gap-2 z-10">
+            {right.map(({ id, component: C }) => <C key={id} />)}
+          </div>
         </div>
-        <div className="flex flex-1 items-start justify-end gap-2 z-10">
-          {right.map(({ id, component: C }) => <C key={id} />)}
+        <div className="w-full flex-1 hidden">
+          <GridWidgets />
         </div>
 
         <NotificationIsland />

@@ -6,7 +6,7 @@ import PlayerWidget from "./widgets/Player";
 import { ShortcutWidget } from "./widgets/Shortcut";
 import { SettingsWidget } from "./widgets/Settings";
 import { WeatherWidget } from "./widgets/Weather";
-import { GroupProductionWidget } from "./widgets/Group_Production";
+import { GroupProductionWidget } from "./widgets/GroupProduction";
 
 export interface WidgetDef {
     id: string;

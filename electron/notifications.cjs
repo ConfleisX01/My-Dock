@@ -56,6 +56,7 @@ function startNotificationServer(onNotification) {
                     res.writeHead(400).end();
                     return;
                 }
+
                 onNotification(notification);
                 res.writeHead(202, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ id: notification.id }));
