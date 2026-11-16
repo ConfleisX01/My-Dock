@@ -1,34 +1,18 @@
-import { Bell, Mail, MessageCircle, MessagesSquare, Send, X, type LucideIcon } from "lucide-react";
+import { ExternalLink, Flag, X } from "lucide-react";
 import { AnimatePresence, MotionConfig, animate, useMotionValue, type MotionValue } from "motion/react";
 import * as motion from "motion/react-client";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { Button } from "@heroui/react";
+import { AppAvatar } from "@/components/notification/AppAvatar";
+import { IslandSurface } from "@/components/notification/IslandSurface";
+import { formatAgo, useAccent } from "@/components/notification/accent";
+import { openNotificationApp } from "@/lib/notifications";
+import { useNotificationMetaStore } from "@/stores/notification-meta.store";
 import { useNotificationStore } from "@/stores/notification.store";
-import type { DockNotification } from "@/types/notification";
-import { useSettingsStore } from "@/stores/settings.store";
+import { useSettingsStore, type NotificationEffect } from "@/stores/settings.store";
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
-
-// ---------------------------------------------------------------------------
-// Apariencia por aplicación de origen
-// ---------------------------------------------------------------------------
-
-interface AppStyle {
-    icon: LucideIcon;
-    color: string;
-}
-
-const APPS: (AppStyle & { match: RegExp })[] = [
-    { match: /whatsapp/i, icon: MessageCircle, color: "#22c55e" },
-    { match: /telegram/i, icon: Send, color: "#0ea5e9" },
-    { match: /discord|slack|teams/i, icon: MessagesSquare, color: "#6366f1" },
-    { match: /mail|gmail|outlook/i, icon: Mail, color: "#ef4444" },
-];
-
-const FALLBACK_APP: AppStyle = { icon: Bell, color: "#71717a" };
-
-function resolveApp(source?: string): AppStyle {
-    return (source && APPS.find((a) => a.match.test(source))) || FALLBACK_APP;
-}
+import type { DockNotification } from "@/types/notification";
 
 function initials(name: string) {
     return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
@@ -46,14 +30,15 @@ function avatarGradient(name: string) {
 // Animaciones
 // ---------------------------------------------------------------------------
 
-const spring = { type: "spring", duration: 0.55, bounce: 0.25 } as const;
+const spring = { type: "spring", duration: 0.6, bounce: 0.3 } as const;
 
+// Cae desde arriba con rebote y se aclara
 const islandMotion = {
-    initial: { opacity: 0, y: -28, scale: 0.8, filter: "blur(10px)" },
+    initial: { opacity: 0, y: -48, scale: 0.6, filter: "blur(12px)" },
     animate: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)" },
     exit: {
         opacity: 0,
-        y: -20,
+        y: -24,
         scale: 0.85,
         filter: "blur(8px)",
         transition: { duration: 0.22, ease: [0.4, 0, 1, 1] },
@@ -73,10 +58,12 @@ const contentMotion = {
 
 export function NotificationIsland() {
     const notification = useToastStore((s) => s.current);
+    const sticky = useToastStore((s) => s.sticky);
     const seq = useToastStore((s) => s.seq);
     const total = useNotificationStore((s) => s.notifications.length);
     const dismiss = useNotificationStore((s) => s.dismissNotification);
     const durationMs = useSettingsStore((s) => s.notifications.durationMs);
+    const effect = useSettingsStore((s) => s.notifications.effect);
     const openWidget = useWidgetsStore((s) => s.open);
     const closeWidget = useWidgetsStore((s) => s.close);
 
@@ -91,7 +78,7 @@ export function NotificationIsland() {
     const visible = notification !== null;
 
     useEffect(() => {
-        if (!visible) return;
+        if (!visible || sticky) return; // la prioridad espera a que la atiendas
         progress.set(1);
         const controls = animate(progress, 0, {
             duration: durationMs / 1000,
@@ -100,7 +87,7 @@ export function NotificationIsland() {
         });
         timer.current = controls;
         return () => controls.stop();
-    }, [visible, seq, durationMs, progress, closeWidget]);
+    }, [visible, sticky, seq, durationMs, progress, closeWidget]);
 
     // Pausa mientras el cursor está encima (también tras un aviso nuevo)
     useEffect(() => {
@@ -108,9 +95,11 @@ export function NotificationIsland() {
         else timer.current?.play();
     }, [hovered, seq]);
 
+    const close = () => closeWidget(TOAST_ID);
+
     return (
         <MotionConfig reducedMotion="user">
-            <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center">
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center">
                 <AnimatePresence onExitComplete={() => setHovered(false)}>
                     {notification && (
                         <Island
@@ -118,13 +107,19 @@ export function NotificationIsland() {
                             notification={notification}
                             seq={seq}
                             total={total}
+                            effect={effect}
+                            sticky={sticky}
                             expanded={expanded}
                             progress={progress}
                             onToggle={() => setExpandedSeq(expanded ? null : seq)}
                             onHoverChange={setHovered}
                             onDismiss={() => {
                                 dismiss(notification.id);
-                                closeWidget(TOAST_ID);
+                                close();
+                            }}
+                            onOpen={() => {
+                                openNotificationApp(notification);
+                                close();
                             }}
                             onShowAll={() => openWidget("notifications")}
                         />
@@ -143,18 +138,22 @@ interface IslandProps {
     notification: DockNotification;
     seq: number;
     total: number;
+    effect: NotificationEffect;
+    sticky: boolean;
     expanded: boolean;
     progress: MotionValue<number>;
     onToggle: () => void;
     onHoverChange: (hovered: boolean) => void;
     onDismiss: () => void;
+    onOpen: () => void;
     onShowAll: () => void;
 }
 
 function Island({
-    notification, seq, total, expanded, progress, onToggle, onHoverChange, onDismiss, onShowAll,
+    notification, seq, total, effect, sticky, expanded, progress, onToggle, onHoverChange, onDismiss, onOpen, onShowAll,
 }: IslandProps) {
-    const app = resolveApp(notification.source);
+    const icon = useNotificationMetaStore((s) => (notification.appId ? s.icons[notification.appId] : undefined));
+    const accent = useAccent(notification, icon);
 
     return (
         <motion.div
@@ -166,46 +165,41 @@ function Island({
             onClick={onToggle}
             onMouseEnter={() => onHoverChange(true)}
             onMouseLeave={() => onHoverChange(false)}
-            style={{ borderRadius: expanded ? 24 : 28 }}
-            className={`pointer-events-auto relative cursor-pointer overflow-hidden border border-(--pill-border) bg-(--pill-bg) text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl ${
-                expanded ? "w-[380px]" : "w-[340px]"
+            style={{ borderRadius: expanded ? 26 : 34 }}
+            className={`pointer-events-auto relative isolate cursor-pointer text-white shadow-2xl shadow-black/50 ${
+                expanded ? "w-[420px]" : "w-[380px]"
             }`}
         >
-            <AnimatePresence mode="popLayout" initial={false}>
-                <motion.div key={`${expanded ? "e" : "c"}-${seq}`} layout="position" {...contentMotion}>
-                    {expanded ? (
-                        <ExpandedView
-                            notification={notification}
-                            app={app}
-                            total={total}
-                            onDismiss={onDismiss}
-                            onShowAll={onShowAll}
-                        />
-                    ) : (
-                        <CompactView notification={notification} app={app} />
-                    )}
-                </motion.div>
-            </AnimatePresence>
+            <IslandSurface accent={accent} effect={effect} sticky={sticky} replayKey={seq}>
+                <AnimatePresence mode="popLayout" initial={false}>
+                    <motion.div key={`${expanded ? "e" : "c"}-${seq}`} layout="position" {...contentMotion}>
+                        {expanded ? (
+                            <ExpandedView
+                                notification={notification}
+                                icon={icon}
+                                accent={accent}
+                                sticky={sticky}
+                                total={total}
+                                onDismiss={onDismiss}
+                                onOpen={onOpen}
+                                onShowAll={onShowAll}
+                            />
+                        ) : (
+                            <CompactView notification={notification} icon={icon} accent={accent} sticky={sticky} seq={seq} />
+                        )}
+                    </motion.div>
+                </AnimatePresence>
 
-            {/* Tiempo restante del aviso */}
-            <motion.div
-                aria-hidden
-                className="absolute inset-x-0 bottom-0 h-0.5 origin-left opacity-70"
-                style={{ scaleX: progress, backgroundColor: app.color }}
-            />
+                {/* Tiempo restante del aviso (la prioridad no caduca) */}
+                {!sticky && (
+                    <motion.div
+                        aria-hidden
+                        className="absolute inset-x-0 bottom-0 h-[3px] origin-left"
+                        style={{ scaleX: progress, background: `linear-gradient(90deg, transparent, ${accent})` }}
+                    />
+                )}
+            </IslandSurface>
         </motion.div>
-    );
-}
-
-function AppIcon({ app, className = "" }: { app: AppStyle; className?: string }) {
-    const Icon = app.icon;
-    return (
-        <div
-            className={`flex shrink-0 items-center justify-center text-white ${className}`}
-            style={{ backgroundColor: app.color }}
-        >
-            <Icon className="size-[55%]" />
-        </div>
     );
 }
 
@@ -216,73 +210,94 @@ function CountBadge({ count }: { count?: number }) {
     );
 }
 
-function CompactView({ notification, app }: { notification: DockNotification; app: AppStyle }) {
+function PriorityBadge({ accent }: { accent: string }) {
     return (
-        <div className="flex h-[54px] items-center gap-3 pl-2 pr-4">
-            <AppIcon app={app} className="size-9 rounded-full" />
+        <span
+            className="flex items-center gap-1 rounded-full px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide"
+            style={{ background: `color-mix(in srgb, ${accent} 30%, transparent)` }}
+        >
+            <Flag className="size-2.5" />
+            Prioridad
+        </span>
+    );
+}
+
+interface ViewProps {
+    notification: DockNotification;
+    icon?: string;
+    accent: string;
+    sticky: boolean;
+}
+
+function CompactView({ notification, icon, accent, sticky, seq }: ViewProps & { seq: number }) {
+    return (
+        <div className="flex h-16 items-center gap-3 pl-3 pr-5">
+            <AppAvatar key={seq} icon={icon} source={notification.source} accent={accent} size={40} pop />
 
             <div className="min-w-0 flex-1 leading-tight">
                 <div className="flex items-center gap-1.5">
-                    <p className="truncate text-[13px] font-semibold">{notification.title}</p>
+                    <p className="truncate text-sm font-semibold">{notification.title}</p>
                     <CountBadge count={notification.count} />
                 </div>
-                {notification.message && (
-                    <p className="truncate text-xs opacity-60">{notification.message}</p>
-                )}
+                {notification.message && <p className="mt-0.5 truncate text-xs text-white/65">{notification.message}</p>}
             </div>
 
-            <div className="flex shrink-0 flex-col items-end text-[10px] leading-tight opacity-50">
-                <span className="max-w-20 truncate font-medium">{notification.source ?? "Sistema"}</span>
-                <span>ahora</span>
+            <div className="flex shrink-0 flex-col items-end gap-1 text-[10px] leading-tight">
+                {sticky ? (
+                    <PriorityBadge accent={accent} />
+                ) : (
+                    <span className="max-w-24 truncate font-semibold" style={{ color: accent }}>
+                        {notification.source ?? "Sistema"}
+                    </span>
+                )}
+                <span className="text-white/45">{formatAgo(notification.receivedAt)}</span>
             </div>
         </div>
     );
 }
 
-interface ExpandedViewProps {
-    notification: DockNotification;
-    app: AppStyle;
+function ExpandedView({ notification, icon, accent, sticky, total, onDismiss, onOpen, onShowAll }: ViewProps & {
     total: number;
     onDismiss: () => void;
+    onOpen: () => void;
     onShowAll: () => void;
-}
-
-function ExpandedView({ notification, app, total, onDismiss, onShowAll }: ExpandedViewProps) {
-    // Evita que los botones colapsen la isla
-    const action = (fn: () => void) => (e: MouseEvent) => {
-        e.stopPropagation();
-        fn();
-    };
+}) {
+    // Evita que los clics en los botones colapsen la isla
+    const stop = (e: MouseEvent) => e.stopPropagation();
+    const canOpen = !!notification.appId;
 
     return (
         <div className="flex flex-col gap-3 p-4">
             {/* Cabecera: app, hora, pendientes, cerrar */}
             <div className="flex items-center gap-2 text-[11px]">
-                <AppIcon app={app} className="size-5 rounded-md" />
-                <span className="truncate font-medium uppercase tracking-wide opacity-70">
+                <AppAvatar icon={icon} source={notification.source} accent={accent} size={20} />
+                <span className="truncate font-semibold uppercase tracking-wide" style={{ color: accent }}>
                     {notification.source ?? "Notificación"}
                 </span>
-                <span className="opacity-40">· ahora</span>
+                <span className="text-white/40">· {formatAgo(notification.receivedAt)}</span>
+                {sticky && <PriorityBadge accent={accent} />}
                 <div className="flex-1" />
                 {total > 1 && (
-                    <span className="rounded-full bg-white/10 px-2 py-0.5 tabular-nums opacity-80">
-                        +{total - 1} más
-                    </span>
+                    <span className="rounded-full bg-white/10 px-2 py-0.5 tabular-nums text-white/80">+{total - 1} más</span>
                 )}
-                <button
-                    type="button"
-                    aria-label="Cerrar"
-                    onClick={action(onDismiss)}
-                    className="rounded-full p-1 opacity-50 transition hover:bg-white/10 hover:opacity-100"
-                >
-                    <X className="size-3.5" />
-                </button>
+                <div onClick={stop}>
+                    <Button
+                        isIconOnly
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Cerrar"
+                        onPress={onDismiss}
+                        className="size-6 min-w-0 rounded-full text-white/50 hover:bg-white/10 hover:text-white"
+                    >
+                        <X className="size-3.5" />
+                    </Button>
+                </div>
             </div>
 
             {/* Cuerpo */}
             <div className="flex gap-3">
                 <div
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white shadow-inner"
+                    className="flex size-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white shadow-inner"
                     style={{ backgroundImage: avatarGradient(notification.title) }}
                 >
                     {initials(notification.title)}
@@ -293,7 +308,7 @@ function ExpandedView({ notification, app, total, onDismiss, onShowAll }: Expand
                         <CountBadge count={notification.count} />
                     </div>
                     {notification.message && (
-                        <p className="mt-0.5 line-clamp-4 whitespace-pre-line text-sm leading-snug opacity-70">
+                        <p className="mt-0.5 line-clamp-4 whitespace-pre-line text-sm leading-snug text-white/70">
                             {notification.message}
                         </p>
                     )}
@@ -301,22 +316,38 @@ function ExpandedView({ notification, app, total, onDismiss, onShowAll }: Expand
             </div>
 
             {/* Acciones */}
-            <div className="grid grid-cols-2 gap-2">
-                <button
-                    type="button"
-                    onClick={action(onDismiss)}
-                    className="rounded-full bg-white/10 py-1.5 text-xs font-medium transition-colors hover:bg-white/20"
+            <div className={`grid gap-2 ${canOpen ? "grid-cols-3" : "grid-cols-2"}`} onClick={stop}>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
+                    onPress={onDismiss}
+                    className="h-8 rounded-full bg-white/10 text-xs text-white hover:bg-white/20"
                 >
                     Descartar
-                </button>
-                <button
-                    type="button"
-                    onClick={action(onShowAll)}
-                    className="rounded-full py-1.5 text-xs font-medium text-white transition hover:brightness-110"
-                    style={{ backgroundColor: app.color }}
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
+                    onPress={onShowAll}
+                    className="h-8 rounded-full bg-white/10 text-xs text-white hover:bg-white/20"
                 >
                     Ver todas
-                </button>
+                </Button>
+                {canOpen && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        fullWidth
+                        onPress={onOpen}
+                        className="h-8 gap-1.5 rounded-full text-xs font-semibold text-black hover:brightness-110"
+                        style={{ backgroundColor: accent }}
+                    >
+                        <ExternalLink className="size-3.5" />
+                        Abrir
+                    </Button>
+                )}
             </div>
         </div>
     );

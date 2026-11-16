@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button"
+import { Button } from "@heroui/react"
 
 const RADIUS = 74
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS // ≈ 465

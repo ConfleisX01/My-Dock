@@ -9,6 +9,8 @@ import { useNotificationBridge } from "@/hooks/useNotificationBridge";
 import { useThemeVars } from "@/hooks/useThemeVars";
 import { WidgetGrid } from "@/widgets/grid/WidgetGrid";
 import { PILL_WIDGETS } from "@/widgets/registry";
+import { ScreenPanel } from "./components/ScreenPanel";
+import { IslandBoundary } from "./components/IslandBoundary";
 
 const LEFT_WIDGETS = PILL_WIDGETS.filter((w) => w.zone === "left");
 const RIGHT_WIDGETS = PILL_WIDGETS.filter((w) => w.zone === "right");
@@ -27,20 +29,22 @@ function App() {
 
   return (
     <LayoutGroup>
-      <div className="flex flex-col gap-2 w-screen h-screen items-start justify-between p-2">
-        <div className="w-full flex">
+      <div className="flex flex-col gap-2 w-screen h-screen items-start justify-between">
+        <div className="w-full flex p-2">
           <div className="flex flex-1 items-start gap-2 z-10">
-            {LEFT_WIDGETS.map(({ id, component: Widget }) => <Widget key={id} />)}
+            {LEFT_WIDGETS.map(({ id, component: Widget }) => <IslandBoundary key={id} name={id}><Widget /></IslandBoundary>)}
           </div>
           <div className="flex flex-1 items-start justify-end gap-2 z-10">
-            {RIGHT_WIDGETS.map(({ id, component: Widget }) => <Widget key={id} />)}
+            {RIGHT_WIDGETS.map(({ id, component: Widget }) => <IslandBoundary key={id} name={id}><Widget /></IslandBoundary>)}
           </div>
         </div>
         <div className="w-full flex-1 hidden">
           <WidgetGrid />
         </div>
 
-        <NotificationIsland />
+        <IslandBoundary name="notification-island"><NotificationIsland /></IslandBoundary>
+
+        <IslandBoundary name="screen-panel"><ScreenPanel /></IslandBoundary>
       </div>
     </LayoutGroup>
   );

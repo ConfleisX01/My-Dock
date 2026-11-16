@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button"
+import { Button } from "@heroui/react"
 import { ChevronLeft, ChevronRight, Cpu, Gamepad2, Timer } from "lucide-react"
 import { GridCard } from "@/components/GridCard"
 import { CalendarTile } from "./CalendarTile"
@@ -36,10 +36,10 @@ export function WidgetGrid() {
                 colSpan={2}
                 action={
                     <>
-                        <Button variant="ghost" size="icon" className="size-8" aria-label="Mes anterior">
+                        <Button variant="ghost" size="sm" isIconOnly aria-label="Mes anterior">
                             <ChevronLeft className="size-4" />
                         </Button>
-                        <Button variant="ghost" size="icon" className="size-8" aria-label="Mes siguiente">
+                        <Button variant="ghost" size="sm" isIconOnly aria-label="Mes siguiente">
                             <ChevronRight className="size-4" />
                         </Button>
                     </>

@@ -7,7 +7,9 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-helper
+# Helper .NET: se versiona el código, no lo compilado
+helper/bin
+helper/obj
 node_modules
 dist
 dist-ssr

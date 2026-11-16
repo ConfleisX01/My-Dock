@@ -1,5 +1,3 @@
-const { helperPath, spawnHelper, fs } = require("./helper-process.cjs");
-
 const COMMANDS = new Set(["toggle", "next", "previous"]);
 const STATUSES = new Set(["playing", "paused", "stopped"]);
 
@@ -29,40 +27,30 @@ function sanitize(state) {
 }
 
 /**
- * Lee lo que se reproduce en Windows y avisa con onChange(state | null).
+ * Lee lo que se reproduce en Windows (módulo "media" del helper compartido)
+ * y avisa con onChange(state | null).
  * Devuelve { send(command), getLast(), stop() }.
  */
-function startWindowsMedia(onChange) {
+function startWindowsMedia(hub, onChange) {
     const noop = { send() {}, getLast: () => null, stop() {} };
 
-    if (process.platform !== "win32") return noop;
-
-    const exe = helperPath();
-    if (!fs.existsSync(exe)) {
-        console.warn(`[dock] helper no encontrado: ${exe} (¿ejecutaste helper/build.ps1?)`);
-        return noop;
-    }
+    if (!hub.available) return noop;
 
     let last = null;
 
-    const helper = spawnHelper({
-        exe,
-        args: ["--media"],
-        label: "media",
-        onMessage(msg) {
-            if (msg.type !== "media") return;
-            last = sanitize(msg.state);
-            onChange(last);
-        },
+    const off = hub.on("media", (msg) => {
+        if (msg.type !== "media") return;
+        last = sanitize(msg.state);
+        onChange(last);
     });
 
     return {
         send(command) {
             // Lista blanca: nunca se escribe en el helper algo que no sea un comando conocido
-            if (COMMANDS.has(command)) helper.send(command);
+            if (COMMANDS.has(command)) hub.send("media", command);
         },
         getLast: () => last,
-        stop: () => helper.stop(),
+        stop: off,
     };
 }
 

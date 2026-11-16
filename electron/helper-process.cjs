@@ -37,7 +37,7 @@ function spawnHelper({
         }
 
         if (msg.type === "status") {
-            console.log(`[dock] ${label} (${msg.status}): ${msg.message}`);
+            console.log(`[dock] ${msg.source ?? label} (${msg.status}): ${msg.message}`);
             if (msg.status === "ready") restarts = 0;
         }
         onMessage?.(msg);

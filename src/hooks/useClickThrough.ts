@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 
 // Todo lo que deba recibir clics debe estar dentro de un elemento que cumpla este selector.
-// Los portales de shadcn/Radix (tooltips, menús) se renderizan fuera del dock, por eso se incluyen.
-const INTERACTIVE_SELECTOR = "[data-interactive], [data-radix-popper-content-wrapper]";
+// Los popovers de HeroUI/React Aria (menús, selects, etc.) se renderizan en un portal fuera del dock
+// y llevan el atributo data-trigger, por eso se incluyen.
+const INTERACTIVE_SELECTOR = "[data-interactive], [data-trigger]";
 
 export function useClickThrough() {
     useEffect(() => {

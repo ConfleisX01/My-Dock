@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { useState, type ComponentType } from "react";
+import { Button } from "@heroui/react";
 
 export interface PanelSection {
     id: string;
@@ -21,17 +22,19 @@ export function SectionedPanel({ title, sections }: { title: string; sections: P
                     {title}
                 </p>
                 {sections.map(({ id, label, icon: Icon }) => (
-                    <button
+                    <Button
                         key={id}
-                        type="button"
-                        onClick={() => setActiveId(id)}
-                        className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${
+                        variant="ghost"
+                        size="sm"
+                        fullWidth
+                        onPress={() => setActiveId(id)}
+                        className={`h-auto justify-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-normal transition-colors ${
                             id === activeId ? "bg-white/10 text-white" : "text-white/60 hover:bg-white/5 hover:text-white"
                         }`}
                     >
                         <Icon className="size-3.5 shrink-0" />
                         {label}
-                    </button>
+                    </Button>
                 ))}
             </nav>
 

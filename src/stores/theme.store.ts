@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { dockStorage } from "@/lib/storage";
 import { DEFAULT_PRESET, PRESETS, type PillTheme } from "@/lib/themes";
 
 interface ThemeState {
@@ -22,6 +23,6 @@ export const useThemeStore = create<ThemeState>()(
             },
             reset: () => set({ pill: DEFAULT_PRESET.pill, presetId: DEFAULT_PRESET.id }),
         }),
-        { name: "my-dock:theme" }
+        { name: "my-dock:theme", storage: dockStorage }
     )
 );

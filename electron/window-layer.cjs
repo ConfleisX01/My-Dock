@@ -1,5 +1,4 @@
 const { screen } = require("electron");
-const { helperPath, spawnHelper, fs } = require("./helper-process.cjs");
 
 // Escritorio y barra de tareas: con ellos activos el dock vuelve a estar encima
 const SHELL_CLASSES = new Set(["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"]);
@@ -23,19 +22,16 @@ const intersects = (a, b) =>
  * Manda el dock detrás de la ventana activa cuando está en pantalla completa o tapa alguna isla,
  * y lo devuelve encima cuando esa ventana se mueve, se cierra o se activa otra que no estorba.
  *
+ * Usa el módulo "window" del helper compartido (ver helper-hub.cjs).
  * Devuelve { setIslands(rects), stop() }. `rects` son las islas en coordenadas del contenido
  * de la ventana (DIP), tal como las da getBoundingClientRect en la UI.
  */
-function startWindowLayer(win) {
+function startWindowLayer(win, hub) {
     const noop = { setIslands() {}, stop() {} };
 
     if (process.platform !== "win32") return noop;
 
-    const exe = helperPath();
-    if (!fs.existsSync(exe)) {
-        console.warn(`[dock] helper no encontrado: ${exe} (¿ejecutaste helper/build.ps1?)`);
-        return noop;
-    }
+    if (!hub.available) return noop;
 
     const dockHwnd = win.getNativeWindowHandle().readBigUInt64LE(0).toString();
 
@@ -67,7 +63,7 @@ function startWindowLayer(win) {
         if (goBehind) {
             if (behind && behindOf === fg.hwnd) return;
             win.setAlwaysOnTop(false);
-            helper.send(`below ${dockHwnd} ${fg.hwnd}`); // sin esto quedaría encima de la ventana activa
+            hub.send("window", `below ${dockHwnd} ${fg.hwnd}`); // sin esto quedaría encima de la ventana activa
             behind = true;
             behindOf = fg.hwnd;
         } else if (behind) {
@@ -77,15 +73,10 @@ function startWindowLayer(win) {
         }
     };
 
-    const helper = spawnHelper({
-        exe,
-        args: ["--window"],
-        label: "window",
-        onMessage(msg) {
-            if (msg.type !== "foreground") return;
-            foreground = msg.window && typeof msg.window === "object" ? msg.window : null;
-            apply();
-        },
+    const off = hub.on("window", (msg) => {
+        if (msg.type !== "foreground") return;
+        foreground = msg.window && typeof msg.window === "object" ? msg.window : null;
+        apply();
     });
 
     return {
@@ -98,7 +89,7 @@ function startWindowLayer(win) {
                 .map((r) => ({ x: x + r.x, y: y + r.y, width: r.width, height: r.height }));
             apply();
         },
-        stop: () => helper.stop(),
+        stop: off,
     };
 }
 

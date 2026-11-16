@@ -1,5 +1,6 @@
 import { Check, LoaderCircle, LocateFixed, MapPin, Search } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@heroui/react";
 import { useCitySearch } from "@/hooks/useCitySearch";
 import { placeLabel, type WeatherLocation } from "@/lib/weather";
 import { useSettingsStore } from "@/stores/settings.store";
@@ -42,11 +43,13 @@ export function CitySearch({ onDone, autoFocus }: { onDone?: () => void; autoFoc
 
             <div className="flex flex-col">
                 {results.map((city) => (
-                    <button
+                    <Button
                         key={`${city.latitude},${city.longitude}`}
-                        type="button"
-                        onClick={() => choose(city)}
-                        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-white/10"
+                        variant="ghost"
+                        size="sm"
+                        fullWidth
+                        onPress={() => choose(city)}
+                        className="h-auto justify-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-normal hover:bg-white/10"
                     >
                         <MapPin className="size-3.5 shrink-0 text-white/40" />
                         <span className="min-w-0 flex-1 truncate">
@@ -54,21 +57,23 @@ export function CitySearch({ onDone, autoFocus }: { onDone?: () => void; autoFoc
                             <span className="text-white/40"> · {placeLabel(city)}</span>
                         </span>
                         {sameLocation(selected, city) && <Check className="size-3.5 shrink-0" />}
-                    </button>
+                    </Button>
                 ))}
 
                 {empty && <p className="px-2 py-1.5 text-xs text-white/40">Sin resultados para “{query.trim()}”</p>}
                 {error && <p className="px-2 py-1.5 text-xs text-white/40">No se pudo buscar, revisa tu conexión</p>}
 
                 {selected && results.length === 0 && (
-                    <button
-                        type="button"
-                        onClick={() => choose(null)}
-                        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-white/60 hover:bg-white/10 hover:text-white"
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        fullWidth
+                        onPress={() => choose(null)}
+                        className="h-auto justify-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-normal text-white/60 hover:bg-white/10 hover:text-white"
                     >
                         <LocateFixed className="size-3.5 shrink-0" />
                         Usar ubicación automática
-                    </button>
+                    </Button>
                 )}
             </div>
         </div>

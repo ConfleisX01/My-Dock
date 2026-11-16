@@ -1,10 +1,11 @@
-import { useState, type SubmitEvent } from "react";
-import { addDays, format, isBefore, isToday, isTomorrow, parseISO, startOfToday } from "date-fns";
+import { useMemo, useState, type SubmitEvent } from "react";
+import { format, isBefore, isToday, isTomorrow, parseISO, startOfToday } from "date-fns";
 import { es } from "date-fns/locale";
+import { getLocalTimeZone, parseDate, today, type CalendarDate } from "@internationalized/date";
 import { CalendarDays, Check, Plus, Trash2 } from "lucide-react";
-import { Calendar } from "@/components/ui/calendar";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Button, InputGroup, Popover } from "@heroui/react";
+import { DateCalendar } from "@/components/DateCalendar";
+import { usePillOwner } from "@/components/pill-owner";
 import { useTodo, type Task } from "@/hooks/useTodo";
 import { SectionHeader } from "./SectionHeader";
 
@@ -13,9 +14,8 @@ interface TodoSectionProps {
     description: string;
 }
 
-// Las fechas se guardan como "YYYY-MM-DD" (ver todo.store)
-const toDueDate = (d: Date) => format(d, "yyyy-MM-dd");
-
+// Las fechas se guardan como "YYYY-MM-DD" (ver todo.store), que es justo el formato
+// de CalendarDate.toString() / parseDate()
 function formatDue(dueDate: string) {
     const d = parseISO(dueDate);
     if (isToday(d)) return "Hoy";
@@ -25,44 +25,45 @@ function formatDue(dueDate: string) {
 
 // Contenido del popover de fecha: calendario y atajos rápidos
 function DuePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-    const selected = value ? parseISO(value) : undefined;
-    const pick = (d: Date | undefined) => onChange(d ? toDueDate(d) : "");
+    const selected = value ? parseDate(value) : null;
+    const pick = (d: CalendarDate | null) => onChange(d ? d.toString() : "");
+    // React Aria compara minValue por identidad: debe ser estable entre renders
+    const todayDate = useMemo(() => today(getLocalTimeZone()), []);
 
     return (
         <div className="flex flex-col items-center gap-2">
-            <Calendar
-                mode="single"
-                selected={selected}
-                onSelect={pick}
-                defaultMonth={selected}
-                disabled={{ before: startOfToday() }}
-                locale={es}
-                weekStartsOn={1}
-                showOutsideDays={false}
+            <DateCalendar
+                aria-label="Fecha límite"
+                value={selected}
+                onChange={pick}
+                minValue={todayDate}
+                firstDayOfWeek="mon"
                 className="bg-transparent p-0 text-xs"
             />
             <div className="flex w-full gap-1 text-[11px]">
                 {[
-                    { label: "Hoy", date: startOfToday() },
-                    { label: "Mañana", date: addDays(startOfToday(), 1) },
+                    { label: "Hoy", date: todayDate },
+                    { label: "Mañana", date: todayDate.add({ days: 1 }) },
                 ].map(({ label, date }) => (
-                    <button
+                    <Button
                         key={label}
-                        type="button"
-                        onClick={() => pick(date)}
-                        className="flex-1 rounded-lg px-2 py-1 text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+                        variant="ghost"
+                        size="sm"
+                        onPress={() => pick(date)}
+                        className="h-7 flex-1 rounded-lg px-2 text-[11px] font-normal text-white/60 hover:bg-white/10 hover:text-white"
                     >
                         {label}
-                    </button>
+                    </Button>
                 ))}
                 {value && (
-                    <button
-                        type="button"
-                        onClick={() => pick(undefined)}
-                        className="flex-1 rounded-lg px-2 py-1 text-white/60 transition-colors hover:bg-white/10 hover:text-red-400"
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onPress={() => pick(null)}
+                        className="h-7 flex-1 rounded-lg px-2 text-[11px] font-normal text-white/60 hover:bg-white/10 hover:text-red-400"
                     >
                         Sin fecha
-                    </button>
+                    </Button>
                 )}
             </div>
         </div>
@@ -74,16 +75,17 @@ function TaskItem({ task, onToggle, onRemove }: { task: Task; onToggle: () => vo
 
     return (
         <li className="group flex items-center gap-2 px-3 py-2 text-xs">
-            <button
-                type="button"
-                onClick={onToggle}
+            <Button
+                isIconOnly
+                variant="ghost"
+                onPress={onToggle}
                 aria-label={task.done ? "Marcar como pendiente" : "Marcar como completada"}
-                className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                    task.done ? "border-white/60 bg-white/60 text-black" : "border-white/30 hover:border-white/60"
+                className={`size-4 min-w-0 shrink-0 rounded-full border p-0 transition-colors ${
+                    task.done ? "border-white/60 bg-white/60 text-black hover:bg-white/60" : "border-white/30 hover:border-white/60"
                 }`}
             >
                 {task.done && <Check className="size-3" strokeWidth={3} />}
-            </button>
+            </Button>
 
             <span className={`min-w-0 flex-1 truncate ${task.done ? "text-white/30 line-through" : "text-white/80"}`}>
                 {task.title}
@@ -95,14 +97,16 @@ function TaskItem({ task, onToggle, onRemove }: { task: Task; onToggle: () => vo
                 </span>
             )}
 
-            <button
-                type="button"
-                onClick={onRemove}
+            <Button
+                isIconOnly
+                variant="ghost"
+                size="sm"
+                onPress={onRemove}
                 aria-label="Eliminar tarea"
-                className="shrink-0 text-white/30 opacity-0 transition hover:text-red-400 group-hover:opacity-100 focus-visible:opacity-100"
+                className="size-6 min-w-0 shrink-0 text-white/30 opacity-0 transition hover:text-red-400 group-hover:opacity-100 data-[focus-visible=true]:opacity-100"
             >
                 <Trash2 className="size-3.5" />
-            </button>
+            </Button>
         </li>
     );
 }
@@ -113,6 +117,8 @@ export function TodoSection({ title, description }: TodoSectionProps) {
     const [pickerOpen, setPickerOpen] = useState(false);
 
     const { tasks, pendingCount, completedCount, addTask, toggleTask, removeTask, clearCompleted } = useTodo();
+    // El selector de fecha vive en un portal: marcarlo como de la píldora evita que se cierre al usarlo
+    const pillOwner = usePillOwner();
 
     const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -135,42 +141,55 @@ export function TodoSection({ title, description }: TodoSectionProps) {
             <form onSubmit={handleSubmit} className="flex flex-col gap-2">
                 <div className="flex items-center gap-1.5">
                     <InputGroup className="min-w-0 flex-1">
-                        <InputGroupInput
+                        <InputGroup.Input
+                            aria-label="Nueva tarea"
                             placeholder="Hoy toca..."
                             value={taskTitle}
                             onChange={(e) => setTaskTitle(e.target.value)}
                         />
-                        <InputGroupAddon align="inline-end">
-                            <InputGroupButton type="submit" size="icon-xs" disabled={!taskTitle.trim()} title="Añadir tarea">
-                                <Plus />
-                            </InputGroupButton>
-                        </InputGroupAddon>
+                        <InputGroup.Suffix>
+                            <Button
+                                type="submit"
+                                variant="ghost"
+                                size="sm"
+                                isIconOnly
+                                isDisabled={!taskTitle.trim()}
+                                aria-label="Añadir tarea"
+                            >
+                                <Plus className="size-4" />
+                            </Button>
+                        </InputGroup.Suffix>
                     </InputGroup>
 
-                    <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-                        <PopoverTrigger
-                            type="button"
-                            title={dueDate ? "Cambiar fecha" : "Añadir fecha"}
-                            className={`flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs transition-colors ${
+                    <Popover isOpen={pickerOpen} onOpenChange={setPickerOpen}>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={dueDate ? "Cambiar fecha" : "Añadir fecha"}
+                            className={`shrink-0 gap-1 px-2 text-xs ${
                                 pickerOpen || dueDate
                                     ? "border-white/20 bg-white/10 text-white"
-                                    : "border-input text-white/60 hover:bg-white/5 hover:text-white"
+                                    : "text-white/60 hover:bg-white/5 hover:text-white"
                             }`}
                         >
                             <CalendarDays className="size-3.5" />
                             {dueDate && formatDue(dueDate)}
-                        </PopoverTrigger>
+                        </Button>
 
                         {/* Se renderiza en un portal fuera de la píldora: data-interactive hace que
-                            useClickThrough deje pasar los clics, y los colores siguen el tema de la píldora */}
-                        <PopoverContent
+                            useClickThrough deje pasar los clics, pillOwner que cuente como parte de la
+                            píldora (no se cierra al usarlo) y los colores siguen el tema de la píldora */}
+                        <Popover.Content
                             data-interactive
-                            align="end"
-                            sideOffset={6}
-                            className="w-auto cursor-default rounded-2xl border border-(--pill-border) bg-(--pill-bg) p-2 text-(--pill-fg) ring-0 backdrop-blur-xl"
+                            {...pillOwner}
+                            placement="bottom end"
+                            offset={6}
+                            className="w-auto cursor-default rounded-2xl border border-(--pill-border) bg-(--pill-bg) p-2 text-(--pill-fg) backdrop-blur-xl"
                         >
-                            <DuePicker value={dueDate} onChange={changeDueDate} />
-                        </PopoverContent>
+                            <Popover.Dialog aria-label="Elegir fecha límite">
+                                <DuePicker value={dueDate} onChange={changeDueDate} />
+                            </Popover.Dialog>
+                        </Popover.Content>
                     </Popover>
                 </div>
             </form>
@@ -195,9 +214,14 @@ export function TodoSection({ title, description }: TodoSectionProps) {
                             {pendingCount} {pendingCount === 1 ? "pendiente" : "pendientes"}
                         </span>
                         {completedCount > 0 && (
-                            <button type="button" onClick={clearCompleted} className="hover:text-white">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onPress={clearCompleted}
+                                className="h-6 px-2 text-[11px] font-normal text-white/40 hover:text-white"
+                            >
                                 Limpiar completadas
-                            </button>
+                            </Button>
                         )}
                     </div>
                 </>

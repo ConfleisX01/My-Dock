@@ -33,6 +33,8 @@ function normalize(raw, defaults = {}) {
         title: title || "Nueva notificación",
         source: source || defaults.source || "Sistema",
         message,
+        receivedAt: Date.now(),
+        origin: defaults.origin || "local",
     };
 }
 
@@ -228,7 +230,10 @@ function startNotificationServer(onNotification) {
                 return;
             }
 
-            const notification = normalize(raw, { source: local ? "Sistema" : "Red local" });
+            const notification = normalize(raw, {
+                source: local ? "Sistema" : "Red local",
+                origin: local ? "local" : "network",
+            });
             if (!notification) {
                 send(res, 400, { error: "Falta title o message" });
                 return;

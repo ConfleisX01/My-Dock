@@ -95,7 +95,6 @@ export function LauncherWidget() {
         <PillContainer
             id="launcher"
             circular
-            autoCloseMs={6000}
             collapsed={<Gamepad2Icon className="w-5" />}
             compact={<Gamepad2Icon className="w-5" />}
             expanded={<GamesGrid />}

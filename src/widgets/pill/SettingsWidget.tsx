@@ -1,16 +1,23 @@
 import { Settings } from "lucide-react";
 import { PillContainer } from "@/components/PillContainer";
-import { SettingsPanel } from "@/components/SettingsPanel";
+import { useScreenPanelStore } from "@/stores/screen-panel.store";
+import { useWidgetsStore } from "@/stores/widgets.store";
 
+// La configuración se abre en el ScreenPanel, no dentro de la píldora
 export function SettingsWidget() {
+    const openPanel = useScreenPanelStore((s) => s.open);
+    const closeWidgets = useWidgetsStore((s) => s.close);
+
     return (
         <PillContainer
             id="settings"
             circular
-            autoCloseMs={0} // los diálogos nativos (selector de color, archivos) sacan el ratón de la píldora
             collapsed={<Settings className="w-5" />}
             compact={<Settings className="w-5" />}
-            expanded={<SettingsPanel />}
+            onPress={() => {
+                closeWidgets(); // cierra la píldora que estuviera abierta
+                openPanel();
+            }}
         />
     );
 }

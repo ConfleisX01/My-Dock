@@ -85,7 +85,6 @@ export function WeatherWidget() {
     return (
         <PillContainer
             id="weather"
-            autoCloseMs={10000}
             compact={<Icon className={iconClass} />}
             collapsed={
                 <div className="flex items-center gap-2">

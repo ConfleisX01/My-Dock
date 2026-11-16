@@ -1,9 +1,9 @@
 import { CalendarIcon } from "lucide-react";
 import { useState } from "react";
-import { es } from "react-day-picker/locale";
+import { getLocalTimeZone, today } from "@internationalized/date";
 import { PillContainer } from "@/components/PillContainer";
+import { DateCalendar } from "@/components/DateCalendar";
 import { useNow } from "@/hooks/useNow";
-import { Calendar } from "@/components/ui/calendar";
 
 const shortDate = new Intl.DateTimeFormat("es-MX", {
     weekday: "short",
@@ -13,8 +13,7 @@ const shortDate = new Intl.DateTimeFormat("es-MX", {
 
 export function CalendarWidget() {
     const now = useNow();
-    const [date, setDate] = useState<Date | undefined>(() => new Date());
-    const [month, setMonth] = useState<Date>(() => new Date());
+    const [date, setDate] = useState(() => today(getLocalTimeZone()));
 
     return (
         <PillContainer
@@ -33,16 +32,11 @@ export function CalendarWidget() {
                     className="flex cursor-default flex-col items-center gap-2"
                     onClick={(e) => e.stopPropagation()}
                 >
-                    <Calendar
-                        mode="single"
-                        selected={date}
-                        onSelect={setDate}
-                        month={month}
-                        onMonthChange={setMonth}
-                        locale={es}
-                        weekStartsOn={1}
-                        showOutsideDays={false}
-                        captionLayout="label"
+                    <DateCalendar
+                        aria-label="Calendario"
+                        value={date}
+                        onChange={setDate}
+                        firstDayOfWeek="mon"
                         className="bg-transparent p-0 text-sm"
                     />
                 </div>

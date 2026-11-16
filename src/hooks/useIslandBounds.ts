@@ -2,6 +2,8 @@ import { useEffect } from "react";
 
 // Mismo criterio que useClickThrough: lo que recibe clics es lo que cuenta como "isla"
 const ISLAND_SELECTOR = "[data-interactive], [data-radix-popper-content-wrapper]";
+// Capas modales (ScreenPanel) que no cuentan: mientras están abiertas el dock debe seguir encima
+const EXCLUDE_SELECTOR = "[data-island-exclude]";
 
 /**
  * Informa a Electron de dónde están las islas para que el dock se quede detrás de la
@@ -14,6 +16,7 @@ export function useIslandBounds() {
 
         const report = () => {
             const rects = Array.from(document.querySelectorAll(ISLAND_SELECTOR))
+                .filter((el) => !el.closest(EXCLUDE_SELECTOR))
                 .map((el) => el.getBoundingClientRect())
                 .filter((r) => r.width > 0 && r.height > 0)
                 .map((r) => ({

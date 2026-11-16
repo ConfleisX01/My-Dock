@@ -44,7 +44,6 @@ export function ProductivityWidget() {
         <PillContainer
             id="productivity"
             circular
-            autoCloseMs={0} // no cerrar mientras se escribe una tarea o se elige una fecha
             collapsed={<Component className="w-5" />}
             compact={<Component className="w-5" />}
             expanded={<SectionedPanel title="Productividad" sections={SECTIONS} />}

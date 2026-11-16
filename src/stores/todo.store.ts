@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { dockStorage } from "@/lib/storage";
 
 export interface Task {
     id: string;
@@ -33,6 +34,6 @@ export const useTodoStore = create<TodoState>()(
             removeTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
             clearCompleted: () => set((s) => ({ tasks: s.tasks.filter((t) => !t.done) })),
         }),
-        { name: "my-dock:todo" }
+        { name: "my-dock:todo", storage: dockStorage }
     )
 );

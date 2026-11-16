@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button"
+import { Button } from "@heroui/react"
 import { Headphones, Music, Pause, Repeat, Shuffle, SkipBack, SkipForward, Volume2 } from "lucide-react"
 
 export function MediaTile() {

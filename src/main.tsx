@@ -1,10 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { I18nProvider } from "react-aria-components";
 import "./index.css";
 import App from "./App.tsx";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {/* Idioma de los componentes de HeroUI (calendarios, fechas, etc.) */}
+    <I18nProvider locale="es-MX">
+      <App />
+    </I18nProvider>
   </StrictMode>,
 );
