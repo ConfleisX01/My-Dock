@@ -229,6 +229,28 @@ ipcMain.on("clipboard:pin", (_event, id, pinned) => isClipId(id) && clip?.pin(id
 ipcMain.on("clipboard:remove", (_event, id) => isClipId(id) && clip?.remove(id));
 ipcMain.on("clipboard:clear", () => clip?.clear());
 
+// Calendarios suscritos (.ics): webcal:// es https:// con otro nombre. Con tiempo y tamaño límite
+const MAX_ICS_BYTES = 5 * 1024 * 1024;
+ipcMain.handle("calendar:fetch", async (_event, rawUrl) => {
+    let url;
+    try {
+        url = new URL(String(rawUrl).trim().replace(/^webcals?:\/\//i, "https://"));
+    } catch {
+        return { ok: false, message: "La dirección no es válida" };
+    }
+    if (!["https:", "http:"].includes(url.protocol)) return { ok: false, message: "Solo direcciones http(s) o webcal" };
+    try {
+        const response = await net.fetch(url.toString(), { signal: AbortSignal.timeout(15_000) });
+        if (!response.ok) return { ok: false, message: `El servidor respondió ${response.status}` };
+        const text = await response.text();
+        if (text.length > MAX_ICS_BYTES) return { ok: false, message: "El calendario es demasiado grande" };
+        if (!text.includes("BEGIN:VCALENDAR")) return { ok: false, message: "No es un calendario iCal (.ics)" };
+        return { ok: true, text };
+    } catch (err) {
+        return { ok: false, message: err?.name === "TimeoutError" ? "Tardó demasiado en responder" : "No se pudo descargar" };
+    }
+});
+
 // Paleta de comandos: la UI solo manda el texto; la URL se arma aquí (nunca una URL de fuera)
 ipcMain.on("dock:web-search", (_event, query) => {
     if (typeof query !== "string" || !query.trim()) return;

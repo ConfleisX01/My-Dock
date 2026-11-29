@@ -1,11 +1,12 @@
 import { useEffect, useRef, type ComponentType, type Key } from "react";
 import { AnimatePresence } from "motion/react";
 import * as motion from "motion/react-client";
-import { AppWindow, Bell, Cloud, Keyboard, LayoutDashboard, Monitor, Pen, type LucideIcon } from "lucide-react";
+import { AppWindow, Bell, CalendarDays, Cloud, Keyboard, LayoutDashboard, Monitor, Pen, type LucideIcon } from "lucide-react";
 import { CloseButton, Tag, TagGroup } from "@heroui/react";
 import { cn } from "cn";
 import { AppearanceSection } from "@/components/sections/AppearanceSection";
 import { AppsSection } from "@/components/sections/AppsSection";
+import { CalendarSection } from "@/components/sections/CalendarSection";
 import { DisplaySection } from "@/components/sections/DisplaySection";
 import { KeyboardSection } from "@/components/sections/KeyboardSection";
 import { NotificationsSection } from "@/components/sections/NotificationsSection";
@@ -17,6 +18,7 @@ import { useScreenPanelStore, type ScreenSection } from "@/stores/screen-panel.s
 const SECTIONS: { id: ScreenSection; label: string; icon: LucideIcon; component: ComponentType }[] = [
     { id: "appearance", label: "Apariencia", icon: Pen, component: AppearanceSection },
     { id: "weather", label: "Clima", icon: Cloud, component: WeatherSection },
+    { id: "calendar", label: "Calendario", icon: CalendarDays, component: CalendarSection },
     { id: "widgets", label: "Widgets", icon: LayoutDashboard, component: WidgetsSection },
     { id: "notifications", label: "Notificaciones", icon: Bell, component: NotificationsSection },
     { id: "apps", label: "Apps", icon: AppWindow, component: AppsSection },

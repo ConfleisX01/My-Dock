@@ -43,6 +43,7 @@ declare global {
             launchApp: (item: Pick<PinnedApp, "kind" | "target">) => Promise<{ ok: boolean; message?: string }>;
             watchApps?: (targets: string[]) => void;
             webSearch?: (query: string) => void;
+            fetchCalendar?: (url: string) => Promise<{ ok: true; text: string } | { ok: false; message: string }>;
             clipboard?: {
                 list: () => Promise<ClipItem[]>;
                 setEnabled: (enabled: boolean) => void;

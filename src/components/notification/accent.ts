@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlarmClock, Bell, Gamepad2, Mail, MessageCircle, MessagesSquare, Moon, Music, Send, Smartphone, Timer, type LucideIcon } from "lucide-react";
+import { AlarmClock, Bell, CalendarDays, Gamepad2, Mail, MessageCircle, MessagesSquare, Moon, Music, Send, Smartphone, Timer, type LucideIcon } from "lucide-react";
 import { hslToHex, rgbToHsl } from "@/lib/color";
 import type { DockNotification, NotificationVariant } from "@/types/notification";
 
@@ -27,6 +27,7 @@ const BRANDS: Brand[] = [
     { match: /^no molestar$/i, color: "#a78bfa", icon: Moon },
     { match: /^temporizador$/i, color: "#f97316", icon: Timer },
     { match: /^recordatorios$/i, color: "#f59e0b", icon: AlarmClock },
+    { match: /^calendario$/i, color: "#38bdf8", icon: CalendarDays },
 ];
 
 const VARIANT_COLORS: Partial<Record<NotificationVariant, string>> = {

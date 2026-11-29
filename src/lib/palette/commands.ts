@@ -8,6 +8,8 @@ import { runShortcut } from "@/lib/keyboard-mode";
 import { PRESETS, SYSTEM_PRESET_ID } from "@/lib/themes";
 import { pauseTimer, resumeTimer, startPomodoro, startTimer, stopTimer, TIMER_PRESETS_MIN } from "@/lib/timer";
 import { pasteClip } from "@/lib/clipboard";
+import { agenda } from "@/lib/calendar/agenda";
+import { useCalendarViewStore } from "@/stores/calendar-view.store";
 import { useClipboardStore } from "@/stores/clipboard.store";
 import { noteParts, useNotesStore } from "@/stores/notes.store";
 import { useProductivityStore } from "@/stores/productivity.store";
@@ -22,7 +24,7 @@ import { useTimerStore } from "@/stores/timer.store";
 import type { InstalledApp, PinnedApp } from "@/types/apps";
 import type { SteamGame } from "@/types/steam";
 
-export type CommandKind = "action" | "pill" | "setting" | "app" | "game" | "clip" | "note" | "calc" | "web";
+export type CommandKind = "action" | "pill" | "setting" | "app" | "game" | "clip" | "note" | "event" | "calc" | "web";
 
 export const KIND_LABEL: Record<CommandKind, string> = {
     action: "Acción",
@@ -33,6 +35,7 @@ export const KIND_LABEL: Record<CommandKind, string> = {
     clip: "Portapapeles",
     calc: "Calculadora",
     note: "Nota",
+    event: "Evento",
     web: "Web",
 };
 
@@ -68,6 +71,7 @@ const PILLS: { id: string; title: string; icon: LucideIcon; keywords: string[] }
 const SETTINGS: { id: ScreenSection; title: string; icon: LucideIcon; keywords: string[] }[] = [
     { id: "appearance", title: "Apariencia", icon: Pen, keywords: ["tema", "colores", "acento"] },
     { id: "weather", title: "Clima", icon: Cloud, keywords: ["ciudad", "ubicacion", "unidades"] },
+    { id: "calendar", title: "Calendario", icon: CalendarDays, keywords: ["google", "outlook", "ical", "eventos", "suscripcion"] },
     { id: "widgets", title: "Widgets", icon: LayoutDashboard, keywords: ["pildoras", "pomodoro", "actividades", "comportamiento"] },
     { id: "notifications", title: "Notificaciones", icon: Bell, keywords: ["sonido", "no molestar", "reglas"] },
     { id: "apps", title: "Apps", icon: AppWindow, keywords: ["barra", "fijar", "lupa"] },
@@ -301,6 +305,35 @@ export function productivityCommands(): PaletteCommand[] {
         },
         { id: "todo:new", kind: "action", title: "Nueva tarea", keywords: ["todo", "pendiente"], icon: ListTodo, run: () => openProductivity("todo") },
         ...notes,
+    ];
+}
+
+// Abre la píldora del calendario en un día (y, si se pide, con el formulario de evento nuevo)
+function openCalendar(day: number | null, adding = false) {
+    useCalendarViewStore.getState().show(day, adding);
+    if (useWidgetsStore.getState().activeId === "calendar") useWidgetsStore.getState().close("calendar"); // reabrir con el día nuevo
+    runShortcut("calendar" as never);
+}
+
+const eventDate = new Intl.DateTimeFormat("es-MX", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const eventDay = new Intl.DateTimeFormat("es-MX", { weekday: "short", day: "numeric", month: "short" });
+
+/** Nuevo evento y los próximos 30 días (buscables por título o lugar) */
+export function calendarCommands(): PaletteCommand[] {
+    const now = Date.now();
+    const accent = useThemeStore.getState().pill.accent;
+    const upcoming = agenda(now, now + 30 * 86_400_000, accent).map((item): PaletteCommand => ({
+        id: `event:${item.key}`,
+        kind: "event",
+        title: item.title,
+        subtitle: `${(item.allDay ? eventDay : eventDate).format(new Date(item.start))}${item.location ? ` · ${item.location}` : ""} · ${item.source}`,
+        keywords: item.location ? [item.location] : undefined,
+        icon: CalendarDays,
+        run: () => openCalendar(item.start),
+    }));
+    return [
+        { id: "calendar:new", kind: "action", title: "Nuevo evento", keywords: ["cita", "reunion", "calendario", "agendar"], icon: CalendarDays, run: () => openCalendar(null, true) },
+        ...upcoming,
     ];
 }
 

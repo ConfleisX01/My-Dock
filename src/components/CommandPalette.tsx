@@ -5,7 +5,8 @@ import { CornerDownLeft, Search } from "lucide-react";
 import { holdFocus, settle } from "@/lib/focus";
 import { calculate, formatResult } from "@/lib/palette/calc";
 import {
-    appCommands, calcCommand, clipCommands, dockActions, gameCommands, KIND_LABEL, productivityCommands, webCommand, type CommandKind,
+    appCommands, calcCommand, calendarCommands, clipCommands, dockActions, gameCommands, KIND_LABEL, productivityCommands, webCommand,
+    type CommandKind,
     type PaletteCommand,
 } from "@/lib/palette/commands";
 import { bestScore } from "@/lib/palette/match";
@@ -19,7 +20,7 @@ const MAX_RESULTS = 40;
 const MAX_EMPTY = 8; // sin escribir: lo usado hace poco y algunas sugerencias
 
 // Desempate entre resultados igual de buenos: lo que más se busca suele ser una app
-const KIND_WEIGHT: Record<CommandKind, number> = { app: 6, pill: 5, action: 4, game: 3, note: 2, setting: 2, clip: 1, calc: 0, web: 0 };
+const KIND_WEIGHT: Record<CommandKind, number> = { app: 6, pill: 5, action: 4, game: 3, event: 3, note: 2, setting: 2, clip: 1, calc: 0, web: 0 };
 
 // Sugerencias sin escribir nada (si no hay suficiente historial de uso)
 const SUGGESTED = ["timer:pomodoro", "pill:clipboard", "pill:system", "settings:appearance", "dnd:1 h"];
@@ -88,7 +89,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     }, []);
 
     // Acciones y portapapeles se leen al abrir (dependen del estado: temporizador, No molestar...)
-    const [actions] = useState(() => [...dockActions(), ...productivityCommands()]);
+    const [actions] = useState(() => [...dockActions(), ...productivityCommands(), ...calendarCommands()]);
     const [clips] = useState(clipCommands);
     const apps = useMemo(() => appCommands(installed, pinned), [installed, pinned]);
     const gameItems = useMemo(() => gameCommands(games), [games]);
