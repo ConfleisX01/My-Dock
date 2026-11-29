@@ -1,6 +1,7 @@
 import { LayoutGroup } from "motion/react";
 import { NotificationIsland } from "@/components/NotificationIsland";
 import { ActivityIsland } from "@/components/ActivityIsland";
+import { CommandPalette } from "@/components/CommandPalette";
 import { useActivities } from "@/hooks/useActivities";
 import { useClickThrough } from "@/hooks/useClickThrough";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
@@ -66,6 +67,7 @@ function App() {
         <IslandBoundary name="notification-island"><NotificationIsland /></IslandBoundary>
 
         <IslandBoundary name="screen-panel"><ScreenPanel /></IslandBoundary>
+        <IslandBoundary name="command-palette"><CommandPalette /></IslandBoundary>
       </div>
     </LayoutGroup>
   );

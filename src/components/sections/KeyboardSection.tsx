@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import {
-    Bell, CalendarDays, ClipboardList, Clock, Cloud, Component, Gamepad2, Keyboard, Moon, Music, Settings, Timer, TriangleAlert, X,
+    Bell, CalendarDays, ClipboardList, Search, Clock, Cloud, Component, Gamepad2, Keyboard, Moon, Music, Settings, Timer, TriangleAlert, X,
     type LucideIcon,
 } from "lucide-react";
 import { Button } from "@heroui/react";
@@ -25,6 +25,7 @@ const ICONS: Record<ShortcutAction, LucideIcon> = {
     dnd: Moon,
     timer: Timer,
     clipboard: ClipboardList,
+    palette: Search,
 };
 
 const STATUS_TEXT: Partial<Record<ShortcutStatus, string>> = {

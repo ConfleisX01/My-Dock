@@ -16,5 +16,5 @@ export async function pasteClip(id: string) {
     await window.dockApi?.clipboard?.paste(id, dockFocused ? 150 : 0);
 }
 
-// Para buscar sin distinguir mayúsculas ni tildes ("cancion" encuentra "Canción")
-export const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// fold vive en lib/text; se reexporta para quien ya lo importaba de aquí
+export { fold } from "@/lib/text";

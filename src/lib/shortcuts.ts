@@ -11,7 +11,8 @@ export type ShortcutAction =
     | "settings"
     | "dnd"
     | "timer"
-    | "clipboard";
+    | "clipboard"
+    | "palette";
 
 /** Acelerador de Electron ("CommandOrControl+Alt+D"); null = sin atajo */
 export type ShortcutMap = Record<ShortcutAction, string | null>;
@@ -19,6 +20,7 @@ export type ShortcutMap = Record<ShortcutAction, string | null>;
 export type ShortcutStatus = "ok" | "taken" | "invalid" | "duplicate";
 
 export const SHORTCUT_ACTIONS: { action: ShortcutAction; label: string; hint: string }[] = [
+    { action: "palette", label: "Paleta de comandos", hint: "Buscar apps, juegos y acciones del dock; también calcula" },
     { action: "keyboard", label: "Modo teclado", hint: "Recorre las píldoras con Tab; Escape vuelve a tu app" },
     { action: "notifications", label: "Notificaciones", hint: "Abre o cierra la lista de notificaciones" },
     { action: "player", label: "Música", hint: "Controles de lo que suena (si hay algo sonando)" },
@@ -48,6 +50,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
     dnd: null,
     timer: null,
     clipboard: null,
+    palette: "CommandOrControl+Alt+Space",
 };
 
 // ---------------------------------------------------------------------------

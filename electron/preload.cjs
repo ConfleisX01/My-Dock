@@ -95,6 +95,9 @@ contextBridge.exposeInMainWorld("dockApi", {
     // Apps fijadas abiertas: la UI dice cuáles vigilar y recibe { target: { windows, active } }
     watchApps: (targets) => ipcRenderer.send("apps:watch", targets),
 
+    // Paleta de comandos: buscar en la web con el navegador predeterminado
+    webSearch: (query) => ipcRenderer.send("dock:web-search", String(query)),
+
     // Historial del portapapeles (solo en memoria, en el proceso principal)
     clipboard: {
         list: () => ipcRenderer.invoke("clipboard:list"),

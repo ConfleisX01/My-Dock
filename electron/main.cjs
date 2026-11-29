@@ -229,6 +229,12 @@ ipcMain.on("clipboard:pin", (_event, id, pinned) => isClipId(id) && clip?.pin(id
 ipcMain.on("clipboard:remove", (_event, id) => isClipId(id) && clip?.remove(id));
 ipcMain.on("clipboard:clear", () => clip?.clear());
 
+// Paleta de comandos: la UI solo manda el texto; la URL se arma aquí (nunca una URL de fuera)
+ipcMain.on("dock:web-search", (_event, query) => {
+    if (typeof query !== "string" || !query.trim()) return;
+    void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(query.trim().slice(0, 500))}`);
+});
+
 ipcMain.on("dock:open-settings", (_event, page) => {
     if (Object.hasOwn(SETTINGS_PAGES, page)) void shell.openExternal(SETTINGS_PAGES[page]);
 });

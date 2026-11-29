@@ -42,6 +42,7 @@ declare global {
             pickAppFile: () => Promise<Omit<PinnedApp, "id"> | null>;
             launchApp: (item: Pick<PinnedApp, "kind" | "target">) => Promise<{ ok: boolean; message?: string }>;
             watchApps?: (targets: string[]) => void;
+            webSearch?: (query: string) => void;
             clipboard?: {
                 list: () => Promise<ClipItem[]>;
                 setEnabled: (enabled: boolean) => void;

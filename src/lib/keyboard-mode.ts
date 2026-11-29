@@ -2,6 +2,7 @@ import { dndUntilLabel, toggleDnd } from "@/lib/dnd";
 import { focusableIn, focusVisible, holdFocus, isHolding, settle } from "@/lib/focus";
 import { toggleTimer } from "@/lib/timer";
 import { useDndStore } from "@/stores/dnd.store";
+import { usePaletteStore } from "@/stores/palette.store";
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import type { ShortcutAction } from "@/lib/shortcuts";
 import { useScreenPanelStore } from "@/stores/screen-panel.store";
@@ -73,6 +74,16 @@ function toggleSettings() {
     panel.open(); // retiene el foco mientras está abierta
 }
 
+// La paleta retiene el foco mientras está abierta (ver CommandPalette)
+function togglePalette() {
+    const palette = usePaletteStore.getState();
+    if (palette.isOpen) palette.close();
+    else {
+        useScreenPanelStore.getState().close();
+        palette.open();
+    }
+}
+
 // Desde otra app no se ve el dock: una confirmación breve en la isla
 function toggleDndFromShortcut() {
     toggleDnd();
@@ -93,6 +104,7 @@ function toggleDndFromShortcut() {
 
 export function runShortcut(action: ShortcutAction) {
     if (action === "keyboard") toggleKeyboardMode();
+    else if (action === "palette") togglePalette();
     else if (action === "dnd") toggleDndFromShortcut();
     else if (action === "timer") {
         toggleTimer(); // se ve en la isla fija: no hace falta más

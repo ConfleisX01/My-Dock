@@ -2,7 +2,7 @@ const { globalShortcut } = require("electron");
 
 // Acciones que la UI puede asociar a un atajo global (ver src/lib/shortcuts.ts)
 const ACTIONS = new Set([
-    "keyboard", "notifications", "player", "launcher", "productivity", "weather", "calendar", "clock", "settings", "dnd", "timer", "clipboard",
+    "keyboard", "notifications", "player", "launcher", "productivity", "weather", "calendar", "clock", "settings", "dnd", "timer", "clipboard", "palette",
 ]);
 
 // Formato de acelerador de Electron ("CommandOrControl+Alt+D"): solo lo que la UI sabe generar
