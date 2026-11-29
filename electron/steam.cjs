@@ -105,7 +105,9 @@ async function findCover(appid) {
 
     if (root) {
         const base = path.join(root, "appcache", "librarycache");
-        const wanted = ["library_600x900.jpg", "header.jpg", "library_header.jpg"];
+        // Por preferencia: la vertical (600x900; en clientes nuevos "library_capsule", a veces con el
+        // idioma: "_latam", "_spanish"...) y, si no, las cabeceras horizontales
+        const wanted = [/^library_600x900\.jpg$/, /^library_capsule(_\w+)?\.jpg$/, /^header(_\w+)?\.jpg$/, /^library_header(_\w+)?\.jpg$/];
 
         const flat = path.join(base, `${appid}_library_600x900.jpg`);
         if (await exists(flat)) {
@@ -116,13 +118,16 @@ async function findCover(appid) {
                 const entries = await fs.readdir(folder, { withFileTypes: true });
                 const dirs = [folder, ...entries.filter((e) => e.isDirectory()).map((e) => path.join(folder, e.name))];
 
-                outer: for (const name of wanted) {
-                    for (const d of dirs) {
-                        const candidate = path.join(d, name);
-                        if (await exists(candidate)) {
-                            found = candidate;
-                            break outer;
-                        }
+                const files = [];
+                for (const d of dirs) {
+                    const names = await fs.readdir(d).catch(() => []);
+                    for (const name of names) files.push({ name, file: path.join(d, name) });
+                }
+                for (const pattern of wanted) {
+                    const match = files.find((f) => pattern.test(f.name));
+                    if (match) {
+                        found = match.file;
+                        break;
                     }
                 }
             } catch {
@@ -166,4 +171,4 @@ function launch(appid) {
     return shell.openExternal(`steam://rungameid/${appid}`);
 }
 
-module.exports = { getGames, findCover, launch };
+module.exports = { getGames, findCover, launch, getSteamPath };

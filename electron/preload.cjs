@@ -151,5 +151,5 @@ contextBridge.exposeInMainWorld("dockApi", {
     setLoginItem: (openAtLogin) => ipcRenderer.invoke("dock:login-set", Boolean(openAtLogin)),
 
     getGames: () => ipcRenderer.invoke("launcher:get-games"),
-    launchGame: (appid) => ipcRenderer.invoke("launcher:launch", appid),
+    launchGame: (id) => ipcRenderer.invoke("launcher:launch", String(id)),
 });

@@ -14,7 +14,7 @@ import { fold } from "@/lib/text";
 import { useAppsStore } from "@/stores/apps.store";
 import { usePaletteStore } from "@/stores/palette.store";
 import type { InstalledApp } from "@/types/apps";
-import type { SteamGame } from "@/types/steam";
+import type { Game } from "@/types/games";
 
 const MAX_RESULTS = 40;
 const MAX_EMPTY = 8; // sin escribir: lo usado hace poco y algunas sugerencias
@@ -69,7 +69,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     const [query, setQuery] = useState("");
     const [selected, setSelected] = useState(0);
     const [installed, setInstalled] = useState<InstalledApp[]>([]);
-    const [games, setGames] = useState<SteamGame[]>([]);
+    const [games, setGames] = useState<Game[]>([]);
     const pinned = useAppsStore((s) => s.pinned);
     const recent = usePaletteStore((s) => s.recent);
     const used = usePaletteStore((s) => s.used);

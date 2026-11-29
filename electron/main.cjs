@@ -11,6 +11,7 @@ const { startDisplayManager } = require("./display.cjs");
 const { startShortcuts } = require("./shortcuts.cjs");
 const { registerStore } = require("./store.cjs");
 const steam = require("./steam.cjs");
+const games = require("./games.cjs");
 
 const path = require("path");
 const fs = require("fs");
@@ -306,8 +307,9 @@ function serveDist(request) {
     return net.fetch(pathToFileURL(file).toString()).catch(() => new Response("Not found", { status: 404 }));
 }
 
-ipcMain.handle("launcher:get-games", () => steam.getGames());
-ipcMain.handle("launcher:launch", (_event, appid) => steam.launch(appid));
+// Lanzador: juegos de Steam, Epic y GOG (la UI solo manda el id; ver games.cjs)
+ipcMain.handle("launcher:get-games", () => games.getGames());
+ipcMain.handle("launcher:launch", (_event, id) => games.launch(id));
 
 // Una sola instancia: con el inicio automático es fácil abrir el dock dos veces
 // (dos ventanas encima, el puerto 47200 ocupado, helpers duplicados).

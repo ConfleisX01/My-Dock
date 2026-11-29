@@ -4,7 +4,7 @@ import type { DockMediaState, MediaCommand, MediaTimeline, MediaVolume, PrivacyS
 import type { DockNotification, NotificationsInfo, NotificationsStatus } from "@/types/notification";
 import type { ShortcutAction, ShortcutMap, ShortcutStatus } from "@/lib/shortcuts";
 import type { ClipItem } from "@/types/clipboard";
-import type { SteamGame } from "@/types/steam";
+import type { Game } from "@/types/games";
 
 /** API expuesta por electron/preload.cjs. */
 declare global {
@@ -65,8 +65,8 @@ declare global {
             onShortcut?: (callback: (action: string) => void) => () => void;
             onSystemAccent?: (callback: (color: string | null) => void) => () => void;
             setLoginItem: (openAtLogin: boolean) => Promise<DockLoginItem>;
-            getGames: () => Promise<SteamGame[]>;
-            launchGame: (appid: string) => Promise<void>;
+            getGames: () => Promise<Game[]>;
+            launchGame: (id: string) => Promise<void>; // id con la tienda delante ("steam:730")
         };
     }
 }

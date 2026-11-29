@@ -22,7 +22,7 @@ import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
 import { useTimerStore } from "@/stores/timer.store";
 import type { InstalledApp, PinnedApp } from "@/types/apps";
-import type { SteamGame } from "@/types/steam";
+import { STORE_LABEL, type Game } from "@/types/games";
 
 export type CommandKind = "action" | "pill" | "setting" | "app" | "game" | "clip" | "note" | "event" | "calc" | "web";
 
@@ -217,14 +217,15 @@ export function appCommands(installed: InstalledApp[], pinned: PinnedApp[]): Pal
     return out;
 }
 
-export const gameCommands = (games: SteamGame[]): PaletteCommand[] =>
+export const gameCommands = (games: Game[]): PaletteCommand[] =>
     games.map((game) => ({
         id: `game:${game.id}`,
         kind: "game",
         title: game.name,
-        subtitle: "Steam",
-        keywords: ["jugar", "steam"],
+        subtitle: [STORE_LABEL[game.store], game.playtimeMin ? `${Math.round(game.playtimeMin / 60)} h jugadas` : null].filter(Boolean).join(" · "),
+        keywords: ["jugar", STORE_LABEL[game.store]],
         icon: Gamepad2,
+        image: game.iconUrl ?? undefined,
         run: () => window.dockApi?.launchGame(game.id),
     }));
 
