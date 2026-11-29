@@ -9,8 +9,16 @@ using Windows.Storage.Streams;
 ///   {"type":"status","status":"ready|error","message":"..."}
 ///   {"type":"media","state":null}                                   -> no hay nada reproduciéndose
 ///   {"type":"media","state":{title,artist,album,app,status,canPrevious,canNext,thumbnail}}
+///   {"type":"timeline","timeline":null|{positionMs,durationMs,updatedAt,rate,canSeek}}
+///   {"type":"volume","volume":null|{level,muted},"external"?:true} -> volumen general (0-100);
+///                                                                   external: cambiado fuera del dock
+///   {"type":"audio-device","device":null|{name}}                   -> nueva salida de audio predeterminada
 ///
-/// Entrada: toggle | next | previous
+/// La línea de tiempo va en un mensaje aparte (sin la portada): cambia mucho más a menudo.
+/// `positionMs` es la posición en el instante `updatedAt` (ms Unix); la UI la extrapola mientras
+/// suena, así que no hace falta enviar la posición cada segundo.
+///
+/// Entrada: toggle | next | previous | seek <ms> | volume <+n|-n> | volume-set <0-100> | volume-get | mute
 ///
 /// Funciona por eventos (cambio de sesión, de canción o de estado) en lugar de consultar cada
 /// segundo. Una comprobación lenta de respaldo cubre a las apps que no siempre los emiten.
@@ -41,6 +49,11 @@ internal static class MediaMode
         (_, _) => Schedule();
     private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> OnPlayback =
         (_, _) => Schedule();
+    private static readonly TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> OnTimeline =
+        (session, _) => EmitTimeline(session);
+
+    private static readonly object TimelineLock = new();
+    private static string? _lastTimelineKey;
 
     /// Devuelve 3 si no se pudo iniciar (modo suelto).
     public static async Task<int> Run(CancellationToken exit)
@@ -59,6 +72,14 @@ internal static class MediaMode
         _manager.SessionsChanged += (_, _) => Schedule();
 
         Emit(new { type = "status", status = "ready", message = "Escuchando multimedia de Windows (por eventos)" });
+
+        // Actividades en vivo: volumen cambiado desde fuera del dock y cambio de salida de audio
+        AudioVolume.Watch(
+            state => Emit(new { type = "volume", volume = new { level = state.Level, muted = state.Muted }, external = true }),
+            name => Emit(new { type = "audio-device", device = name is null ? null : new { name } }));
+
+        // Micrófono y cámara en uso (indicador de privacidad)
+        PrivacyWatcher.Run(Emit, exit);
         await Refresh();
 
         while (!exit.IsCancellationRequested)
@@ -76,11 +97,30 @@ internal static class MediaMode
 
     private static async Task HandleAsync(string command)
     {
+        // Volumen general (no depende de que haya algo sonando)
+        if (HandleVolume(command)) return;
+
+        // Monitor del sistema: "stats <ms>" (0 = parar)
+        if (command.StartsWith("stats ", StringComparison.Ordinal))
+        {
+            if (int.TryParse(command.AsSpan(6), out var ms)) SystemStats.SetInterval(ms, Emit);
+            return;
+        }
+
         var session = _manager?.GetCurrentSession();
         if (session is null) return;
 
         try
         {
+            // seek <ms>: posición relativa al inicio de la pista
+            if (command.StartsWith("seek ", StringComparison.Ordinal))
+            {
+                if (!long.TryParse(command.AsSpan(5), out var ms) || ms < 0) return;
+                var start = session.GetTimelineProperties().StartTime;
+                await session.TryChangePlaybackPositionAsync((start + TimeSpan.FromMilliseconds(ms)).Ticks);
+                return;
+            }
+
             switch (command)
             {
                 case "toggle": await session.TryTogglePlayPauseAsync(); break;
@@ -92,6 +132,21 @@ internal static class MediaMode
         {
             Console.Error.WriteLine($"Comando multimedia '{command}' falló: {ex.Message}");
         }
+    }
+
+    private static bool HandleVolume(string command)
+    {
+        AudioVolume.State? state;
+        if (command == "volume-get") state = AudioVolume.Get();
+        else if (command == "mute") state = AudioVolume.ToggleMute();
+        else if (command.StartsWith("volume-set ", StringComparison.Ordinal) && int.TryParse(command.AsSpan(11), out var level))
+            state = AudioVolume.Set(level);
+        else if (command.StartsWith("volume ", StringComparison.Ordinal) && int.TryParse(command.AsSpan(7), out var delta))
+            state = AudioVolume.Change(Math.Clamp(delta, -100, 100));
+        else return false;
+
+        Emit(new { type = "volume", volume = state is { } v ? new { level = v.Level, muted = v.Muted } : null });
+        return true;
     }
 
     // Agrupa ráfagas de eventos en una sola lectura
@@ -120,6 +175,7 @@ internal static class MediaMode
             {
                 _watched.MediaPropertiesChanged -= OnProperties;
                 _watched.PlaybackInfoChanged -= OnPlayback;
+                _watched.TimelinePropertiesChanged -= OnTimeline;
             }
             catch { /* la sesión ya no existe */ }
         }
@@ -129,6 +185,7 @@ internal static class MediaMode
         {
             session.MediaPropertiesChanged += OnProperties;
             session.PlaybackInfoChanged += OnPlayback;
+            session.TimelinePropertiesChanged += OnTimeline;
         }
     }
 
@@ -169,6 +226,8 @@ internal static class MediaMode
                 _trackKey = key;
                 _thumbnail = null;
                 _thumbnailTries = 0;
+                // Canción nueva: se reenvía la línea de tiempo tras el estado aunque no haya cambiado
+                lock (TimelineLock) _lastTimelineKey = null;
             }
             if (_thumbnail is null && _thumbnailTries < MaxThumbnailTries && props.Thumbnail is not null)
             {
@@ -188,14 +247,18 @@ internal static class MediaMode
             var canNext = info.Controls.IsNextEnabled;
 
             var stateKey = $"{key}|{status}|{canPrevious}|{canNext}|{(_thumbnail is null ? 0 : 1)}";
-            if (stateKey == _lastStateKey) return;
-            _lastStateKey = stateKey;
-
-            Emit(new
+            if (stateKey != _lastStateKey)
             {
-                type = "media",
-                state = new { title, artist, album, app, status, canPrevious, canNext, thumbnail = _thumbnail },
-            });
+                _lastStateKey = stateKey;
+                Emit(new
+                {
+                    type = "media",
+                    state = new { title, artist, album, app, status, canPrevious, canNext, thumbnail = _thumbnail },
+                });
+            }
+
+            // Después del estado: al pausar o reanudar algunas apps no emiten TimelinePropertiesChanged
+            EmitTimeline(session);
         }
         catch (Exception ex)
         {
@@ -213,6 +276,50 @@ internal static class MediaMode
         if (_lastStateKey == "none") return;
         _lastStateKey = "none";
         Emit(new { type = "media", state = (object?)null });
+        EmitTimeline(null);
+    }
+
+    // Se llama desde el evento de la sesión (hilo cualquiera) y desde Refresh: solo envía si cambió
+    private static void EmitTimeline(GlobalSystemMediaTransportControlsSession? session)
+    {
+        object? timeline = null;
+        var timelineKey = "none";
+
+        try
+        {
+            if (session is not null)
+            {
+                var t = session.GetTimelineProperties();
+                var duration = (t.EndTime - t.StartTime).TotalMilliseconds;
+                // Sin duración (radio, directos, apps que no la publican) no hay barra que mostrar
+                if (duration >= 1000)
+                {
+                    var position = Math.Clamp((t.Position - t.StartTime).TotalMilliseconds, 0, duration);
+                    // Algunas apps dejan LastUpdatedTime sin rellenar (año 1601): se toma "ahora"
+                    var updated = t.LastUpdatedTime.Year < 2000 ? DateTimeOffset.UtcNow : t.LastUpdatedTime;
+                    var info = session.GetPlaybackInfo();
+                    var rate = info.PlaybackRate is > 0 and < 16 ? info.PlaybackRate.Value : 1.0;
+                    var canSeek = info.Controls.IsPlaybackPositionEnabled;
+
+                    var positionMs = (long)position;
+                    var durationMs = (long)duration;
+                    var updatedAt = updated.ToUnixTimeMilliseconds();
+                    timeline = new { positionMs, durationMs, updatedAt, rate, canSeek };
+                    timelineKey = $"{positionMs}|{durationMs}|{updatedAt}|{rate}|{canSeek}";
+                }
+            }
+        }
+        catch
+        {
+            // La sesión pudo cerrarse entre el evento y la lectura: se trata como "sin línea de tiempo"
+        }
+
+        lock (TimelineLock)
+        {
+            if (timelineKey == _lastTimelineKey) return;
+            _lastTimelineKey = timelineKey;
+        }
+        Emit(new { type = "timeline", timeline });
     }
 
     private static async Task<string?> ReadThumbnail(IRandomAccessStreamReference reference)

@@ -50,7 +50,7 @@ function DuePicker({ value, onChange }: { value: string; onChange: (value: strin
                         variant="ghost"
                         size="sm"
                         onPress={() => pick(date)}
-                        className="h-7 flex-1 rounded-lg px-2 text-[11px] font-normal text-white/60 hover:bg-white/10 hover:text-white"
+                        className="h-7 flex-1 rounded-lg px-2 text-[11px] font-normal text-pill-fg/60 hover:bg-pill-fg/10 hover:text-pill-fg"
                     >
                         {label}
                     </Button>
@@ -60,7 +60,7 @@ function DuePicker({ value, onChange }: { value: string; onChange: (value: strin
                         variant="ghost"
                         size="sm"
                         onPress={() => pick(null)}
-                        className="h-7 flex-1 rounded-lg px-2 text-[11px] font-normal text-white/60 hover:bg-white/10 hover:text-red-400"
+                        className="h-7 flex-1 rounded-lg px-2 text-[11px] font-normal text-pill-fg/60 hover:bg-pill-fg/10 hover:text-red-400"
                     >
                         Sin fecha
                     </Button>
@@ -81,18 +81,18 @@ function TaskItem({ task, onToggle, onRemove }: { task: Task; onToggle: () => vo
                 onPress={onToggle}
                 aria-label={task.done ? "Marcar como pendiente" : "Marcar como completada"}
                 className={`size-4 min-w-0 shrink-0 rounded-full border p-0 transition-colors ${
-                    task.done ? "border-white/60 bg-white/60 text-black hover:bg-white/60" : "border-white/30 hover:border-white/60"
+                    task.done ? "border-pill-accent bg-pill-accent text-pill-on-accent hover:bg-pill-accent" : "border-pill-fg/30 hover:border-pill-accent"
                 }`}
             >
                 {task.done && <Check className="size-3" strokeWidth={3} />}
             </Button>
 
-            <span className={`min-w-0 flex-1 truncate ${task.done ? "text-white/30 line-through" : "text-white/80"}`}>
+            <span className={`min-w-0 flex-1 truncate ${task.done ? "text-pill-fg/30 line-through" : "text-pill-fg/80"}`}>
                 {task.title}
             </span>
 
             {task.dueDate && (
-                <span className={`shrink-0 text-[10px] ${overdue ? "text-red-400" : "text-white/40"}`}>
+                <span className={`shrink-0 text-[10px] ${overdue ? "text-red-400" : "text-pill-fg/40"}`}>
                     {formatDue(task.dueDate)}
                 </span>
             )}
@@ -103,7 +103,7 @@ function TaskItem({ task, onToggle, onRemove }: { task: Task; onToggle: () => vo
                 size="sm"
                 onPress={onRemove}
                 aria-label="Eliminar tarea"
-                className="size-6 min-w-0 shrink-0 text-white/30 opacity-0 transition hover:text-red-400 group-hover:opacity-100 data-[focus-visible=true]:opacity-100"
+                className="size-6 min-w-0 shrink-0 text-pill-fg/30 opacity-0 transition hover:text-red-400 group-hover:opacity-100 data-[focus-visible=true]:opacity-100"
             >
                 <Trash2 className="size-3.5" />
             </Button>
@@ -168,8 +168,8 @@ export function TodoSection({ title, description }: TodoSectionProps) {
                             aria-label={dueDate ? "Cambiar fecha" : "Añadir fecha"}
                             className={`shrink-0 gap-1 px-2 text-xs ${
                                 pickerOpen || dueDate
-                                    ? "border-white/20 bg-white/10 text-white"
-                                    : "text-white/60 hover:bg-white/5 hover:text-white"
+                                    ? "border-pill-fg/20 bg-pill-fg/10 text-pill-fg"
+                                    : "text-pill-fg/60 hover:bg-pill-fg/5 hover:text-pill-fg"
                             }`}
                         >
                             <CalendarDays className="size-3.5" />
@@ -184,7 +184,7 @@ export function TodoSection({ title, description }: TodoSectionProps) {
                             {...pillOwner}
                             placement="bottom end"
                             offset={6}
-                            className="w-auto cursor-default rounded-2xl border border-(--pill-border) bg-(--pill-bg) p-2 text-(--pill-fg) backdrop-blur-xl"
+                            className="pill-scope w-auto cursor-default rounded-2xl border border-(--pill-border) pill-surface p-2 text-(--pill-fg) backdrop-blur-xl"
                         >
                             <Popover.Dialog aria-label="Elegir fecha límite">
                                 <DuePicker value={dueDate} onChange={changeDueDate} />
@@ -195,10 +195,10 @@ export function TodoSection({ title, description }: TodoSectionProps) {
             </form>
 
             {tasks.length === 0 ? (
-                <p className="py-6 text-center text-[11px] text-white/30">Sin tareas pendientes</p>
+                <p className="py-6 text-center text-[11px] text-pill-fg/30">Sin tareas pendientes</p>
             ) : (
                 <>
-                    <ul className="flex flex-col divide-y divide-white/5 rounded-xl bg-white/5">
+                    <ul className="flex flex-col divide-y divide-pill-fg/5 rounded-xl bg-pill-fg/5">
                         {tasks.map((task) => (
                             <TaskItem
                                 key={task.id}
@@ -209,7 +209,7 @@ export function TodoSection({ title, description }: TodoSectionProps) {
                         ))}
                     </ul>
 
-                    <div className="flex items-center justify-between text-[11px] text-white/40">
+                    <div className="flex items-center justify-between text-[11px] text-pill-fg/40">
                         <span>
                             {pendingCount} {pendingCount === 1 ? "pendiente" : "pendientes"}
                         </span>
@@ -218,7 +218,7 @@ export function TodoSection({ title, description }: TodoSectionProps) {
                                 variant="ghost"
                                 size="sm"
                                 onPress={clearCompleted}
-                                className="h-6 px-2 text-[11px] font-normal text-white/40 hover:text-white"
+                                className="h-6 px-2 text-[11px] font-normal text-pill-fg/40 hover:text-pill-fg"
                             >
                                 Limpiar completadas
                             </Button>

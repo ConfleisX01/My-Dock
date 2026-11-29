@@ -13,7 +13,7 @@ export function AppAvatar({ icon, source, accent, size = 40, pop = false }: {
     const style = { width: size, height: size, borderRadius: size * 0.3 };
 
     const content = icon ? (
-        <span className="flex shrink-0 items-center justify-center bg-white/10 p-[15%]" style={style}>
+        <span className="flex shrink-0 items-center justify-center bg-current/10 p-[15%]" style={style}>
             <img src={icon} alt="" className="size-full object-contain" draggable={false} />
         </span>
     ) : (

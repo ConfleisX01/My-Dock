@@ -257,7 +257,7 @@ function startNotificationServer(onNotification) {
     return server;
 }
 
-/** Atajo para probar sin escribir curl: Ctrl+Alt+N */
+/** Atajo para probar sin escribir curl: Ctrl+Alt+Mayús+N (Ctrl+Alt+N abre las notificaciones) */
 function registerTestShortcut(onNotification) {
     const samples = [
         { variant: "default", title: "Nuevo mensaje", source: "Whatsapp", message: "Hola, ¿estás disponible para una llamada rápida?" },
@@ -268,11 +268,11 @@ function registerTestShortcut(onNotification) {
     ];
     let i = 0;
 
-    const ok = globalShortcut.register("CommandOrControl+Alt+N", () => {
+    const ok = globalShortcut.register("CommandOrControl+Alt+Shift+N", () => {
         const n = normalize(samples[i++ % samples.length]);
         if (n) onNotification(n);
     });
-    if (!ok) console.warn("[dock] no se pudo registrar Ctrl+Alt+N (¿está en uso?)");
+    if (!ok) console.warn("[dock] no se pudo registrar Ctrl+Alt+Mayús+N (¿está en uso?)");
 }
 
 module.exports = { startNotificationServer, registerTestShortcut, normalize };

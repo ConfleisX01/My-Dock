@@ -1,13 +1,15 @@
 import { useRef, useState } from "react";
 import {
-    BellRing, CheckCircle2, Clock3, FileAudio, Flag, LoaderCircle, MessageSquare, Play, RefreshCcw, Repeat2, Settings2,
+    BellRing, CheckCircle2, Clock3, FileAudio, Flag, Layers, ListChecks, LoaderCircle, MessageSquare, Moon, Play, RefreshCcw, Repeat2, Settings2,
     ShieldAlert, Sparkles, Trash2, Upload, Volume2, XCircle,
 } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { AppAvatar } from "@/components/notification/AppAvatar";
 import { IslandSurface } from "@/components/notification/IslandSurface";
 import { formatAgo, useAccent } from "@/components/notification/accent";
+import { DND_OPTIONS, dndUntilLabel, endDnd, startDnd } from "@/lib/dnd";
 import { playNotificationSound } from "@/lib/sound";
+import { useDndStore } from "@/stores/dnd.store";
 import { useNotificationMetaStore } from "@/stores/notification-meta.store";
 import { useNotificationStore, type KnownApp } from "@/stores/notification.store";
 import { DEFAULT_NOTIFICATIONS, useSettingsStore, type NotificationEffect } from "@/stores/settings.store";
@@ -27,7 +29,7 @@ function EffectPreview({ effect, dimmed }: { effect: NotificationEffect; dimmed:
     const accent = useAccent(SAMPLE);
 
     return (
-        <div className="relative flex flex-col items-center gap-3 overflow-hidden rounded-xl bg-[radial-gradient(circle_at_50%_0%,rgb(255_255_255/0.06),transparent_70%)] px-6 pb-3 pt-8">
+        <div className="relative flex flex-col items-center gap-3 overflow-hidden rounded-xl bg-[radial-gradient(circle_at_50%_0%,color-mix(in_srgb,var(--pill-fg)_6%,transparent),transparent_70%)] px-6 pb-3 pt-8">
             <div
                 key={replay}
                 className={`relative isolate w-[380px] rounded-[34px] text-white transition-opacity ${dimmed ? "opacity-30" : ""}`}
@@ -47,7 +49,7 @@ function EffectPreview({ effect, dimmed }: { effect: NotificationEffect; dimmed:
                     </div>
                 </IslandSurface>
             </div>
-            <Button variant="ghost" size="sm" onPress={() => setReplay((r) => r + 1)} className="h-6 gap-1 px-2 text-[11px] text-white/50 hover:text-white">
+            <Button variant="ghost" size="sm" onPress={() => setReplay((r) => r + 1)} className="h-6 gap-1 px-2 text-[11px] text-pill-fg/50 hover:text-pill-fg">
                 <Repeat2 className="size-3" />
                 Repetir llegada
             </Button>
@@ -57,13 +59,39 @@ function EffectPreview({ effect, dimmed }: { effect: NotificationEffect; dimmed:
 
 const STATUS: Record<NotificationsStatus, { label: string; hint: string; icon: typeof CheckCircle2; color: string }> = {
     ready: { label: "Leyendo notificaciones de Windows", hint: "El dock recibe todo lo que llega al centro de notificaciones", icon: CheckCircle2, color: "text-emerald-400" },
-    starting: { label: "Conectando con Windows…", hint: "El lector de notificaciones se está iniciando", icon: LoaderCircle, color: "text-white/50 animate-spin" },
+    starting: { label: "Conectando con Windows…", hint: "El lector de notificaciones se está iniciando", icon: LoaderCircle, color: "text-pill-fg/50 animate-spin" },
     denied: { label: "Permiso denegado", hint: "Windows no deja leer las notificaciones: actívalo en Privacidad", icon: ShieldAlert, color: "text-amber-400" },
-    error: { label: "El lector falló al iniciar", hint: "¿Registraste la identidad del helper? (helper/register-identity.ps1)", icon: XCircle, color: "text-red-400" },
+    error: { label: "El lector falló al iniciar", hint: "Falta registrar la identidad del helper (requiere el Modo de desarrollador)", icon: XCircle, color: "text-red-400" },
     missing: { label: "Lector no disponible", hint: "Compila el helper con helper/build.ps1", icon: XCircle, color: "text-red-400" },
 };
 
 // Cómo hacer que solo se vean los avisos del dock
+// Registra la identidad de paquete del helper: sin ella Windows no deja leer las notificaciones
+function RegisterIdentityButton() {
+    const [state, setState] = useState<{ busy: boolean; result?: { ok: boolean; message: string } }>({ busy: false });
+    const api = window.dockApi;
+
+    const register = async () => {
+        if (!api) return;
+        setState({ busy: true });
+        setState({ busy: false, result: await api.registerHelperIdentity() });
+    };
+
+    return (
+        <div className="flex flex-col items-end gap-1">
+            <Button variant="secondary" size="sm" isDisabled={!api || state.busy} onPress={register} className="h-7 gap-1.5 px-3 text-xs">
+                {state.busy && <LoaderCircle className="size-3.5 animate-spin" />}
+                Registrar identidad
+            </Button>
+            {state.result && (
+                <span className={`max-w-72 text-right text-[10px] ${state.result.ok ? "text-emerald-400" : "text-red-400"}`}>
+                    {state.result.ok ? "Listo: reiniciando el lector…" : state.result.message}
+                </span>
+            )}
+        </div>
+    );
+}
+
 function WindowsReplacement() {
     const status = useNotificationMetaStore((s) => s.status);
     const info = STATUS[status];
@@ -73,31 +101,32 @@ function WindowsReplacement() {
     return (
         <SettingsGroup title="Reemplazar los avisos de Windows">
             <SettingsRow label={info.label} hint={info.hint} icon={StatusIcon}>
+                {status === "error" && <RegisterIdentityButton />}
                 {status === "denied" && (
                     <Button variant="secondary" size="sm" onPress={() => api?.openSettings("privacy")} className="h-7 px-3 text-xs">
                         Dar permiso
                     </Button>
                 )}
             </SettingsRow>
-            <div className="flex flex-col gap-2.5 px-3 py-3 text-xs text-white/70">
-                <p className="text-white/50">
+            <div className="flex flex-col gap-2.5 px-3 py-3 text-xs text-pill-fg/70">
+                <p className="text-pill-fg/50">
                     Windows sigue mostrando sus propios banners. Para ver solo los del dock, apágalos sin quitar las notificaciones:
                 </p>
                 <ol className="flex flex-col gap-1.5">
                     {[
-                        <>Abre <b className="text-white/90">Configuración › Sistema › Notificaciones</b>.</>,
-                        <>Entra en cada app (WhatsApp, Enlace móvil, Discord…) y desactiva <b className="text-white/90">Mostrar banners de notificación</b>.</>,
-                        <>Deja activado <b className="text-white/90">Mostrar notificaciones en el centro de notificaciones</b>: de ahí las lee el dock.</>,
+                        <>Abre <b className="text-pill-fg/90">Configuración › Sistema › Notificaciones</b>.</>,
+                        <>Entra en cada app (WhatsApp, Enlace móvil, Discord…) y desactiva <b className="text-pill-fg/90">Mostrar banners de notificación</b>.</>,
+                        <>Deja activado <b className="text-pill-fg/90">Mostrar notificaciones en el centro de notificaciones</b>: de ahí las lee el dock.</>,
                     ].map((step, i) => (
                         <li key={i} className="flex gap-2">
-                            <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-semibold tabular-nums">
+                            <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-pill-fg/10 text-[10px] font-semibold tabular-nums">
                                 {i + 1}
                             </span>
                             <span>{step}</span>
                         </li>
                     ))}
                 </ol>
-                <p className="text-[11px] text-white/40">
+                <p className="text-[11px] text-pill-fg/40">
                     Alternativa: activar <b>No molestar</b> oculta todos los banners de golpe; las notificaciones siguen llegando al centro. Comprueba que el dock las recibe antes de dejarlo así.
                 </p>
                 <div className="flex gap-2 pt-1">
@@ -146,8 +175,8 @@ function AppRuleRow({ appKeyId, app }: { appKeyId: string; app: KnownApp }) {
         <div className="flex min-h-12 items-center gap-2.5 px-3 py-2 text-xs">
             <AppAvatar icon={icon} source={app.name} accent={accent} size={28} />
             <div className="min-w-0 flex-1">
-                <p className="truncate text-white/80">{app.name}</p>
-                <p className="truncate text-[10px] text-white/35">
+                <p className="truncate text-pill-fg/80">{app.name}</p>
+                <p className="truncate text-[10px] text-pill-fg/35">
                     {LEVEL_HINT[level]} · {app.total} {app.total === 1 ? "aviso" : "avisos"} · último {formatAgo(app.lastSeen)}
                 </p>
             </div>
@@ -161,7 +190,7 @@ function AppRuleRow({ appKeyId, app }: { appKeyId: string; app: KnownApp }) {
                     setLevel("normal");
                     forgetApp(appKeyId);
                 }}
-                className="size-6 min-w-0 text-white/30 hover:text-red-400"
+                className="size-6 min-w-0 text-pill-fg/30 hover:text-red-400"
             >
                 <Trash2 className="size-3.5" />
             </Button>
@@ -176,15 +205,71 @@ function AppRules() {
     return (
         <SettingsGroup
             title="Reglas por aplicación"
-            action={<span className="flex items-center gap-1 text-[10px] text-white/30"><Flag className="size-3" /> Prioridad no caduca</span>}
+            action={<span className="flex items-center gap-1 text-[10px] text-pill-fg/30"><Flag className="size-3" /> Prioridad no caduca</span>}
         >
             {entries.length === 0 ? (
-                <p className="px-3 py-5 text-center text-[11px] text-white/35">
+                <p className="px-3 py-5 text-center text-[11px] text-pill-fg/35">
                     Las apps aparecerán aquí en cuanto envíen su primera notificación
                 </p>
             ) : (
                 entries.map(([key, app]) => <AppRuleRow key={key} appKeyId={key} app={app} />)
             )}
+        </SettingsGroup>
+    );
+}
+
+/** No molestar: activarlo desde aquí y cómo se comporta (ver lib/dnd.ts). */
+function DndSettings() {
+    const active = useDndStore((s) => s.active);
+    const until = useDndStore((s) => s.until);
+    const silenced = useDndStore((s) => s.suppressed.length);
+    const settings = useSettingsStore((s) => s.notifications);
+    const setNotifications = useSettingsStore((s) => s.setNotifications);
+
+    return (
+        <SettingsGroup
+            title="No molestar"
+            action={active && <span className="text-[10px] text-violet-400">Activado {dndUntilLabel(until)}</span>}
+        >
+            <SettingsRow
+                label={active ? `Activado${silenced > 0 ? ` · ${silenced} sin avisar` : ""}` : "No molestar"}
+                hint="Sin sonido ni isla; las notificaciones se siguen guardando en la lista"
+                icon={Moon}
+            >
+                {active ? (
+                    <Button variant="ghost" size="sm" onPress={() => endDnd()} className="h-7 px-2.5 text-xs text-pill-fg/70 hover:text-pill-fg">
+                        Desactivar
+                    </Button>
+                ) : (
+                    <div className="flex gap-1">
+                        {DND_OPTIONS.map(({ value, label }) => (
+                            <Button
+                                key={label}
+                                variant="ghost"
+                                size="sm"
+                                onPress={() => startDnd(value)}
+                                className="h-7 rounded-full bg-pill-fg/5 px-2.5 text-[11px] font-normal text-pill-fg/80 hover:bg-violet-500/20 hover:text-pill-fg"
+                            >
+                                {label}
+                            </Button>
+                        ))}
+                    </div>
+                )}
+            </SettingsRow>
+            <SettingsRow label="Dejar pasar las prioritarias" hint="Las apps marcadas con prioridad siguen avisando y sonando" icon={Flag}>
+                <SettingsSwitch
+                    label="Dejar pasar las prioritarias"
+                    isSelected={settings.dndAllowPriority}
+                    onChange={(dndAllowPriority) => setNotifications({ dndAllowPriority })}
+                />
+            </SettingsRow>
+            <SettingsRow label="Resumen al terminar" hint="Un aviso con cuántas llegaron y de qué apps" icon={ListChecks}>
+                <SettingsSwitch
+                    label="Resumen al terminar"
+                    isSelected={settings.dndSummary}
+                    onChange={(dndSummary) => setNotifications({ dndSummary })}
+                />
+            </SettingsRow>
         </SettingsGroup>
     );
 }
@@ -341,6 +426,18 @@ export function NotificationsSection() {
                     </SettingsRow>
                 </SettingsGroup>
             </div>
+
+            <DndSettings />
+
+            <SettingsGroup title="Lista">
+                <SettingsRow label="Agrupar por app" hint="Los avisos de cada app se apilan; se despliegan al tocar la cabecera" icon={Layers}>
+                    <SettingsSwitch
+                        label="Agrupar por app"
+                        isSelected={settings.groupByApp}
+                        onChange={(groupByApp) => setNotifications({ groupByApp })}
+                    />
+                </SettingsRow>
+            </SettingsGroup>
             {soundError && <p className="-mt-2 px-1 text-[11px] text-red-400">{soundError}</p>}
 
             <SettingsGroup title="Centro de notificaciones de Windows">

@@ -1,6 +1,9 @@
+import type { InstalledApp, PinnedApp, RunningInfo } from "@/types/apps";
 import type { DockDisplaySettings, DockDisplayState, DockLoginItem } from "@/types/display";
-import type { DockMediaState, MediaCommand } from "@/types/media";
+import type { DockMediaState, MediaCommand, MediaTimeline, MediaVolume, PrivacyState, SystemStats } from "@/types/media";
 import type { DockNotification, NotificationsInfo, NotificationsStatus } from "@/types/notification";
+import type { ShortcutAction, ShortcutMap, ShortcutStatus } from "@/lib/shortcuts";
+import type { ClipItem } from "@/types/clipboard";
 import type { SteamGame } from "@/types/steam";
 
 /** API expuesta por electron/preload.cjs. */
@@ -19,6 +22,12 @@ declare global {
             onMedia: (callback: (state: DockMediaState | null) => void) => () => void;
             mediaCommand: (command: MediaCommand) => void;
             getMedia: () => Promise<DockMediaState | null>;
+            onMediaTimeline: (callback: (timeline: MediaTimeline | null) => void) => () => void;
+            getMediaTimeline: () => Promise<MediaTimeline | null>;
+            onMediaVolume?: (callback: (volume: MediaVolume | null) => void) => () => void;
+            onAudioDevice?: (callback: (device: { name: string } | null) => void) => () => void;
+            onPrivacy?: (callback: (privacy: PrivacyState | null) => void) => () => void;
+            onSystemStats?: (callback: (stats: SystemStats) => void) => () => void;
             getNotificationsInfo: () => Promise<NotificationsInfo>;
             removeWindowsNotifications: (ids: string[]) => void;
             onNotificationRemoved: (callback: (windowsId: string) => void) => () => void;
@@ -26,11 +35,33 @@ declare global {
             onAppIcon: (callback: (payload: { appId: string; icon: string }) => void) => () => void;
             onNotificationsStatus: (callback: (status: NotificationsStatus) => void) => () => void;
             openApp: (appId: string) => void;
-            openSettings: (page: "notifications" | "privacy" | "focus") => void;
+            openSettings: (page: "notifications" | "privacy" | "focus" | "microphone" | "camera") => void;
+            registerHelperIdentity: () => Promise<{ ok: boolean; message: string }>;
+            listApps: (refresh?: boolean) => Promise<{ ok: boolean; apps: InstalledApp[]; message?: string }>;
+            getAppIcon: (id: string) => Promise<string | null>;
+            pickAppFile: () => Promise<Omit<PinnedApp, "id"> | null>;
+            launchApp: (item: Pick<PinnedApp, "kind" | "target">) => Promise<{ ok: boolean; message?: string }>;
+            watchApps?: (targets: string[]) => void;
+            clipboard?: {
+                list: () => Promise<ClipItem[]>;
+                setEnabled: (enabled: boolean) => void;
+                copy: (id: string) => Promise<boolean>;
+                paste: (id: string, delayMs?: number) => Promise<boolean>;
+                pin: (id: string, pinned: boolean) => void;
+                remove: (id: string) => void;
+                clear: () => void;
+                onChange: (callback: (list: ClipItem[]) => void) => () => void;
+            };
+            onAppsRunning?: (callback: (running: Record<string, RunningInfo>) => void) => () => void;
             getDisplay: () => Promise<DockDisplayState | null>;
             setDisplay: (patch: Partial<DockDisplaySettings>) => Promise<DockDisplayState | null>;
             onDisplay: (callback: (state: DockDisplayState) => void) => () => void;
             getLoginItem: () => Promise<DockLoginItem>;
+            getSystemAccent?: () => Promise<string | null>;
+            setShortcuts?: (map: ShortcutMap) => Promise<Partial<Record<ShortcutAction, ShortcutStatus>>>;
+            suspendShortcuts?: (suspend: boolean) => Promise<Partial<Record<ShortcutAction, ShortcutStatus>>>;
+            onShortcut?: (callback: (action: string) => void) => () => void;
+            onSystemAccent?: (callback: (color: string | null) => void) => () => void;
             setLoginItem: (openAtLogin: boolean) => Promise<DockLoginItem>;
             getGames: () => Promise<SteamGame[]>;
             launchGame: (appid: string) => Promise<void>;

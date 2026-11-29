@@ -21,14 +21,14 @@ export function WeatherSection() {
             <div className="grid grid-cols-2 gap-4">
                 {/* Ubicación */}
                 <div className="flex flex-col gap-1.5">
-                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-white/40">Ubicación</p>
-                    <div className="flex items-center gap-2.5 rounded-xl bg-white/5 px-3 py-2.5 text-xs">
-                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/5 text-white/60">
+                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-pill-fg/40">Ubicación</p>
+                    <div className="flex items-center gap-2.5 rounded-xl bg-pill-fg/5 px-3 py-2.5 text-xs">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-pill-fg/5 text-pill-fg/60">
                             {location ? <MapPin className="size-3.5" /> : <LocateFixed className="size-3.5" />}
                         </span>
                         <div className="min-w-0 leading-tight">
                             <p className="truncate font-medium">{location ? location.name : "Ubicación automática"}</p>
-                            <p className="truncate text-[11px] text-white/40">
+                            <p className="truncate text-[11px] text-pill-fg/40">
                                 {location
                                     ? placeLabel(location)
                                     : weather.locationSource === "ip"
@@ -106,7 +106,7 @@ export function WeatherSection() {
                 </div>
             </div>
 
-            <p className="text-center text-[10px] text-white/30">Datos de Open-Meteo · sin clave de API</p>
+            <p className="text-center text-[10px] text-pill-fg/30">Datos de Open-Meteo · sin clave de API</p>
         </div>
     );
 }

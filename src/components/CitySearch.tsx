@@ -23,10 +23,10 @@ export function CitySearch({ onDone, autoFocus }: { onDone?: () => void; autoFoc
 
     return (
         <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
-            <label className="flex items-center gap-2 rounded-xl bg-white/5 px-2.5 py-2 focus-within:bg-white/10">
+            <label className="flex items-center gap-2 rounded-xl bg-pill-fg/5 px-2.5 py-2 focus-within:bg-pill-fg/10">
                 {searching
-                    ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-white/50" />
-                    : <Search className="size-3.5 shrink-0 text-white/50" />}
+                    ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-pill-fg/50" />
+                    : <Search className="size-3.5 shrink-0 text-pill-fg/50" />}
                 <input
                     type="text"
                     value={query}
@@ -37,7 +37,7 @@ export function CitySearch({ onDone, autoFocus }: { onDone?: () => void; autoFoc
                         if (e.key === "Escape") onDone?.();
                     }}
                     placeholder="Buscar ciudad…"
-                    className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-white/30"
+                    className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-pill-fg/30"
                 />
             </label>
 
@@ -49,19 +49,19 @@ export function CitySearch({ onDone, autoFocus }: { onDone?: () => void; autoFoc
                         size="sm"
                         fullWidth
                         onPress={() => choose(city)}
-                        className="h-auto justify-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-normal hover:bg-white/10"
+                        className="h-auto justify-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-normal hover:bg-pill-fg/10"
                     >
-                        <MapPin className="size-3.5 shrink-0 text-white/40" />
+                        <MapPin className="size-3.5 shrink-0 text-pill-fg/40" />
                         <span className="min-w-0 flex-1 truncate">
                             {city.name}
-                            <span className="text-white/40"> · {placeLabel(city)}</span>
+                            <span className="text-pill-fg/40"> · {placeLabel(city)}</span>
                         </span>
                         {sameLocation(selected, city) && <Check className="size-3.5 shrink-0" />}
                     </Button>
                 ))}
 
-                {empty && <p className="px-2 py-1.5 text-xs text-white/40">Sin resultados para “{query.trim()}”</p>}
-                {error && <p className="px-2 py-1.5 text-xs text-white/40">No se pudo buscar, revisa tu conexión</p>}
+                {empty && <p className="px-2 py-1.5 text-xs text-pill-fg/40">Sin resultados para “{query.trim()}”</p>}
+                {error && <p className="px-2 py-1.5 text-xs text-pill-fg/40">No se pudo buscar, revisa tu conexión</p>}
 
                 {selected && results.length === 0 && (
                     <Button
@@ -69,7 +69,7 @@ export function CitySearch({ onDone, autoFocus }: { onDone?: () => void; autoFoc
                         size="sm"
                         fullWidth
                         onPress={() => choose(null)}
-                        className="h-auto justify-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-normal text-white/60 hover:bg-white/10 hover:text-white"
+                        className="h-auto justify-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-normal text-pill-fg/60 hover:bg-pill-fg/10 hover:text-pill-fg"
                     >
                         <LocateFixed className="size-3.5 shrink-0" />
                         Usar ubicación automática

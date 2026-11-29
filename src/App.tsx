@@ -1,16 +1,25 @@
 import { LayoutGroup } from "motion/react";
 import { NotificationIsland } from "@/components/NotificationIsland";
+import { ActivityIsland } from "@/components/ActivityIsland";
+import { useActivities } from "@/hooks/useActivities";
 import { useClickThrough } from "@/hooks/useClickThrough";
+import { useClipboardHistory } from "@/hooks/useClipboardHistory";
+import { usePrivacy } from "@/hooks/usePrivacy";
+import { useTimer } from "@/hooks/useTimer";
+import { useDnd } from "@/hooks/useDnd";
 import { useIncomingNotifications } from "@/hooks/useIncomingNotifications";
 import { useIslandBounds } from "@/hooks/useIslandBounds";
 import { useKeyboardFocus } from "@/hooks/useKeyboardFocus";
 import { useMediaBridge } from "@/hooks/useMediaBridge";
 import { useNotificationBridge } from "@/hooks/useNotificationBridge";
+import { useShortcuts } from "@/hooks/useShortcuts";
+import { useSystemAccent } from "@/hooks/useSystemAccent";
 import { useThemeVars } from "@/hooks/useThemeVars";
 import { WidgetGrid } from "@/widgets/grid/WidgetGrid";
 import { PILL_WIDGETS } from "@/widgets/registry";
 import { ScreenPanel } from "./components/ScreenPanel";
 import { IslandBoundary } from "./components/IslandBoundary";
+import { AppBar } from "./widgets/taskbar/AppBar";
 
 const LEFT_WIDGETS = PILL_WIDGETS.filter((w) => w.zone === "left");
 const RIGHT_WIDGETS = PILL_WIDGETS.filter((w) => w.zone === "right");
@@ -20,12 +29,19 @@ function App() {
   useClickThrough();
   useIslandBounds();
   useKeyboardFocus();
+  useShortcuts();
   useNotificationBridge();
   useMediaBridge();
 
   // Estado de la UI
   useThemeVars();
+  useSystemAccent();
   useIncomingNotifications();
+  useDnd();
+  useActivities();
+  useTimer();
+  usePrivacy();
+  useClipboardHistory();
 
   return (
     <LayoutGroup>
@@ -42,6 +58,11 @@ function App() {
           <WidgetGrid />
         </div>
 
+        {/* Barra de apps fijadas, en la parte inferior */}
+        <IslandBoundary name="app-bar"><AppBar /></IslandBoundary>
+
+        {/* Actividades en vivo debajo en el orden: una notificación siempre queda por encima */}
+        <IslandBoundary name="activity-island"><ActivityIsland /></IslandBoundary>
         <IslandBoundary name="notification-island"><NotificationIsland /></IslandBoundary>
 
         <IslandBoundary name="screen-panel"><ScreenPanel /></IslandBoundary>

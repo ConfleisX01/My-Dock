@@ -1,22 +1,70 @@
 import * as motion from "motion/react-client";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from "react";
 import { PillIdContext } from "@/components/pill-owner";
-import { useSettingsStore } from "@/stores/settings.store";
+import { onColor } from "@/lib/color";
+import { focusableIn, focusVisible, holdFocus, isHolding } from "@/lib/focus";
+import { takeOpenedByShortcut } from "@/lib/keyboard-mode";
+import { useScreenPanelStore, type ScreenSection } from "@/stores/screen-panel.store";
+import { useSettingsStore, type OthersEffect } from "@/stores/settings.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 
 interface PillProps {
     id: string;
+    // Nombre para lectores de pantalla, con el dato que muestra (p. ej. "Hora, 10:30 p. m.")
+    label: string;
     collapsed: ReactNode;
     expanded?: ReactNode;
     compact?: ReactNode;
     circular?: boolean;
     highlight?: boolean;
+    // Color propio de la píldora (#rrggbb), p. ej. el de la portada de la canción: sustituye
+    // al acento del tema dentro de ella y tiñe el fondo cuando está resaltada o abierta
+    tint?: string | null;
+    // Capa encima del contenido, posicionada respecto a la píldora (p. ej. una barra de progreso
+    // en su borde). Va fuera del contenido animado para no moverse con él al expandir/contraer
+    overlay?: ReactNode;
     className?: string;
     // Si se indica, el clic ejecuta esta acción en vez de expandir la píldora
     onPress?: () => void;
+    // Clic derecho: abre Configuración en esta sección (por defecto, Widgets)
+    settingsSection?: ScreenSection;
+    // Gestos opcionales (p. ej. la música: rueda = volumen, clic central = pausa)
+    onWheel?: (e: WheelEvent<HTMLDivElement>) => void;
+    onMiddleClick?: () => void;
 }
 
 const spring = { type: "spring", duration: 0.5, bounce: 0.2 } as const;
+
+// Aspecto de las píldoras mientras otra está abierta (ajuste "Las demás, al abrir una")
+const NORMAL = { scale: 1, opacity: 1, filter: "blur(0px)" };
+const AWAY: Record<OthersEffect, typeof NORMAL> = {
+    recede: { scale: 0.9, opacity: 0.55, filter: "blur(1.2px)" },
+    dim: { scale: 1, opacity: 0.6, filter: "blur(0px)" },
+    none: NORMAL,
+};
+const fade = { type: "tween", duration: 0.25, ease: "easeOut" } as const;
+
+const mix = (color: string, amount: number, base: string) => `color-mix(in srgb, ${color} ${amount}%, ${base})`;
+
+// Variables y colores de una píldora con color propio. Solo colores de fondo y borde (no
+// degradados) para que transition-colors suavice el cambio de una canción a otra
+function tintStyle(tint: string, highlight: boolean, isOpen: boolean): Record<string, string> {
+    const style: Record<string, string> = {
+        "--pill-accent": tint,
+        "--pill-on-accent": onColor(tint),
+    };
+    // Sin el degradado del tema: taparía el color de fondo teñido
+    if (isOpen) {
+        style.backgroundImage = "none";
+        style.backgroundColor = mix(tint, 18, "var(--pill-bg)");
+        style.borderColor = mix(tint, 35, "var(--pill-border)");
+    } else if (highlight) {
+        style.backgroundImage = "none";
+        style.backgroundColor = mix(tint, 30, "var(--pill-bg)");
+        style.borderColor = mix(tint, 45, "var(--pill-border)");
+    }
+    return style;
+}
 
 // ---------------------------------------------------------------------------
 // "En uso": la píldora no se contrae mientras el puntero está encima de ella (o de algo que
@@ -42,6 +90,9 @@ const editingIn = (id: string) => {
     return document.hasFocus() && !!active && active.matches(EDITABLE) && belongsTo(active, id);
 };
 
+// Navegando con el teclado dentro de la píldora (modo teclado, ver useKeyboardFocus)
+const keyboardIn = (id: string) => isHolding("keyboard") && document.hasFocus() && belongsTo(document.activeElement, id);
+
 /**
  * Contrae la píldora `id` cuando lleva `closeMs` sin usarse. Avisa al store de si está en uso,
  * para que una notificación entrante no la cierre mientras la estás usando.
@@ -58,7 +109,7 @@ function useAutoClose(id: string, isOpen: boolean) {
         let hovering = hoveredNow(id);
         let timer: ReturnType<typeof setTimeout> | undefined;
 
-        const engaged = () => hovering || editingIn(id);
+        const engaged = () => hovering || editingIn(id) || keyboardIn(id);
 
         // Reinicia la cuenta completa cada vez que se deja de usar
         const update = () => {
@@ -119,17 +170,71 @@ function useAutoClose(id: string, isOpen: boolean) {
 }
 
 export function PillContainer({
-    id, collapsed, expanded, circular = false, compact, className = "", highlight = false, onPress,
+    id, label, collapsed, expanded, circular = false, compact, className = "", highlight = false, tint, overlay, onPress,
+    settingsSection = "widgets", onWheel, onMiddleClick,
 }: PillProps) {
     const isOpen = useWidgetsStore((s) => s.activeId === id);
     const otherOpen = useWidgetsStore((s) => s.activeId !== null && s.activeId !== id);
     const toggle = useWidgetsStore((s) => s.toggle);
+    const close = useWidgetsStore((s) => s.close);
+    const compactOthers = useSettingsStore((s) => s.pills.compactOthers);
+    const othersEffect = useSettingsStore((s) => s.pills.othersEffect);
+    const ref = useRef<HTMLDivElement>(null);
+    const openedByKeyboard = useRef(false);
 
     useAutoClose(id, isOpen);
 
-    const isCircle = !isOpen && (circular || otherOpen);
+    useEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        if (isOpen) {
+            // Abierta con Enter/Espacio: el foco entra en su contenido (o en la píldora si no tiene nada)
+            if (!openedByKeyboard.current) return;
+            openedByKeyboard.current = false;
+            const frame = requestAnimationFrame(() => focusVisible(focusableIn(el)[0] ?? el));
+            return () => cancelAnimationFrame(frame);
+        }
+        // Se cerró (Escape, clic o sola) con el foco dentro: vuelve a la píldora en vez de perderse
+        // (al desmontarse el contenido enfocado, el foco pasa a <body>)
+        const active = document.activeElement;
+        if (isHolding("keyboard") && (active === document.body || el.contains(active))) focusVisible(el);
+    }, [isOpen]);
 
-    if (otherOpen && !compact) return null;
+    // Modo compacto: con otra abierta, esta se reduce a su icono (y desaparece si no tiene)
+    const asCompact = otherOpen && compactOthers;
+    const isCircle = !isOpen && (circular || asCompact);
+
+    if (asCompact && !compact) return null;
+
+    const activate = () => (onPress ? onPress() : toggle(id));
+
+    const openSettings = (e: MouseEvent) => {
+        e.preventDefault(); // sin el menú contextual de Chromium
+        useWidgetsStore.getState().close();
+        useScreenPanelStore.getState().open(settingsSection);
+    };
+
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+        // Escape desde cualquier parte de la píldora abierta (preventDefault: useKeyboardFocus
+        // no debe salir además del modo teclado)
+        if (e.key === "Escape" && isOpen) {
+            e.preventDefault();
+            e.stopPropagation();
+            close(id);
+            // Abierta con su atajo global: Escape vuelve directamente a la app de antes
+            if (takeOpenedByShortcut(id)) {
+                (document.activeElement as HTMLElement | null)?.blur();
+                holdFocus("keyboard", false);
+            }
+            return;
+        }
+        // Enter/Espacio solo sobre la propia píldora, no sobre los botones de su contenido
+        if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+            e.preventDefault();
+            openedByKeyboard.current = !isOpen && !onPress;
+            activate();
+        }
+    };
 
     const shape = isOpen
         ? "p-4 w-fit"
@@ -140,21 +245,42 @@ export function PillContainer({
     return (
         <PillIdContext value={id}>
             <motion.div
+                ref={ref}
                 data-interactive
                 data-pill-id={id}
+                // Contraída es un botón; abierta, un grupo con su contenido (los botones de dentro
+                // no pueden ir dentro de otro botón). Sigue siendo enfocable para volver a ella
+                role={isOpen ? "group" : "button"}
+                tabIndex={isOpen ? -1 : 0}
+                aria-label={label}
+                aria-expanded={onPress ? undefined : isOpen}
+                onKeyDown={onKeyDown}
                 layout
-                onClick={() => (onPress ? onPress() : toggle(id))}
-                transition={{ layout: spring }}
-                style={{ borderRadius: isOpen ? 20 : 100 }}
-                className={`flex items-center border border-(--pill-border) text-(--pill-fg) cursor-pointer overflow-hidden transition-colors ${
-                    highlight ? "bg-(--pill-highlight)" : "bg-(--pill-bg)"
-                } ${shape} ${
-                    otherOpen ? "opacity-60" : ""
-                } ${className}`}
+                onClick={activate}
+                onContextMenu={openSettings}
+                onWheel={onWheel}
+                // Clic central: sin el desplazamiento automático de Chromium al pulsarlo
+                onMouseDown={onMiddleClick ? (e) => e.button === 1 && e.preventDefault() : undefined}
+                onAuxClick={onMiddleClick ? (e) => {
+                    if (e.button !== 1) return;
+                    e.preventDefault();
+                    onMiddleClick();
+                } : undefined}
+                // Con otra abierta se aparta (ver AWAY); el puntero o el foco la devuelven a la normalidad
+                initial={false}
+                animate={otherOpen ? AWAY[othersEffect] : NORMAL}
+                whileHover={otherOpen ? NORMAL : undefined}
+                whileFocus={otherOpen ? NORMAL : undefined}
+                transition={{ layout: spring, default: fade }}
+                style={{ borderRadius: isOpen ? 20 : 100, ...(tint ? tintStyle(tint, highlight, isOpen) : {}) }}
+                className={`pill-scope relative flex items-center border border-(--pill-border) text-(--pill-fg) cursor-pointer overflow-hidden outline-none transition-[color,background-color,border-color,box-shadow] duration-500 focus-visible:ring-2 focus-visible:ring-pill-accent focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
+                    highlight ? "bg-(--pill-highlight)" : "pill-surface"
+                } ${shape} ${className}`}
             >
                 <motion.div layout="position" className="flex items-center gap-2">
-                    {isOpen ? expanded : otherOpen ? compact : collapsed}
+                    {isOpen ? expanded : asCompact ? compact : collapsed}
                 </motion.div>
+                {overlay}
             </motion.div>
         </PillIdContext>
     );

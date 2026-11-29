@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useNotificationStore } from "@/stores/notification.store";
+import { recordSuppressed } from "@/lib/dnd";
 import { playNotificationSound } from "@/lib/sound";
+import { isDndActive } from "@/stores/dnd.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
@@ -37,6 +39,13 @@ export function useIncomingNotifications() {
             const settings = useSettingsStore.getState().notifications;
             const level = settings.rules[appKey(head)] ?? "normal";
             if (level === "quiet" || level === "ignore") return; // al historial, sin avisar
+
+            // No molestar: al historial sin sonido ni isla (se cuenta para el resumen al terminar),
+            // salvo las apps de prioridad si así se eligió
+            if (isDndActive() && !(level === "priority" && settings.dndAllowPriority)) {
+                recordSuppressed(head.id);
+                return;
+            }
 
             if (settings.soundEnabled) void playNotificationSound(settings);
             // La prioridad se muestra aunque los avisos emergentes estén desactivados

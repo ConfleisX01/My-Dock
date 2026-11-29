@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Bell, Gamepad2, Mail, MessageCircle, MessagesSquare, Music, Send, Smartphone, type LucideIcon } from "lucide-react";
+import { Bell, Gamepad2, Mail, MessageCircle, MessagesSquare, Moon, Music, Send, Smartphone, Timer, type LucideIcon } from "lucide-react";
+import { hslToHex, rgbToHsl } from "@/lib/color";
 import type { DockNotification, NotificationVariant } from "@/types/notification";
 
 // ---------------------------------------------------------------------------
@@ -22,6 +23,9 @@ const BRANDS: Brand[] = [
     { match: /spotify/i, color: "#1db954", icon: Music },
     { match: /steam/i, color: "#66c0f4", icon: Gamepad2 },
     { match: /tel[eé]fono|phone|enlace m[oó]vil/i, color: "#8b5cf6", icon: Smartphone },
+    // Avisos del propio dock (resumen y confirmación de No molestar)
+    { match: /^no molestar$/i, color: "#a78bfa", icon: Moon },
+    { match: /^temporizador$/i, color: "#f97316", icon: Timer },
 ];
 
 const VARIANT_COLORS: Partial<Record<NotificationVariant, string>> = {
@@ -39,24 +43,24 @@ export const fallbackIcon = (source?: string): LucideIcon => brandOf(source)?.ic
 export function hashColor(text: string) {
     let hash = 0;
     for (const ch of text) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
-    return `hsl(${Math.abs(hash) % 360} 70% 58%)`;
+    // En hex (como el resto de acentos) para poder calcular el contraste del texto encima
+    return hslToHex(Math.abs(hash) % 360, 0.7, 0.58);
 }
 
 // ---------------------------------------------------------------------------
-// Color dominante del icono real de la app (se calcula una vez por icono)
+// Color dominante de una imagen: icono real de la app, portada de la canción...
+// (se calcula una vez por imagen)
 // ---------------------------------------------------------------------------
 
-const iconColors = new Map<string, string | null>();
+// Caché limitada: las portadas son data URL grandes y cambian con cada canción
+const MAX_CACHED = 48;
+const imageColors = new Map<string, string | null>();
 
-function rgbToHsl(r: number, g: number, b: number) {
-    r /= 255; g /= 255; b /= 255;
-    const max = Math.max(r, g, b), min = Math.min(r, g, b);
-    const l = (max + min) / 2;
-    if (max === min) return { h: 0, s: 0, l };
-    const d = max - min;
-    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    return { h: h * 60, s, l };
+function remember(src: string, color: string | null) {
+    imageColors.delete(src);
+    imageColors.set(src, color);
+    // Map conserva el orden de inserción: el primero es el más antiguo
+    if (imageColors.size > MAX_CACHED) imageColors.delete(imageColors.keys().next().value!);
 }
 
 function dominantColor(src: string): Promise<string | null> {
@@ -83,38 +87,43 @@ function dominantColor(src: string): Promise<string | null> {
 
             const { h, s } = rgbToHsl(r / weight, g / weight, b / weight);
             if (s < 0.12) return resolve(null); // logo gris: mejor un color por nombre
-            // Saturación y luz suficientes para brillar sobre el fondo oscuro
-            resolve(`hsl(${Math.round(h)} ${Math.round(Math.max(s, 0.55) * 100)}% 58%)`);
+            // Saturación y luz suficientes para brillar sobre el fondo oscuro (en hex para poder
+            // calcular el contraste del texto encima)
+            resolve(hslToHex(h, Math.max(s, 0.55), 0.58));
         };
         img.onerror = () => resolve(null);
         img.src = src;
     });
 }
 
-function useIconColor(icon?: string) {
-    // Resultado asíncrono, asociado al icono para no mostrar el color de uno anterior
-    const [result, setResult] = useState<{ icon: string; color: string | null } | null>(null);
+/**
+ * Color dominante (#rrggbb) de la imagen `src`, o null si no hay imagen, aún se está
+ * calculando o es casi gris (un logo blanco y negro no tiene un color que destacar).
+ */
+export function useImageColor(src?: string) {
+    // Resultado asíncrono, asociado a la imagen para no mostrar el color de una anterior
+    const [result, setResult] = useState<{ src: string; color: string | null } | null>(null);
 
     useEffect(() => {
-        if (!icon || iconColors.has(icon)) return;
+        if (!src || imageColors.has(src)) return;
         let alive = true;
-        void dominantColor(icon).then((color) => {
-            iconColors.set(icon, color);
-            if (alive) setResult({ icon, color });
+        void dominantColor(src).then((color) => {
+            remember(src, color);
+            if (alive) setResult({ src, color });
         });
         return () => {
             alive = false;
         };
-    }, [icon]);
+    }, [src]);
 
-    if (!icon) return null;
-    if (iconColors.has(icon)) return iconColors.get(icon) ?? null;
-    return result?.icon === icon ? result.color : null;
+    if (!src) return null;
+    if (imageColors.has(src)) return imageColors.get(src) ?? null;
+    return result?.src === src ? result.color : null;
 }
 
 /** Marca conocida > tipo del aviso > color del icono real > color estable por nombre */
 export function useAccent(notification: Pick<DockNotification, "source" | "variant">, icon?: string) {
-    const iconColor = useIconColor(icon);
+    const iconColor = useImageColor(icon);
     const brand = brandOf(notification.source);
     if (brand) return brand.color;
     const variant = notification.variant && VARIANT_COLORS[notification.variant];

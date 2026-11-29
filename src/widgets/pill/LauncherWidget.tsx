@@ -30,14 +30,14 @@ function GameTile({ game, onLaunch }: { game: SteamGame; onLaunch: (g: SteamGame
                     alt=""
                     draggable={false}
                     onError={() => setBroken(true)}
-                    className="h-[84px] w-14 rounded-lg object-cover ring-1 ring-white/10 group-focus-visible:ring-white/60"
+                    className="h-[84px] w-14 rounded-lg object-cover ring-1 ring-pill-fg/10 group-focus-visible:ring-pill-fg/60"
                 />
             ) : (
-                <div className="flex h-[84px] w-14 items-center justify-center rounded-lg bg-white/10 text-lg font-semibold text-white/70 ring-1 ring-white/10 group-hover:bg-white/15">
+                <div className="flex h-[84px] w-14 items-center justify-center rounded-lg bg-pill-fg/10 text-lg font-semibold text-pill-fg/70 ring-1 ring-pill-fg/10 group-hover:bg-pill-fg/15">
                     {game.name.charAt(0)}
                 </div>
             )}
-            <span className="w-full truncate text-center text-[10px] text-white/60 group-hover:text-white">
+            <span className="w-full truncate text-center text-[10px] text-pill-fg/60 group-hover:text-pill-fg">
                 {game.name}
             </span>
         </motion.button>
@@ -72,13 +72,13 @@ function GamesGrid() {
         <div className="flex w-64 cursor-default flex-col gap-3" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-1">
                 <h3 className="text-sm font-semibold">Juegos</h3>
-                {games && <span className="text-xs tabular-nums text-white/40">{games.length}</span>}
+                {games && <span className="text-xs tabular-nums text-pill-fg/40">{games.length}</span>}
             </div>
 
             {games === null ? (
-                <p className="py-6 text-center text-xs text-white/40">Cargando…</p>
+                <p className="py-6 text-center text-xs text-pill-fg/40">Cargando…</p>
             ) : games.length === 0 ? (
-                <p className="py-6 text-center text-xs text-white/40">No se encontraron juegos de Steam</p>
+                <p className="py-6 text-center text-xs text-pill-fg/40">No se encontraron juegos de Steam</p>
             ) : (
                 <div className="grid grid-cols-4 justify-items-center gap-x-3 gap-y-3">
                     {games.slice(0, MAX_TILES).map((g) => (
@@ -94,6 +94,7 @@ export function LauncherWidget() {
     return (
         <PillContainer
             id="launcher"
+            label="Juegos de Steam"
             circular
             collapsed={<Gamepad2Icon className="w-5" />}
             compact={<Gamepad2Icon className="w-5" />}

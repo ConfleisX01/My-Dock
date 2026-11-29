@@ -4,6 +4,9 @@ import { useEffect } from "react";
 const ISLAND_SELECTOR = "[data-interactive], [data-radix-popper-content-wrapper]";
 // Capas modales (ScreenPanel) que no cuentan: mientras están abiertas el dock debe seguir encima
 const EXCLUDE_SELECTOR = "[data-island-exclude]";
+// Como mucho un envío cada tanto: hay animaciones que cambian el tamaño en cada fotograma
+// (la lupa de la barra de apps) y la capa de ventana no necesita esa precisión
+const MIN_INTERVAL_MS = 100;
 
 /**
  * Informa a Electron de dónde están las islas para que el dock se quede detrás de la
@@ -13,6 +16,8 @@ export function useIslandBounds() {
     useEffect(() => {
         let frame = 0;
         let last = "";
+        let lastSent = 0;
+        let trailing: ReturnType<typeof setTimeout> | undefined;
 
         const report = () => {
             const rects = Array.from(document.querySelectorAll(ISLAND_SELECTOR))
@@ -28,7 +33,17 @@ export function useIslandBounds() {
 
             const key = JSON.stringify(rects);
             if (key === last) return; // las animaciones disparan muchos cambios sin mover nada
+
+            // Demasiado pronto: se reintenta al final del intervalo, ya con la posición de entonces
+            const wait = MIN_INTERVAL_MS - (performance.now() - lastSent);
+            if (wait > 0) {
+                clearTimeout(trailing);
+                trailing = setTimeout(report, wait);
+                return;
+            }
+
             last = key;
+            lastSent = performance.now();
             window.dockApi?.setIslands(rects);
         };
 
@@ -54,6 +69,7 @@ export function useIslandBounds() {
 
         return () => {
             cancelAnimationFrame(frame);
+            clearTimeout(trailing);
             observer.disconnect();
             document.removeEventListener("transitionend", schedule, true);
             document.removeEventListener("animationend", schedule, true);

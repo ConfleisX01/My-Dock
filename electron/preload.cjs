@@ -35,6 +35,38 @@ contextBridge.exposeInMainWorld("dockApi", {
         return () => ipcRenderer.removeListener("dock:media", handler);
     },
     mediaCommand: (command) => ipcRenderer.send("dock:media-command", command),
+    onMediaTimeline: (callback) => {
+        const handler = (_event, timeline) => callback(timeline);
+        ipcRenderer.on("dock:media-timeline", handler);
+        return () => ipcRenderer.removeListener("dock:media-timeline", handler);
+    },
+    getMediaTimeline: () => ipcRenderer.invoke("dock:media-timeline-get"),
+    // Volumen general: llega como respuesta a mediaCommand("volume-get" | "volume +2" | ...)
+    // Monitor del sistema: llega al ritmo pedido con mediaCommand("stats <ms>")
+    onSystemStats: (callback) => {
+        const handler = (_event, stats) => callback(stats);
+        ipcRenderer.on("dock:stats", handler);
+        return () => ipcRenderer.removeListener("dock:stats", handler);
+    },
+
+    // Apps usando el micrófono o la cámara ({ microphone: [{ id, name }], camera: [...] })
+    onPrivacy: (callback) => {
+        const handler = (_event, privacy) => callback(privacy);
+        ipcRenderer.on("dock:privacy", handler);
+        return () => ipcRenderer.removeListener("dock:privacy", handler);
+    },
+
+    // Nueva salida de audio predeterminada ({ name } o null): actividad en vivo
+    onAudioDevice: (callback) => {
+        const handler = (_event, device) => callback(device);
+        ipcRenderer.on("dock:audio-device", handler);
+        return () => ipcRenderer.removeListener("dock:audio-device", handler);
+    },
+    onMediaVolume: (callback) => {
+        const handler = (_event, volume) => callback(volume);
+        ipcRenderer.on("dock:media-volume", handler);
+        return () => ipcRenderer.removeListener("dock:media-volume", handler);
+    },
 
     onNotification: (callback) => {
         const handler = (_event, notification) => callback(notification);
@@ -53,6 +85,36 @@ contextBridge.exposeInMainWorld("dockApi", {
     onNotificationsStatus: (callback) => listen("dock:notifications-status", callback),
     openApp: (appId) => ipcRenderer.send("dock:open-app", appId),
     openSettings: (page) => ipcRenderer.send("dock:open-settings", page),
+    registerHelperIdentity: () => ipcRenderer.invoke("dock:register-helper-identity"),
+
+    // Barra de apps
+    listApps: (refresh) => ipcRenderer.invoke("apps:list", Boolean(refresh)),
+    getAppIcon: (id) => ipcRenderer.invoke("apps:icon", id),
+    pickAppFile: () => ipcRenderer.invoke("apps:pick-file"),
+    launchApp: (item) => ipcRenderer.invoke("apps:launch", item),
+    // Apps fijadas abiertas: la UI dice cuáles vigilar y recibe { target: { windows, active } }
+    watchApps: (targets) => ipcRenderer.send("apps:watch", targets),
+
+    // Historial del portapapeles (solo en memoria, en el proceso principal)
+    clipboard: {
+        list: () => ipcRenderer.invoke("clipboard:list"),
+        setEnabled: (enabled) => ipcRenderer.send("clipboard:enable", Boolean(enabled)),
+        copy: (id) => ipcRenderer.invoke("clipboard:copy", id),
+        paste: (id, delayMs) => ipcRenderer.invoke("clipboard:paste", id, delayMs),
+        pin: (id, pinned) => ipcRenderer.send("clipboard:pin", id, Boolean(pinned)),
+        remove: (id) => ipcRenderer.send("clipboard:remove", id),
+        clear: () => ipcRenderer.send("clipboard:clear"),
+        onChange: (callback) => {
+            const handler = (_event, list) => callback(list);
+            ipcRenderer.on("clipboard:changed", handler);
+            return () => ipcRenderer.removeListener("clipboard:changed", handler);
+        },
+    },
+    onAppsRunning: (callback) => {
+        const handler = (_event, running) => callback(running);
+        ipcRenderer.on("apps:running", handler);
+        return () => ipcRenderer.removeListener("apps:running", handler);
+    },
 
     getDisplay: () => ipcRenderer.invoke("dock:display-get"),
     setDisplay: (patch) => ipcRenderer.invoke("dock:display-set", patch),
@@ -63,6 +125,23 @@ contextBridge.exposeInMainWorld("dockApi", {
     },
 
     getLoginItem: () => ipcRenderer.invoke("dock:login-get"),
+
+    // Atajos globales: la UI envía cuáles quiere y recibe la acción al pulsarlos
+    setShortcuts: (map) => ipcRenderer.invoke("dock:shortcuts-set", map),
+    suspendShortcuts: (value) => ipcRenderer.invoke("dock:shortcuts-suspend", Boolean(value)),
+    onShortcut: (callback) => {
+        const handler = (_event, action) => callback(action);
+        ipcRenderer.on("dock:shortcut", handler);
+        return () => ipcRenderer.removeListener("dock:shortcut", handler);
+    },
+
+    // Color de acento de Windows ("#rrggbb" o null)
+    getSystemAccent: () => ipcRenderer.invoke("dock:accent-get"),
+    onSystemAccent: (callback) => {
+        const handler = (_event, color) => callback(color);
+        ipcRenderer.on("dock:accent", handler);
+        return () => ipcRenderer.removeListener("dock:accent", handler);
+    },
     setLoginItem: (openAtLogin) => ipcRenderer.invoke("dock:login-set", Boolean(openAtLogin)),
 
     getGames: () => ipcRenderer.invoke("launcher:get-games"),

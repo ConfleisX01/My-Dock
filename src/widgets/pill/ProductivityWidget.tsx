@@ -1,8 +1,10 @@
-import { AlarmClock, Component, ListTodo, StickyNote } from "lucide-react";
+import { AlarmClock, Component, ListTodo, StickyNote, Timer } from "lucide-react";
 import { PillContainer } from "@/components/PillContainer";
 import { SectionedPanel, type PanelSection } from "@/components/SectionedPanel";
 import { PlaceholderSection } from "@/components/sections/PlaceholderSection";
+import { TimerSection } from "@/components/sections/TimerSection";
 import { TodoSection } from "@/components/sections/TodoSection";
+import { useProductivityStore } from "@/stores/productivity.store";
 
 const SECTIONS: PanelSection[] = [
     {
@@ -13,6 +15,7 @@ const SECTIONS: PanelSection[] = [
             <TodoSection title={"TODO"} description={"Lista de tareas"} />
         ),
     },
+    { id: "timer", label: "Temporizador", icon: Timer, component: TimerSection },
     {
         id: "notes",
         label: "Notas",
@@ -40,13 +43,17 @@ const SECTIONS: PanelSection[] = [
 ];
 
 export function ProductivityWidget() {
+    const section = useProductivityStore((s) => s.section);
+    const setSection = useProductivityStore((s) => s.setSection);
+
     return (
         <PillContainer
             id="productivity"
+            label="Productividad"
             circular
             collapsed={<Component className="w-5" />}
             compact={<Component className="w-5" />}
-            expanded={<SectionedPanel title="Productividad" sections={SECTIONS} />}
+            expanded={<SectionedPanel title="Productividad" sections={SECTIONS} activeId={section} onSelect={setSection} />}
         />
     );
 }

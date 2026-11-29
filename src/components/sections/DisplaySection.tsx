@@ -25,7 +25,7 @@ function DisplayMap({ displays, selectedId, currentId, onSelect }: {
     const height = (maxY - minY) * scale;
 
     return (
-        <div className="flex justify-center rounded-xl bg-white/[0.03] px-4 py-5">
+        <div className="flex justify-center rounded-xl bg-pill-fg/[0.03] px-4 py-5">
             <div className="relative shrink-0" style={{ width, height }}>
                 {displays.map((d, i) => {
                     const selected = selectedId === d.id;
@@ -39,8 +39,8 @@ function DisplayMap({ displays, selectedId, currentId, onSelect }: {
                             aria-pressed={selected}
                             className={`absolute h-auto min-w-0 flex-col justify-center gap-0.5 rounded-lg border-2 p-1 text-center transition-colors ${
                                 selected
-                                    ? "border-white/70 bg-white/15"
-                                    : "border-white/10 bg-white/5 hover:border-white/30"
+                                    ? "border-pill-accent bg-pill-accent/15"
+                                    : "border-pill-fg/10 bg-pill-fg/5 hover:border-pill-fg/30"
                             }`}
                             style={{
                                 left: (d.bounds.x - minX) * scale + 3,
@@ -50,9 +50,9 @@ function DisplayMap({ displays, selectedId, currentId, onSelect }: {
                             }}
                         >
                             {/* Franja superior: dónde aparecería la barra del dock */}
-                            {here && <span className="absolute inset-x-2 top-1.5 h-1 rounded-full bg-white/70" />}
-                            <span className="text-xl font-semibold tabular-nums text-white/80">{i + 1}</span>
-                            <span className="max-w-full truncate px-1 text-[10px] font-normal text-white/50">{d.label}</span>
+                            {here && <span className="absolute inset-x-2 top-1.5 h-1 rounded-full bg-pill-fg/70" />}
+                            <span className="text-xl font-semibold tabular-nums text-pill-fg/80">{i + 1}</span>
+                            <span className="max-w-full truncate px-1 text-[10px] font-normal text-pill-fg/50">{d.label}</span>
                         </Button>
                     );
                 })}
@@ -96,12 +96,12 @@ export function DisplaySection() {
         return (
             <div className="flex flex-col gap-4">
                 <SectionHeader title="Pantalla" description="Monitor del dock e inicio con Windows" />
-                <p className="py-10 text-center text-xs text-white/40">Disponible solo en la app de escritorio</p>
+                <p className="py-10 text-center text-xs text-pill-fg/40">Disponible solo en la app de escritorio</p>
             </div>
         );
     }
 
-    if (!state) return <p className="py-10 text-center text-xs text-white/40">Cargando pantallas…</p>;
+    if (!state) return <p className="py-10 text-center text-xs text-pill-fg/40">Cargando pantallas…</p>;
 
     const { settings, displays, currentId } = state;
     const auto = settings.displayId === null;

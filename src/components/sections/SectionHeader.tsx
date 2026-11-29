@@ -9,7 +9,7 @@ export function SectionHeader({ title, description, action }: {
         <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
                 <h3 className="text-sm font-semibold">{title}</h3>
-                {description && <p className="text-xs text-white/50">{description}</p>}
+                {description && <p className="text-xs opacity-60">{description}</p>}
             </div>
             {action}
         </div>

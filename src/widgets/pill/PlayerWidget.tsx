@@ -3,6 +3,14 @@ import * as motion from "motion/react-client";
 import type { MouseEvent, ReactNode } from "react";
 import { useMediaStore } from "@/stores/media.store";
 import { PillContainer } from "@/components/PillContainer";
+import { useImageColor } from "@/components/notification/accent";
+import { Marquee } from "@/components/Marquee";
+import { Equalizer } from "@/components/media/Equalizer";
+import { PillProgress, TrackProgress } from "@/components/media/TrackProgress";
+import { VolumeControl, VolumeHud } from "@/components/media/Volume";
+import { useVolumeWheel } from "@/hooks/useVolumeWheel";
+import { useSettingsStore } from "@/stores/settings.store";
+import { useWidgetsStore } from "@/stores/widgets.store";
 import type { MediaCommand } from "@/types/media";
 
 const sendMediaCommand = (command: MediaCommand) => window.dockApi?.mediaCommand(command);
@@ -10,8 +18,8 @@ const sendMediaCommand = (command: MediaCommand) => window.dockApi?.mediaCommand
 function Cover({ src, className }: { src?: string; className: string }) {
     if (!src) {
         return (
-            <div className={`flex shrink-0 items-center justify-center bg-white/10 ${className}`}>
-                <Music className="size-1/2 text-white/50" />
+            <div className={`flex shrink-0 items-center justify-center bg-pill-fg/10 ${className}`}>
+                <Music className="size-1/2 text-pill-fg/50" />
             </div>
         );
     }
@@ -43,8 +51,8 @@ function ControlButton({
             }}
             className={`flex items-center justify-center rounded-full transition active:scale-90 disabled:opacity-30 ${
                 primary
-                    ? "size-10 bg-white text-black hover:bg-white/90"
-                    : "size-9 text-white/80 hover:bg-white/10 hover:text-white"
+                    ? "size-10 bg-pill-accent text-pill-on-accent shadow-lg shadow-pill-accent/30 hover:brightness-110"
+                    : "size-9 text-pill-fg/80 hover:bg-pill-fg/10 hover:text-pill-fg"
             }`}
         >
             {children}
@@ -55,33 +63,61 @@ function ControlButton({
 export function PlayerWidget() {
     const track = useMediaStore((s) => s.track);
     const isPlaying = useMediaStore((s) => s.isPlaying);
+    const coverTint = useSettingsStore((s) => s.pills.coverTint);
+    // Color de la portada: tiñe la píldora y sustituye al acento del tema (botón de reproducir).
+    // Sin portada, o si es casi gris, se queda con los colores del tema
+    const tint = useImageColor(coverTint ? track?.coverUrl : undefined);
+    const activeId = useWidgetsStore((s) => s.activeId);
+    const compactOthers = useSettingsStore((s) => s.pills.compactOthers);
+    // La línea de progreso solo cabe en la píldora contraída normal (no en el círculo compacto)
+    const showPillProgress = activeId === null || (!compactOthers && activeId !== "player");
+    // Rueda sobre la píldora: volumen de Windows (con indicador si está contraída)
+    const { onWheel, hud } = useVolumeWheel();
+    const isOpen = activeId === "player";
 
     if (!track) return null;
 
     return (
         <PillContainer
             id="player"
+            label={`Música, ${track.title}${track.artist ? ` de ${track.artist}` : ""}${isPlaying ? "" : " (en pausa)"}`}
             highlight={isPlaying}
-            compact={<Music className="w-5" />}
+            tint={tint}
+            overlay={
+                <>
+                    {showPillProgress && <PillProgress />}
+                    {hud && !isOpen && <VolumeHud />}
+                </>
+            }
+            onWheel={onWheel}
+            onMiddleClick={() => sendMediaCommand("toggle")}
+            compact={<Music className={`w-5 ${tint ? "text-pill-accent" : ""}`} />}
             collapsed={
                 <div className="flex items-center gap-2">
                     <Cover src={track.coverUrl} className="size-6 rounded-md" />
-                    <span className="truncate text-xs">{track.title}</span>
+                    <Marquee text={track.title} className="max-w-36 text-xs" />
+                    <Equalizer playing={isPlaying} />
                 </div>
             }
             expanded={
                 <div className="flex w-64 cursor-default flex-col items-center gap-3">
-                    <Cover src={track.coverUrl} className="size-36 rounded-xl" />
+                    <Cover
+                        src={track.coverUrl}
+                        className={`size-36 rounded-xl ${tint ? "shadow-2xl shadow-pill-accent/40" : ""}`}
+                    />
 
                     <div className="w-full min-w-0 text-center">
-                        <p className="truncate text-sm font-semibold">{track.title}</p>
-                        <p className="truncate text-xs text-white/60">{track.artist}</p>
+                        <Marquee text={track.title} className="text-sm font-semibold" />
+                        <p className="truncate text-xs text-pill-fg/60">{track.artist}</p>
                         {track.app && (
-                            <p className="mt-0.5 truncate text-[10px] uppercase tracking-wide text-white/30">
+                            <p className="mt-0.5 truncate text-[10px] uppercase tracking-wide text-pill-fg/30">
                                 {track.app}
                             </p>
                         )}
                     </div>
+
+                    <TrackProgress onSeek={(ms) => sendMediaCommand(`seek ${ms}`)} />
+                    <VolumeControl />
 
                     <div className="flex items-center gap-2">
                         <ControlButton

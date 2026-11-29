@@ -12,12 +12,13 @@ const shortDate = new Intl.DateTimeFormat("es-MX", {
 });
 
 export function CalendarWidget() {
-    const now = useNow();
+    const now = useNow("day"); // solo muestra la fecha
     const [date, setDate] = useState(() => today(getLocalTimeZone()));
 
     return (
         <PillContainer
             id="calendar"
+            label={`Calendario, ${shortDate.format(now)}`}
             compact={<CalendarIcon className="w-5" />}
             collapsed={
                 <div className="flex items-center gap-2">

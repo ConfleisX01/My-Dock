@@ -13,10 +13,10 @@ export function SettingsGroup({ title, action, children }: {
     return (
         <div className="flex flex-col gap-1.5">
             <div className="flex min-h-5 items-center justify-between px-1">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-white/40">{title}</p>
+                <p className="text-[10px] font-medium uppercase tracking-wide text-pill-fg/40">{title}</p>
                 {action}
             </div>
-            <div className="flex flex-col divide-y divide-white/5 rounded-xl bg-white/5">{children}</div>
+            <div className="flex flex-col divide-y divide-pill-fg/5 rounded-xl bg-pill-fg/5">{children}</div>
         </div>
     );
 }
@@ -36,13 +36,13 @@ export function SettingsRow({ label, hint, icon: Icon, isDisabled, children }: {
         >
             <div className="flex min-w-0 items-center gap-2.5">
                 {Icon && (
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/5 text-white/60">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-pill-fg/5 text-pill-fg/60">
                         <Icon className="size-3.5" />
                     </span>
                 )}
                 <div className="min-w-0">
-                    <p className="truncate text-white/80">{label}</p>
-                    {hint && <p className="truncate text-[10px] text-white/35">{hint}</p>}
+                    <p className="truncate text-pill-fg/80">{label}</p>
+                    {hint && <p className="truncate text-[10px] text-pill-fg/35">{hint}</p>}
                 </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">{children}</div>
@@ -128,7 +128,7 @@ export function SettingsSlider({ value, onChange, label, minValue = 0, maxValue 
                     <Slider.Thumb />
                 </Slider.Track>
             </Slider>
-            <span className="w-9 text-right text-[11px] tabular-nums text-white/40">
+            <span className="w-9 text-right text-[11px] tabular-nums text-pill-fg/40">
                 {format ? format(value) : value}
             </span>
         </div>
@@ -137,7 +137,7 @@ export function SettingsSlider({ value, onChange, label, minValue = 0, maxValue 
 
 export function ResetButton({ onPress }: { onPress: () => void }) {
     return (
-        <Button variant="ghost" size="sm" onPress={onPress} className="h-7 gap-1 px-2.5 text-xs text-white/60 hover:text-white">
+        <Button variant="ghost" size="sm" onPress={onPress} className="h-7 gap-1 px-2.5 text-xs text-pill-fg/60 hover:text-pill-fg">
             <RotateCcw className="size-3" />
             Restablecer
         </Button>

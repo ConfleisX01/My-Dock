@@ -71,6 +71,14 @@ function spawnHelper({
         send(line) {
             if (child?.stdin.writable) child.stdin.write(`${line}\n`);
         },
+        // Vuelve a lanzar el proceso (p. ej. tras registrar su identidad de paquete)
+        restart() {
+            if (stopped) return;
+            restarts = 0;
+            if (restartTimer) clearTimeout(restartTimer);
+            if (child) child.kill(); // el manejador de "exit" lo relanza
+            else launch();
+        },
         stop() {
             stopped = true;
             if (restartTimer) clearTimeout(restartTimer);

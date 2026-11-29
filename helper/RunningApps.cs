@@ -1,0 +1,336 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+
+/// <summary>
+/// Qué apps fijadas en la barra del dock tienen ventanas abiertas (y cuál está activa), con el
+/// mismo criterio que la barra de tareas de Windows: el AppUserModelID de cada ventana o, si no
+/// lo tiene, el ejecutable de su proceso.
+///
+/// La UI envía los "targets" de las apps fijadas (ids de shell:AppsFolder o rutas a .exe/.lnk).
+/// Cada uno se resuelve una vez a sus AppUserModelIDs y ejecutables posibles; luego se recorren
+/// las ventanas cada segundo (la información de cada ventana se guarda: solo se consulta la nueva)
+/// y solo se avisa si algo cambió:
+///   {"type":"running","apps":{"<target>":{"windows":2,"active":true}}}
+///
+/// Se ejecuta en el hilo STA de AppsMode (las API del shell lo exigen).
+/// </summary>
+internal static class RunningApps
+{
+    private const string Source = "apps";
+    private const int PollMs = 1000;
+
+    // Ventanas del propio shell que no son apps (si no, el Explorador estaría siempre "abierto")
+    private static readonly HashSet<string> ShellClasses = new(StringComparer.Ordinal)
+    {
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+    };
+
+    private sealed record Matcher(string Target, HashSet<string> AppIds, HashSet<string> Exes);
+    private sealed record WindowInfo(uint Pid, string? AppId, string? Exe);
+
+    private static List<Matcher> _matchers = [];
+    private static readonly Dictionary<IntPtr, WindowInfo> WindowCache = [];
+    private static string? _lastKey;
+    private static long _lastPoll;
+
+    public static bool Watching => _matchers.Count > 0;
+
+    /// watch ["target", ...]: sustituye la lista de apps a vigilar
+    public static void Watch(string json)
+    {
+        var targets = JsonSerializer.Deserialize<string[]>(json) ?? [];
+        _matchers = targets
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(64)
+            .Select(Resolve)
+            .ToList();
+        _lastKey = null; // reenvía el estado con la lista nueva
+        Poll(force: true);
+    }
+
+    /// Llamada en cada vuelta del hilo de AppsMode; solo trabaja cada PollMs
+    public static void Poll(bool force = false)
+    {
+        if (!Watching) return;
+        var now = Environment.TickCount64;
+        if (!force && now - _lastPoll < PollMs) return;
+        _lastPoll = now;
+
+        var windows = new List<IntPtr>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (IsTaskbarWindow(hwnd)) windows.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+
+        var foreground = GetForegroundWindow();
+        var state = new SortedDictionary<string, (int Windows, bool Active)>(StringComparer.Ordinal);
+        var alive = new HashSet<IntPtr>();
+
+        foreach (var hwnd in windows)
+        {
+            alive.Add(hwnd);
+            var info = Describe(hwnd);
+            foreach (var m in _matchers)
+            {
+                var match = (info.AppId is not null && m.AppIds.Contains(info.AppId))
+                    || (info.Exe is not null && m.Exes.Contains(info.Exe));
+                if (!match) continue;
+                var (count, active) = state.GetValueOrDefault(m.Target);
+                state[m.Target] = (count + 1, active || hwnd == foreground);
+                break; // una ventana cuenta para una sola app
+            }
+        }
+
+        // Ventanas que ya no existen: fuera de la caché
+        foreach (var gone in WindowCache.Keys.Where(h => !alive.Contains(h)).ToList()) WindowCache.Remove(gone);
+
+        var key = string.Join("|", state.Select(kv => $"{kv.Key}:{kv.Value.Windows}:{kv.Value.Active}"));
+        if (key == _lastKey) return;
+        _lastKey = key;
+
+        Output.Emit(Source, new
+        {
+            type = "running",
+            apps = state.ToDictionary(kv => kv.Key, kv => new { windows = kv.Value.Windows, active = kv.Value.Active }),
+        });
+    }
+
+    // ---- Apps fijadas: a qué AppUserModelIDs y ejecutables corresponde cada una ----
+
+    private static Matcher Resolve(string target)
+    {
+        var appIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { target };
+        var exes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddExe(string? file)
+        {
+            if (string.IsNullOrWhiteSpace(file)) return;
+            var expanded = ExpandKnownFolder(Environment.ExpandEnvironmentVariables(file.Trim('"')));
+            if (expanded.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                try { exes.Add(Path.GetFullPath(expanded)); } catch { /* ruta inválida */ }
+            }
+        }
+
+        try
+        {
+            // Rutas: el propio .exe o, si es un acceso directo, a dónde apunta y su AppUserModelID
+            // Ids de AppsFolder: un AppUserModelID ("Chrome", "Microsoft.WindowsCalculator_...!App")
+            // o una ruta con carpeta conocida ("{6D809377-...}\Mozilla Firefox\firefox.exe")
+            var parsing = Path.IsPathRooted(target) ? target : $"shell:AppsFolder\\{target}";
+            AddExe(target); // un .exe, o un id de AppsFolder que ya es una ruta
+
+            // Las carpetas del Explorador no llevan AppUserModelID propio ni su elemento de AppsFolder
+            // apunta a un ejecutable: se reconocen por explorer.exe (el escritorio y la barra de
+            // tareas, del mismo proceso, ya se excluyen por su clase de ventana)
+            if (target.Equals("Microsoft.Windows.Explorer", StringComparison.OrdinalIgnoreCase))
+                AddExe(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
+
+            if (ReadProperties(parsing, out var linkTarget, out var appId))
+            {
+                AddExe(linkTarget);
+                if (!string.IsNullOrWhiteSpace(appId)) appIds.Add(appId);
+            }
+        }
+        catch
+        {
+            // Sin resolver: al menos se compara por el target tal cual
+        }
+
+        return new Matcher(target, appIds, exes);
+    }
+
+    // "{GUID}\resto" -> ruta de esa carpeta conocida + resto
+    private static string ExpandKnownFolder(string path)
+    {
+        if (path.Length < 39 || path[0] != '{' || path[37] != '}') return path;
+        if (!Guid.TryParse(path[..38], out var folder)) return path;
+        if (SHGetKnownFolderPath(folder, 0, IntPtr.Zero, out var root) != 0) return path;
+        try
+        {
+            return Path.Combine(Marshal.PtrToStringUni(root) ?? "", path[38..].TrimStart('\\'));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(root);
+        }
+    }
+
+    private static bool ReadProperties(string parsingName, out string? linkTarget, out string? appId)
+    {
+        linkTarget = null;
+        appId = null;
+        var iid = typeof(IPropertyStore).GUID;
+        if (SHGetPropertyStoreFromParsingName(parsingName, IntPtr.Zero, 0 /* GPS_DEFAULT */, ref iid, out var store) != 0) return false;
+        try
+        {
+            linkTarget = ReadString(store, PKEY_Link_TargetParsingPath);
+            appId = ReadString(store, PKEY_AppUserModel_ID);
+            return true;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(store);
+        }
+    }
+
+    // ---- Ventanas ----
+
+    private static bool IsTaskbarWindow(IntPtr hwnd)
+    {
+        if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != IntPtr.Zero) return false;
+        if ((GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64() & WS_EX_TOOLWINDOW) != 0) return false;
+        if (GetWindowTextLength(hwnd) == 0) return false;
+        // Ocultas por el sistema (otro escritorio virtual, apps de la Store suspendidas)
+        if (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return false;
+
+        var cls = new StringBuilder(64);
+        GetClassName(hwnd, cls, cls.Capacity);
+        return !ShellClasses.Contains(cls.ToString());
+    }
+
+    private static WindowInfo Describe(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out var pid);
+        // Un hwnd puede reutilizarse para otra ventana: se comprueba el proceso
+        if (WindowCache.TryGetValue(hwnd, out var cached) && cached.Pid == pid) return cached;
+
+        // Sin AppUserModelID en la ventana, el del proceso (lo tienen las apps empaquetadas de la Store)
+        var info = new WindowInfo(pid, WindowAppId(hwnd) ?? ProcessAppId(pid), ProcessPath(pid));
+        WindowCache[hwnd] = info;
+        return info;
+    }
+
+    // AppUserModelID explícito de la ventana (el que usa la barra de tareas para agrupar)
+    private static string? WindowAppId(IntPtr hwnd)
+    {
+        var iid = typeof(IPropertyStore).GUID;
+        if (SHGetPropertyStoreForWindow(hwnd, ref iid, out var store) != 0) return null;
+        try
+        {
+            return ReadString(store, PKEY_AppUserModel_ID);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(store);
+        }
+    }
+
+    private static string? ProcessAppId(uint pid)
+    {
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == IntPtr.Zero) return null;
+        try
+        {
+            var length = 0;
+            // Proceso sin paquete: APPMODEL_ERROR_NO_APPLICATION, sin AppUserModelID
+            if (GetApplicationUserModelId(process, ref length, null) != ERROR_INSUFFICIENT_BUFFER) return null;
+            var buffer = new StringBuilder(length);
+            return GetApplicationUserModelId(process, ref length, buffer) == 0 ? buffer.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
+    private static string? ProcessPath(uint pid)
+    {
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == IntPtr.Zero) return null;
+        try
+        {
+            var buffer = new StringBuilder(1024);
+            var size = buffer.Capacity;
+            return QueryFullProcessImageName(process, 0, buffer, ref size) ? Path.GetFullPath(buffer.ToString()) : null;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
+    // ---- Propiedades del shell ----
+
+    private static readonly PROPERTYKEY PKEY_AppUserModel_ID = new(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
+    private static readonly PROPERTYKEY PKEY_Link_TargetParsingPath = new(new Guid("B9B4B3FC-2B51-4A42-B5D8-324146AFCF25"), 2);
+
+    private static string? ReadString(IPropertyStore store, PROPERTYKEY key)
+    {
+        var value = new PROPVARIANT();
+        try
+        {
+            if (store.GetValue(ref key, ref value) != 0) return null;
+            return value.vt == VT_LPWSTR && value.pointer != IntPtr.Zero ? Marshal.PtrToStringUni(value.pointer) : null;
+        }
+        finally
+        {
+            PropVariantClear(ref value);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private readonly struct PROPERTYKEY(Guid fmtid, uint pid)
+    {
+        public readonly Guid fmtid = fmtid;
+        public readonly uint pid = pid;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct PROPVARIANT
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public IntPtr pointer;
+    }
+
+    private const ushort VT_LPWSTR = 31;
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PROPERTYKEY key);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
+        // SetValue, Commit: no se usan
+    }
+
+    // ---- Win32 ----
+
+    private const int GW_OWNER = 4;
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_TOOLWINDOW = 0x80;
+    private const int DWMWA_CLOAKED = 14;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, int cmd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder? id);
+    private const int ERROR_INSUFFICIENT_BUFFER = 122;
+    [DllImport("shell32.dll")] private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr bindCtx, int flags, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+    [DllImport("shell32.dll")] private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid folder, uint flags, IntPtr token, out IntPtr path);
+    [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PROPVARIANT value);
+}

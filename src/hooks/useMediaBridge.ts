@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useMediaStore } from "@/stores/media.store";
-import type { DockMediaState } from "@/types/media";
+import type { DockMediaState, MediaTimeline } from "@/types/media";
 
 /** Sincroniza el estado multimedia del sistema (proceso principal) con el store. */
 export function useMediaBridge() {
@@ -8,10 +8,25 @@ export function useMediaBridge() {
         const api = window.dockApi;
         if (!api) return;
 
-        const apply = (state: DockMediaState | null) => useMediaStore.getState().setMedia(state);
+        const { setMedia, setTimeline, setVolume } = useMediaStore.getState();
+        const apply = (state: DockMediaState | null) => setMedia(state);
+        const applyTimeline = (timeline: MediaTimeline | null) => setTimeline(timeline);
 
-        api.getMedia().then(apply).catch(() => { });
+        // El estado primero: setMedia(null) borra la línea de tiempo
+        api.getMedia()
+            .then(apply)
+            .then(() => api.getMediaTimeline?.())
+            .then((timeline) => timeline !== undefined && applyTimeline(timeline))
+            .catch(() => { });
 
-        return api.onMedia(apply);
+        const offMedia = api.onMedia(apply);
+        // Opcional: un preload antiguo (dock sin reiniciar) no la tiene
+        const offTimeline = api.onMediaTimeline?.(applyTimeline);
+        const offVolume = api.onMediaVolume?.(setVolume);
+        return () => {
+            offMedia();
+            offTimeline?.();
+            offVolume?.();
+        };
     }, []);
 }

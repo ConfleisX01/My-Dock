@@ -1,6 +1,6 @@
 const { helperPath, spawnHelper, fs } = require("./helper-process.cjs");
 
-const MODULES = new Set(["notifications", "media", "window"]);
+const MODULES = new Set(["notifications", "media", "window", "apps", "clipboard"]);
 
 /**
  * Un solo proceso del helper .NET ("--all") para todos los módulos nativos, en lugar de uno por
@@ -9,7 +9,7 @@ const MODULES = new Set(["notifications", "media", "window"]);
  * Cada mensaje del helper trae "source" con su módulo y se entrega a quien se suscribió a él.
  * Las órdenes se envían con el módulo delante ("media toggle").
  *
- * Devuelve { available, on(module, fn) -> off, send(module, command), stop() }.
+ * Devuelve { available, on(module, fn) -> off, send(module, command), restart(), stop() }.
  */
 function startHelperHub() {
     const listeners = new Map([...MODULES].map((m) => [m, new Set()]));
@@ -20,13 +20,13 @@ function startHelperHub() {
     };
 
     if (process.platform !== "win32") {
-        return { available: false, on, send() {}, stop() {} };
+        return { available: false, on, send() {}, restart() {}, stop() {} };
     }
 
     const exe = helperPath();
     if (!fs.existsSync(exe)) {
         console.warn(`[dock] helper no encontrado: ${exe} (¿ejecutaste helper/build.ps1?)`);
-        return { available: false, on, send() {}, stop() {} };
+        return { available: false, on, send() {}, restart() {}, stop() {} };
     }
 
     const helper = spawnHelper({
@@ -55,6 +55,7 @@ function startHelperHub() {
                 helper.send(`${module} ${command}`);
             }
         },
+        restart: () => helper.restart(),
         stop: () => helper.stop(),
     };
 }

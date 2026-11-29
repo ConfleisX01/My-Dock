@@ -37,6 +37,42 @@ body {
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: 'Inter Variable', 'Segoe UI', sans-serif;
+
+  /* Colores del tema de las píldoras (los publica useThemeVars). Con `inline` admiten el
+     modificador de opacidad: text-pill-fg/50, bg-pill-fg/10, bg-pill-accent/20... */
+  --color-pill-fg: var(--pill-fg);
+  --color-pill-accent: var(--pill-accent);
+  --color-pill-on-accent: var(--pill-on-accent);
+}
+
+/* Fondo de las superficies del tema: color y, si el tema lo tiene, degradado encima.
+   Como utilidad de Tailwind (y no CSS suelto) para que otras clases bg-* puedan sustituirla */
+@utility pill-surface {
+  background-color: var(--pill-bg);
+  background-image: var(--pill-bg-image, none);
+}
+
+/* Dentro de una píldora (o de algo que abre en un portal), los componentes de HeroUI toman
+   el color de texto del tema en vez del suyo: calendario, campos de texto, textos atenuados */
+.pill-scope {
+  color-scheme: var(--pill-scheme, dark);
+  --foreground: var(--pill-fg);
+  --muted: color-mix(in srgb, var(--pill-fg) 55%, transparent);
+  --default: color-mix(in srgb, var(--pill-fg) 10%, transparent);
+  --default-foreground: var(--pill-fg);
+  --field-placeholder: color-mix(in srgb, var(--pill-fg) 40%, transparent);
+  /* HeroUI fija el fondo de los campos a un gris oscuro: se ve mal en un tema claro.
+     Hover y foco se calculan en :root a partir del fondo, así que también hay que darlos */
+  --field-background: color-mix(in srgb, var(--pill-fg) 8%, transparent);
+  --field-hover: color-mix(in srgb, var(--pill-fg) 12%, transparent);
+  --field-focus: color-mix(in srgb, var(--pill-fg) 12%, transparent);
+  --field-foreground: var(--pill-fg);
+  /* Superficies, hover y bordes (pestañas, botón de cerrar...): también se calculan en :root */
+  --surface: color-mix(in srgb, var(--pill-fg) 6%, transparent);
+  --surface-foreground: var(--pill-fg);
+  --surface-hover: color-mix(in srgb, var(--pill-fg) 10%, transparent);
+  --default-hover: color-mix(in srgb, var(--pill-fg) 14%, transparent);
+  --border: color-mix(in srgb, var(--pill-fg) 12%, transparent);
 }
 
 /* ---------------------------------------------------------------------------
@@ -79,6 +115,22 @@ body {
 @keyframes island-sheen {
   from { transform: translateX(-150%) skewX(-20deg); }
   to { transform: translateX(350%) skewX(-20deg); }
+}
+
+/* ---------------------------------------------------------------------------
+   Píldora de música. También solo transform y en keyframes de CSS (ver arriba).
+   --------------------------------------------------------------------------- */
+
+/* Barras del ecualizador mientras suena */
+@keyframes eq-bounce {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+/* Título largo: pausa al principio y se desplaza hasta que la copia ocupa su lugar */
+@keyframes marquee {
+  0%, 18% { transform: translateX(0); }
+  100% { transform: translateX(var(--marquee-shift)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

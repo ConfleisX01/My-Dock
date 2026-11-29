@@ -11,6 +11,7 @@ export function SettingsWidget() {
     return (
         <PillContainer
             id="settings"
+            label="Configuración"
             circular
             collapsed={<Settings className="w-5" />}
             compact={<Settings className="w-5" />}
