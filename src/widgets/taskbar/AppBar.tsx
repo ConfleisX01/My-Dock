@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
 import * as motion from "motion/react-client";
-import { Plus } from "lucide-react";
+import { Plus, Settings } from "lucide-react";
 import { Button } from "@heroui/react";
 import { useAccent } from "@/components/notification/accent";
 import { belongsToApp } from "@/lib/app-badges";
@@ -13,6 +13,7 @@ import { useNotificationStore } from "@/stores/notification.store";
 import { useTrimmedIcon } from "@/lib/icon-trim";
 import { useAppsStore } from "@/stores/apps.store";
 import { useScreenPanelStore } from "@/stores/screen-panel.store";
+import { useWidgetsStore } from "@/stores/widgets.store";
 import { useRunningApps } from "@/hooks/useRunningApps";
 import type { AppBarMagnify, AppBarSize, PinnedApp, RunningInfo } from "@/types/apps";
 import type { DockNotification } from "@/types/notification";
@@ -255,6 +256,21 @@ export function AppBar() {
                         ))}
 
                         {pinned.length > 0 && <span aria-hidden className="mx-1 self-stretch border-l border-pill-fg/10" />}
+                        {/* Configuración aquí y no arriba: deja más sitio a las píldoras (ver SettingsWidget) */}
+                        <IconSlot size={px} mouseX={mouseX} scale={scale}>
+                            <Button
+                                variant="ghost"
+                                isIconOnly
+                                aria-label="Configuración"
+                                onPress={() => {
+                                    useWidgetsStore.getState().close(); // cierra la píldora que estuviera abierta
+                                    openPanel();
+                                }}
+                                className="size-full min-w-0 rounded-[28%] text-(--pill-fg) opacity-60 hover:bg-pill-fg/10 hover:opacity-100"
+                            >
+                                <Settings className="size-5" />
+                            </Button>
+                        </IconSlot>
                         <IconSlot size={px} mouseX={mouseX} scale={scale}>
                             <Button
                                 variant="ghost"

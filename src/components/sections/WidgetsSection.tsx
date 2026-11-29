@@ -33,7 +33,7 @@ const META: Record<string, { label: string; hint: string; icon: LucideIcon; lock
     system: { label: "Monitor del sistema", hint: "CPU, memoria, GPU y red", icon: Activity },
     privacy: { label: "Privacidad", hint: "Solo aparece con el micrófono o la cámara en uso", icon: ShieldCheck },
     notifications: { label: "Notificaciones", hint: "Historial de avisos", icon: Bell },
-    settings: { label: "Configuración", hint: "Siempre visible", icon: Settings, locked: true },
+    settings: { label: "Configuración", hint: "En la barra de apps; arriba solo si la ocultas", icon: Settings, locked: true },
 };
 
 interface PillItem {

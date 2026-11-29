@@ -58,7 +58,9 @@ export function ActivityIsland() {
 
     return (
         <MotionConfig reducedMotion="user">
-            <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center">
+            {/* top-14 (56 px): debajo de la barra de píldoras (8 px de margen + 40 px de alto) con un respiro,
+                para no taparlas */}
+            <div className="pointer-events-none absolute inset-x-0 top-14 z-20 flex justify-center">
                 {/* wait: la que sale termina antes de que entre la otra (no se ven dos a la vez) */}
                 <AnimatePresence mode="wait">
                     {mode === "timer" && (
