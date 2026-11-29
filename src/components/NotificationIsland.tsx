@@ -139,7 +139,8 @@ export function NotificationIsland() {
 
     return (
         <MotionConfig reducedMotion="user">
-            <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center">
+            {/* top-14 (56 px): debajo de la barra de píldoras, a la misma altura que la isla de actividad */}
+            <div className="pointer-events-none absolute inset-x-0 top-14 z-20 flex justify-center">
                 {/* Lectores de pantalla: anuncia cada aviso que llega sin moverle el foco a nadie */}
                 <p className="sr-only" aria-live="polite">
                     {notification &&
