@@ -15,6 +15,12 @@ import type { MediaCommand } from "@/types/media";
 
 const sendMediaCommand = (command: MediaCommand) => window.dockApi?.mediaCommand(command);
 
+// Contraída, como mucho lo que ocupan 4 píldoras circulares (4 × 40 px + 3 huecos de 8 px): un
+// título largo se desplaza en lugar de estirar la píldora. Al contenido le quedan los 184 px menos
+// el relleno horizontal de la píldora (px-4) y su borde
+const MAX_COLLAPSED_PX = 4 * 40 + 3 * 8;
+const COLLAPSED_CONTENT_PX = MAX_COLLAPSED_PX - 2 * 16 - 2;
+
 function Cover({ src, className }: { src?: string; className: string }) {
     if (!src) {
         return (
@@ -25,7 +31,8 @@ function Cover({ src, className }: { src?: string; className: string }) {
     }
     
     return (
-        <motion.div>
+        // shrink-0 también en el envoltorio: con el ancho limitado debe encogerse el título, no la portada
+        <motion.div className="shrink-0">
             <img src={src} alt="" draggable={false} className={`shrink-0 object-cover ${className}`} />
         </motion.div>
     )
@@ -93,9 +100,10 @@ export function PlayerWidget() {
             onMiddleClick={() => sendMediaCommand("toggle")}
             compact={<Music className={`w-5 ${tint ? "text-pill-accent" : ""}`} />}
             collapsed={
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2" style={{ maxWidth: COLLAPSED_CONTENT_PX }}>
                     <Cover src={track.coverUrl} className="size-6 rounded-md" />
-                    <Marquee text={track.title} className="max-w-36 text-xs" />
+                    {/* El título se queda con lo que sobra (y se desplaza si no cabe) */}
+                    <Marquee text={track.title} className="flex-1 text-xs" />
                     <Equalizer playing={isPlaying} />
                 </div>
             }
