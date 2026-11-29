@@ -4,6 +4,7 @@ import { ActivityIsland } from "@/components/ActivityIsland";
 import { CommandPalette } from "@/components/CommandPalette";
 import { useActivities } from "@/hooks/useActivities";
 import { useClickThrough } from "@/hooks/useClickThrough";
+import { useReminders } from "@/hooks/useReminders";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
 import { usePrivacy } from "@/hooks/usePrivacy";
 import { useTimer } from "@/hooks/useTimer";
@@ -41,6 +42,7 @@ function App() {
   useDnd();
   useActivities();
   useTimer();
+  useReminders();
   usePrivacy();
   useClipboardHistory();
 

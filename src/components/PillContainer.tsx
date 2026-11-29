@@ -2,7 +2,7 @@ import * as motion from "motion/react-client";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from "react";
 import { PillIdContext } from "@/components/pill-owner";
 import { onColor } from "@/lib/color";
-import { focusableIn, focusVisible, holdFocus, isHolding } from "@/lib/focus";
+import { entryPoint, focusVisible, holdFocus, isHolding } from "@/lib/focus";
 import { takeOpenedByShortcut } from "@/lib/keyboard-mode";
 import { useScreenPanelStore, type ScreenSection } from "@/stores/screen-panel.store";
 import { useSettingsStore, type OthersEffect } from "@/stores/settings.store";
@@ -191,7 +191,7 @@ export function PillContainer({
             // Abierta con Enter/Espacio: el foco entra en su contenido (o en la píldora si no tiene nada)
             if (!openedByKeyboard.current) return;
             openedByKeyboard.current = false;
-            const frame = requestAnimationFrame(() => focusVisible(focusableIn(el)[0] ?? el));
+            const frame = requestAnimationFrame(() => focusVisible(entryPoint(el) ?? el));
             return () => cancelAnimationFrame(frame);
         }
         // Se cerró (Escape, clic o sola) con el foco dentro: vuelve a la píldora en vez de perderse

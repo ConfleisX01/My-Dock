@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useNotificationStore } from "@/stores/notification.store";
 import { recordSuppressed } from "@/lib/dnd";
+import { REMINDER_SOURCE } from "@/lib/reminders";
 import { playNotificationSound } from "@/lib/sound";
 import { isDndActive } from "@/stores/dnd.store";
 import { useSettingsStore } from "@/stores/settings.store";
@@ -37,7 +38,8 @@ export function useIncomingNotifications() {
             lastAnnounced = head.receivedAt;
 
             const settings = useSettingsStore.getState().notifications;
-            const level = settings.rules[appKey(head)] ?? "normal";
+            // Los recordatorios son tuyos: prioritarios por defecto (salvo que les pongas otra regla)
+            const level = settings.rules[appKey(head)] ?? (head.source === REMINDER_SOURCE && head.origin === "local" ? "priority" : "normal");
             if (level === "quiet" || level === "ignore") return; // al historial, sin avisar
 
             // No molestar: al historial sin sonido ni isla (se cuenta para el resumen al terminar),

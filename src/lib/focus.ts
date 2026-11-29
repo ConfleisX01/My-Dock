@@ -72,6 +72,10 @@ export function focusableIn(root: Element) {
     );
 }
 
+/** Lo primero que enfocar al entrar en `root`: su campo principal (data-autofocus) o lo primero enfocable */
+export const entryPoint = (root: Element) =>
+    root.querySelector<HTMLElement>("[data-autofocus]:not([disabled])") ?? focusableIn(root)[0];
+
 /** Enfoca mostrando el anillo de foco (aunque el foco llegue por código, no por Tab). */
 export function focusVisible(el: HTMLElement | null | undefined) {
     // focusVisible es reciente en los tipos de TS, pero Chromium lo admite

@@ -1,5 +1,5 @@
 import { dndUntilLabel, toggleDnd } from "@/lib/dnd";
-import { focusableIn, focusVisible, holdFocus, isHolding, settle } from "@/lib/focus";
+import { entryPoint, focusVisible, holdFocus, isHolding, settle } from "@/lib/focus";
 import { toggleTimer } from "@/lib/timer";
 import { useDndStore } from "@/stores/dnd.store";
 import { usePaletteStore } from "@/stores/palette.store";
@@ -59,7 +59,7 @@ function togglePill(id: string) {
     requestAnimationFrame(() =>
         requestAnimationFrame(() => {
             const el = pillElement(id);
-            if (el) focusVisible(focusableIn(el)[0] ?? el);
+            if (el) focusVisible(entryPoint(el) ?? el);
         })
     );
 }

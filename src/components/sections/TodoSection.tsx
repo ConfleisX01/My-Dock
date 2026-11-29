@@ -142,6 +142,7 @@ export function TodoSection({ title, description }: TodoSectionProps) {
                 <div className="flex items-center gap-1.5">
                     <InputGroup className="min-w-0 flex-1">
                         <InputGroup.Input
+                            data-autofocus
                             aria-label="Nueva tarea"
                             placeholder="Hoy toca..."
                             value={taskTitle}

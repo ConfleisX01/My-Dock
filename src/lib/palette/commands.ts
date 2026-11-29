@@ -1,7 +1,7 @@
 import {
     AppWindow, Bell, CalendarDays, ClipboardList, Clock, Cloud, Component, Eraser, Gamepad2, Globe, Keyboard, LayoutDashboard,
     Moon, Monitor, Music, Palette, Pause, Pen, Play, Settings, SkipBack, SkipForward, Square, Timer, Volume2, VolumeX,
-    type LucideIcon, Activity, Sun, Calculator, Clipboard,
+    type LucideIcon, Activity, Sun, Calculator, Clipboard, AlarmClock, ListTodo, StickyNote,
 } from "lucide-react";
 import { DND_OPTIONS, endDnd, startDnd } from "@/lib/dnd";
 import { runShortcut } from "@/lib/keyboard-mode";
@@ -9,6 +9,9 @@ import { PRESETS, SYSTEM_PRESET_ID } from "@/lib/themes";
 import { pauseTimer, resumeTimer, startPomodoro, startTimer, stopTimer, TIMER_PRESETS_MIN } from "@/lib/timer";
 import { pasteClip } from "@/lib/clipboard";
 import { useClipboardStore } from "@/stores/clipboard.store";
+import { noteParts, useNotesStore } from "@/stores/notes.store";
+import { useProductivityStore } from "@/stores/productivity.store";
+import { useWidgetsStore } from "@/stores/widgets.store";
 import { useDndStore } from "@/stores/dnd.store";
 import { useMediaStore } from "@/stores/media.store";
 import { useNotificationStore } from "@/stores/notification.store";
@@ -19,7 +22,7 @@ import { useTimerStore } from "@/stores/timer.store";
 import type { InstalledApp, PinnedApp } from "@/types/apps";
 import type { SteamGame } from "@/types/steam";
 
-export type CommandKind = "action" | "pill" | "setting" | "app" | "game" | "clip" | "calc" | "web";
+export type CommandKind = "action" | "pill" | "setting" | "app" | "game" | "clip" | "note" | "calc" | "web";
 
 export const KIND_LABEL: Record<CommandKind, string> = {
     action: "Acción",
@@ -29,6 +32,7 @@ export const KIND_LABEL: Record<CommandKind, string> = {
     game: "Juego",
     clip: "Portapapeles",
     calc: "Calculadora",
+    note: "Nota",
     web: "Web",
 };
 
@@ -252,5 +256,52 @@ export const webCommand = (query: string): PaletteCommand => ({
     icon: Globe,
     run: () => window.dockApi?.webSearch?.(query.trim()),
 });
+
+// Abre la píldora de Productividad en una sección (y, si se indica, en una nota)
+function openProductivity(section: string, noteId: string | null = null) {
+    const store = useProductivityStore.getState();
+    store.setSection(section);
+    store.openNote(noteId);
+    if (useWidgetsStore.getState().activeId !== "productivity") runShortcut("productivity" as never);
+}
+
+/** Notas (buscables por su texto) y crear nota o recordatorio */
+export function productivityCommands(): PaletteCommand[] {
+    const notes = useNotesStore
+        .getState()
+        .notes.filter((n) => n.text.trim())
+        .map((note): PaletteCommand => {
+            const { title, preview } = noteParts(note.text);
+            return {
+                id: `note:${note.id}`,
+                kind: "note",
+                title,
+                subtitle: preview || undefined,
+                keywords: [note.text.slice(0, 2000)], // se busca también dentro del texto
+                icon: StickyNote,
+                run: () => openProductivity("notes", note.id),
+            };
+        });
+    return [
+        {
+            id: "notes:new",
+            kind: "action",
+            title: "Nueva nota",
+            keywords: ["apunte", "escribir", "anotar"],
+            icon: StickyNote,
+            run: () => openProductivity("notes", useNotesStore.getState().create()),
+        },
+        {
+            id: "reminders:new",
+            kind: "action",
+            title: "Nuevo recordatorio",
+            keywords: ["recordar", "aviso", "alarma"],
+            icon: AlarmClock,
+            run: () => openProductivity("reminders"),
+        },
+        { id: "todo:new", kind: "action", title: "Nueva tarea", keywords: ["todo", "pendiente"], icon: ListTodo, run: () => openProductivity("todo") },
+        ...notes,
+    ];
+}
 
 export { dockActions };

@@ -1,7 +1,8 @@
 import { AlarmClock, Component, ListTodo, StickyNote, Timer } from "lucide-react";
 import { PillContainer } from "@/components/PillContainer";
 import { SectionedPanel, type PanelSection } from "@/components/SectionedPanel";
-import { PlaceholderSection } from "@/components/sections/PlaceholderSection";
+import { NotesSection } from "@/components/sections/NotesSection";
+import { RemindersSection } from "@/components/sections/RemindersSection";
 import { TimerSection } from "@/components/sections/TimerSection";
 import { TodoSection } from "@/components/sections/TodoSection";
 import { useProductivityStore } from "@/stores/productivity.store";
@@ -16,30 +17,8 @@ const SECTIONS: PanelSection[] = [
         ),
     },
     { id: "timer", label: "Temporizador", icon: Timer, component: TimerSection },
-    {
-        id: "notes",
-        label: "Notas",
-        icon: StickyNote,
-        component: () => (
-            <PlaceholderSection
-                title="Notas"
-                description="Apuntes rápidos"
-                options={["Nueva nota", "Recientes"]}
-            />
-        ),
-    },
-    {
-        id: "reminders",
-        label: "Recordatorios",
-        icon: AlarmClock,
-        component: () => (
-            <PlaceholderSection
-                title="Recordatorios"
-                description="Avisos programados"
-                options={["Nuevo recordatorio", "Próximos", "Pasados"]}
-            />
-        ),
-    },
+    { id: "notes", label: "Notas", icon: StickyNote, component: NotesSection },
+    { id: "reminders", label: "Recordatorios", icon: AlarmClock, component: RemindersSection },
 ];
 
 export function ProductivityWidget() {
