@@ -5,7 +5,7 @@ import { CornerDownLeft, Search } from "lucide-react";
 import { holdFocus, settle } from "@/lib/focus";
 import { calculate, formatResult } from "@/lib/palette/calc";
 import {
-    appCommands, calcCommand, calendarCommands, clipCommands, dockActions, gameCommands, KIND_LABEL, productivityCommands, webCommand,
+    appCommands, calcCommand, calendarCommands, clipCommands, clockCommands, dockActions, gameCommands, KIND_LABEL, productivityCommands, webCommand,
     type CommandKind,
     type PaletteCommand,
 } from "@/lib/palette/commands";
@@ -89,7 +89,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     }, []);
 
     // Acciones y portapapeles se leen al abrir (dependen del estado: temporizador, No molestar...)
-    const [actions] = useState(() => [...dockActions(), ...productivityCommands(), ...calendarCommands()]);
+    const [actions] = useState(() => [...dockActions(), ...productivityCommands(), ...calendarCommands(), ...clockCommands()]);
     const [clips] = useState(clipCommands);
     const apps = useMemo(() => appCommands(installed, pinned), [installed, pinned]);
     const gameItems = useMemo(() => gameCommands(games), [games]);

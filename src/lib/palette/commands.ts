@@ -11,6 +11,7 @@ import { pasteClip } from "@/lib/clipboard";
 import { agenda } from "@/lib/calendar/agenda";
 import { useCalendarViewStore } from "@/stores/calendar-view.store";
 import { useClipboardStore } from "@/stores/clipboard.store";
+import { useClockStore, useStopwatchStore, type ClockTab } from "@/stores/clock.store";
 import { noteParts, useNotesStore } from "@/stores/notes.store";
 import { useProductivityStore } from "@/stores/productivity.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
@@ -318,6 +319,32 @@ function openCalendar(day: number | null, adding = false) {
 
 const eventDate = new Intl.DateTimeFormat("es-MX", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const eventDay = new Intl.DateTimeFormat("es-MX", { weekday: "short", day: "numeric", month: "short" });
+
+// Abre el reloj en una pestaña (Mundo, Cronómetro o Alarma)
+function openClock(tab: ClockTab) {
+    useClockStore.getState().setTab(tab);
+    if (useWidgetsStore.getState().activeId !== "clock") runShortcut("clock" as never);
+}
+
+/** Cronómetro, alarma y relojes del mundo */
+export function clockCommands(): PaletteCommand[] {
+    const running = useStopwatchStore.getState().startedAt !== null;
+    return [
+        {
+            id: "clock:stopwatch",
+            kind: "action",
+            title: running ? "Ver el cronómetro" : "Iniciar el cronómetro",
+            keywords: ["cronometro", "contar tiempo", "vueltas"],
+            icon: Timer,
+            run: () => {
+                useStopwatchStore.getState().start();
+                openClock("stopwatch");
+            },
+        },
+        { id: "clock:alarm", kind: "action", title: "Poner una alarma", keywords: ["alarma", "despertador", "despertar"], icon: AlarmClock, run: () => openClock("alarm") },
+        { id: "clock:world", kind: "action", title: "Añadir reloj de otra ciudad", keywords: ["zona horaria", "hora en", "mundo", "relojes"], icon: Clock, run: () => openClock("world") },
+    ];
+}
 
 /** Nuevo evento y los próximos 30 días (buscables por título o lugar) */
 export function calendarCommands(): PaletteCommand[] {
