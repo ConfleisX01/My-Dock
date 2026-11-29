@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-    Activity, Armchair, ClipboardList, BatteryCharging, Mic, ShieldCheck, Bell, BellRing, CalendarDays, Coffee, Moon, Repeat, ChevronDown, ChevronUp, Clock, CloudSun, Component, Disc3, Headphones, Layers, Minimize2,
+    Activity, Armchair, ClipboardList, Eye, BatteryCharging, Mic, ShieldCheck, Bell, BellRing, CalendarDays, Coffee, Moon, Repeat, ChevronDown, ChevronUp, Clock, CloudSun, Component, Disc3, Headphones, Layers, Minimize2,
     Music, Rocket, Settings, Sparkles, Timer, Volume2,
 } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
@@ -224,6 +224,13 @@ export function WidgetsSection() {
                         label="Historial del portapapeles"
                         isSelected={pills.clipboard}
                         onChange={(clipboard) => setPills({ clipboard })}
+                    />
+                </SettingsRow>
+                <SettingsRow label="Vista previa al pasar el puntero" hint="Un resumen debajo de la píldora; clic para abrirla entera" icon={Eye}>
+                    <SettingsSwitch
+                        label="Vista previa al pasar el puntero"
+                        isSelected={pills.hoverPreview}
+                        onChange={(hoverPreview) => setPills({ hoverPreview })}
                     />
                 </SettingsRow>
                 <SettingsRow label="Modo compacto" hint="Las demás píldoras se reducen a su icono al abrir una" icon={Minimize2}>

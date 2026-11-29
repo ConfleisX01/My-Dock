@@ -1,4 +1,5 @@
 import { CalendarIcon, MapPin, Plus, Trash2, X } from "lucide-react";
+import { CalendarPeek } from "./peeks";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CalendarDate, getLocalTimeZone, today, type DateValue } from "@internationalized/date";
 import { Button } from "@heroui/react";
@@ -51,6 +52,7 @@ export function CalendarWidget() {
     return (
         <PillContainer
             id="calendar"
+            peek={<CalendarPeek />}
             label={`Calendario, ${shortDate.format(now)}${soon ? `. Próximo: ${soon.title} a las ${formatTime(soon.start)}` : ""}`}
             compact={<CalendarIcon className="w-5" />}
             collapsed={

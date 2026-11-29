@@ -1,6 +1,7 @@
 import * as motion from "motion/react-client";
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from "react";
 import { PillIdContext } from "@/components/pill-owner";
+import { PillPeek, type PeekAlign } from "@/components/PillPeek";
 import { onColor } from "@/lib/color";
 import { entryPoint, focusVisible, holdFocus, isHolding } from "@/lib/focus";
 import { takeOpenedByShortcut } from "@/lib/keyboard-mode";
@@ -31,7 +32,13 @@ interface PillProps {
     // Gestos opcionales (p. ej. la música: rueda = volumen, clic central = pausa)
     onWheel?: (e: WheelEvent<HTMLDivElement>) => void;
     onMiddleClick?: () => void;
+    // Vista previa al dejar el puntero encima (ver PillPeek); sin ella, la píldora no tiene
+    peek?: ReactNode;
 }
+
+const PEEK_DELAY_MS = 450; // lo que hay que dejar el puntero quieto encima para que aparezca
+const PEEK_LEAVE_MS = 120; // margen al salir (para poder bajar de la píldora a la tarjeta)
+const PEEK_EDGE_PX = 150; // cerca del borde de la ventana, la tarjeta se alinea con la píldora
 
 const spring = { type: "spring", duration: 0.5, bounce: 0.2 } as const;
 
@@ -171,7 +178,7 @@ function useAutoClose(id: string, isOpen: boolean) {
 
 export function PillContainer({
     id, label, collapsed, expanded, circular = false, compact, className = "", highlight = false, tint, overlay, onPress,
-    settingsSection = "widgets", onWheel, onMiddleClick,
+    settingsSection = "widgets", onWheel, onMiddleClick, peek,
 }: PillProps) {
     const isOpen = useWidgetsStore((s) => s.activeId === id);
     const otherOpen = useWidgetsStore((s) => s.activeId !== null && s.activeId !== id);
@@ -183,6 +190,30 @@ export function PillContainer({
     const openedByKeyboard = useRef(false);
 
     useAutoClose(id, isOpen);
+
+    // Vista previa: solo con todo cerrado (abrir una píldora o que llegue otra la quita)
+    const previewsOn = useSettingsStore((s) => s.pills.hoverPreview);
+    const anyOpen = useWidgetsStore((s) => s.activeId !== null);
+    const [peekShown, setPeekShown] = useState(false);
+    const [peekAlign, setPeekAlign] = useState<PeekAlign>("center");
+    const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const canPeek = !!peek && previewsOn && !anyOpen;
+    useEffect(() => () => clearTimeout(peekTimer.current), []);
+
+    const peekEnter = () => {
+        clearTimeout(peekTimer.current);
+        if (!canPeek || peekShown) return;
+        peekTimer.current = setTimeout(() => {
+            // Junto a un borde de la ventana se alinea con ese lado para no salirse
+            const rect = ref.current?.getBoundingClientRect();
+            if (rect) setPeekAlign(rect.left < PEEK_EDGE_PX ? "left" : window.innerWidth - rect.right < PEEK_EDGE_PX ? "right" : "center");
+            setPeekShown(true);
+        }, PEEK_DELAY_MS);
+    };
+    const peekLeave = () => {
+        clearTimeout(peekTimer.current);
+        peekTimer.current = setTimeout(() => setPeekShown(false), PEEK_LEAVE_MS);
+    };
 
     useEffect(() => {
         const el = ref.current;
@@ -244,44 +275,60 @@ export function PillContainer({
 
     return (
         <PillIdContext value={id}>
-            <motion.div
-                ref={ref}
-                data-interactive
-                data-pill-id={id}
-                // Contraída es un botón; abierta, un grupo con su contenido (los botones de dentro
-                // no pueden ir dentro de otro botón). Sigue siendo enfocable para volver a ella
-                role={isOpen ? "group" : "button"}
-                tabIndex={isOpen ? -1 : 0}
-                aria-label={label}
-                aria-expanded={onPress ? undefined : isOpen}
-                onKeyDown={onKeyDown}
-                layout
-                onClick={activate}
-                onContextMenu={openSettings}
-                onWheel={onWheel}
-                // Clic central: sin el desplazamiento automático de Chromium al pulsarlo
-                onMouseDown={onMiddleClick ? (e) => e.button === 1 && e.preventDefault() : undefined}
-                onAuxClick={onMiddleClick ? (e) => {
-                    if (e.button !== 1) return;
-                    e.preventDefault();
-                    onMiddleClick();
-                } : undefined}
-                // Con otra abierta se aparta (ver AWAY); el puntero o el foco la devuelven a la normalidad
-                initial={false}
-                animate={otherOpen ? AWAY[othersEffect] : NORMAL}
-                whileHover={otherOpen ? NORMAL : undefined}
-                whileFocus={otherOpen ? NORMAL : undefined}
-                transition={{ layout: spring, default: fade }}
-                style={{ borderRadius: isOpen ? 20 : 100, ...(tint ? tintStyle(tint, highlight, isOpen) : {}) }}
-                className={`pill-scope relative flex items-center border border-(--pill-border) text-(--pill-fg) cursor-pointer overflow-hidden outline-none transition-[color,background-color,border-color,box-shadow] duration-500 focus-visible:ring-2 focus-visible:ring-pill-accent focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
-                    highlight ? "bg-(--pill-highlight)" : "pill-surface"
-                } ${shape} ${className}`}
-            >
-                <motion.div layout="position" className="flex items-center gap-2">
-                    {isOpen ? expanded : asCompact ? compact : collapsed}
+            {/* Píldora y vista previa juntas: pasar de una a otra no cuenta como salir */}
+            <div className="relative" onPointerEnter={peekEnter} onPointerLeave={peekLeave}>
+                <motion.div
+                    ref={ref}
+                    data-interactive
+                    data-pill-id={id}
+                    // Contraída es un botón; abierta, un grupo con su contenido (los botones de dentro
+                    // no pueden ir dentro de otro botón). Sigue siendo enfocable para volver a ella
+                    role={isOpen ? "group" : "button"}
+                    tabIndex={isOpen ? -1 : 0}
+                    aria-label={label}
+                    aria-expanded={onPress ? undefined : isOpen}
+                    onKeyDown={onKeyDown}
+                    layout
+                    onClick={activate}
+                    onContextMenu={openSettings}
+                    onWheel={onWheel}
+                    // Clic central: sin el desplazamiento automático de Chromium al pulsarlo
+                    onMouseDown={onMiddleClick ? (e) => e.button === 1 && e.preventDefault() : undefined}
+                    onAuxClick={onMiddleClick ? (e) => {
+                        if (e.button !== 1) return;
+                        e.preventDefault();
+                        onMiddleClick();
+                    } : undefined}
+                    // Con otra abierta se aparta (ver AWAY); el puntero o el foco la devuelven a la normalidad
+                    initial={false}
+                    animate={otherOpen ? AWAY[othersEffect] : NORMAL}
+                    whileHover={otherOpen ? NORMAL : undefined}
+                    whileFocus={otherOpen ? NORMAL : undefined}
+                    transition={{ layout: spring, default: fade }}
+                    style={{ borderRadius: isOpen ? 20 : 100, ...(tint ? tintStyle(tint, highlight, isOpen) : {}) }}
+                    className={`pill-scope relative flex items-center border border-(--pill-border) text-(--pill-fg) cursor-pointer overflow-hidden outline-none transition-[color,background-color,border-color,box-shadow] duration-500 focus-visible:ring-2 focus-visible:ring-pill-accent focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
+                        highlight ? "bg-(--pill-highlight)" : "pill-surface"
+                    } ${shape} ${className}`}
+                >
+                    <motion.div layout="position" className="flex items-center gap-2">
+                        {isOpen ? expanded : asCompact ? compact : collapsed}
+                    </motion.div>
+                    {overlay}
                 </motion.div>
-                {overlay}
-            </motion.div>
+                {peek && (
+                    <PillPeek
+                        id={id}
+                        visible={peekShown && canPeek}
+                        align={peekAlign}
+                        onOpen={() => {
+                            setPeekShown(false);
+                            activate();
+                        }}
+                    >
+                        {peek}
+                    </PillPeek>
+                )}
+            </div>
         </PillIdContext>
     );
 }

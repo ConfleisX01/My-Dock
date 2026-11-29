@@ -8,6 +8,7 @@ import { useNow } from "@/hooks/useNow";
 import { useWeather } from "@/hooks/useWeather";
 import { describeWeather, placeLabel, WIND_LABEL, type DailyWeather } from "@/lib/weather";
 import { useSettingsStore } from "@/stores/settings.store";
+import { WeatherPeek } from "./peeks";
 import { useWidgetsStore } from "@/stores/widgets.store";
 
 const LOCALE = "es-MX";
@@ -89,6 +90,18 @@ export function WeatherWidget() {
     return (
         <PillContainer
             id="weather"
+            peek={
+                current && info ? (
+                    <WeatherPeek
+                        temperature={deg(current.temperature)}
+                        label={info.label}
+                        high={today ? deg(today.max) : undefined}
+                        low={today ? deg(today.min) : undefined}
+                        rain={today?.precipitationChance}
+                        place={location?.name}
+                    />
+                ) : undefined
+            }
             settingsSection="weather"
             label={current && info ? `Clima, ${deg(current.temperature)}, ${info.label}` : "Clima"}
             compact={<Icon className={iconClass} />}

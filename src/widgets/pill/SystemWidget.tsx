@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SystemPeek } from "./peeks";
 import { Activity } from "lucide-react";
 import { Sparkline, type SparkSeries } from "@/components/charts/Sparkline";
 import { PillContainer } from "@/components/PillContainer";
@@ -130,6 +131,7 @@ function SystemPill() {
     return (
         <PillContainer
             id="system"
+            peek={<SystemPeek />}
             label={`Monitor del sistema, CPU ${percent(cpu)}${last ? `, memoria ${percent(ramPercent(last))}` : ""}`}
             compact={<Activity className="w-5" />}
             collapsed={

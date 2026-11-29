@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ClipboardPeek } from "./peeks";
 import { AnimatePresence } from "motion/react";
 import * as motion from "motion/react-client";
 import { Check, ClipboardList, Copy, Pin, PinOff, Search, Trash2, X } from "lucide-react";
@@ -155,6 +156,7 @@ export function ClipboardWidget() {
     return (
         <PillContainer
             id="clipboard"
+            peek={<ClipboardPeek />}
             circular
             label={`Portapapeles${count ? `, ${count} ${count === 1 ? "elemento" : "elementos"}` : ""}`}
             collapsed={<ClipboardList className="w-5" />}

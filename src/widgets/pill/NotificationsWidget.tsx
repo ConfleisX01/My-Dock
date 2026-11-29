@@ -1,4 +1,5 @@
 import { Bell, ChevronDown, ExternalLink, Layers, Moon, X } from "lucide-react";
+import { NotificationsPeek } from "./peeks";
 import { AnimatePresence } from "motion/react";
 import { useMemo, useState } from "react";
 import * as motion from "motion/react-client";
@@ -335,6 +336,7 @@ export function NotificationsWidget() {
         <PillContainer
             circular
             id="notifications"
+            peek={<NotificationsPeek />}
             settingsSection="notifications"
             label={`Notificaciones${count > 0 ? `, ${count} sin leer` : ""}${dnd ? ", No molestar activado" : ""}`}
             compact={<Icon className="w-5" />}

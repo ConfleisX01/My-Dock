@@ -66,6 +66,7 @@ export interface PillSettings {
     othersEffect: OthersEffect; // cómo se apartan visualmente las demás mientras una está abierta
     systemMonitor: boolean; // píldora del monitor del sistema (CPU, memoria, GPU, red)
     clipboard: boolean; // historial del portapapeles (sin él no se guarda nada)
+    hoverPreview: boolean; // vista previa al dejar el puntero sobre una píldora
 }
 
 /** recede: más pequeñas, atenuadas y algo desenfocadas · dim: solo atenuadas · none: sin cambios */
@@ -79,6 +80,7 @@ export const DEFAULT_PILLS: PillSettings = {
     othersEffect: "recede",
     systemMonitor: true,
     clipboard: true,
+    hoverPreview: true,
 };
 
 // Actividades en vivo: avisos breves del sistema en la isla central (ver ActivityIsland)

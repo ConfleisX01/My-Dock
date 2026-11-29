@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ClockPeek } from "./peeks";
 import { AlarmClock, Clock, Flag, Moon, Pause, Play, Plus, RotateCcw, Sun, Timer, Trash2, X } from "lucide-react";
 import { Button } from "@heroui/react";
 import { PillContainer } from "@/components/PillContainer";
@@ -37,6 +38,7 @@ export function ClockWidget() {
     return (
         <PillContainer
             id="clock"
+            peek={<ClockPeek />}
             label={`Hora, ${hhmm} ${period}${running ? ", cronómetro en marcha" : ""}`}
             compact={<Clock className="w-5" />}
             collapsed={

@@ -1,4 +1,5 @@
 import { Music, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { PlayerPeek } from "./peeks";
 import * as motion from "motion/react-client";
 import type { MouseEvent, ReactNode } from "react";
 import { useMediaStore } from "@/stores/media.store";
@@ -87,6 +88,7 @@ export function PlayerWidget() {
     return (
         <PillContainer
             id="player"
+            peek={<PlayerPeek />}
             label={`Música, ${track.title}${track.artist ? ` de ${track.artist}` : ""}${isPlaying ? "" : " (en pausa)"}`}
             highlight={isPlaying}
             tint={tint}

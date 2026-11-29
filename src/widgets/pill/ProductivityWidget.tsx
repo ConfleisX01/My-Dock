@@ -1,4 +1,5 @@
 import { AlarmClock, Component, ListTodo, StickyNote, Timer } from "lucide-react";
+import { ProductivityPeek } from "./peeks";
 import { PillContainer } from "@/components/PillContainer";
 import { SectionedPanel, type PanelSection } from "@/components/SectionedPanel";
 import { NotesSection } from "@/components/sections/NotesSection";
@@ -28,6 +29,7 @@ export function ProductivityWidget() {
     return (
         <PillContainer
             id="productivity"
+            peek={<ProductivityPeek />}
             label="Productividad"
             circular
             collapsed={<Component className="w-5" />}
