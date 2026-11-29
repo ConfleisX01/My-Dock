@@ -12,6 +12,7 @@ using Windows.Storage.Streams;
 ///   list &lt;req&gt;                      -> todas las apps con un icono pequeño
 ///   icon &lt;req&gt; &lt;tamaño&gt; &lt;nombre&gt;   -> icono de un elemento del shell (shell:AppsFolder\id o ruta de archivo)
 ///   watch ["target", ...]              -> vigila qué apps fijadas están abiertas (ver RunningApps)
+///   focus &lt;req&gt; &lt;target&gt;           -> trae al frente la app (o minimiza / pasa a su siguiente ventana)
 /// Salida:
 ///   {"type":"list","req":"..","apps":[{"id":"..","name":"..","icon":"data:image/png;base64,.."}]}
 ///   {"type":"icon","req":"..","icon":"data:image/png;base64,.."|null}
@@ -66,6 +67,16 @@ internal static class AppsMode
         {
             try { RunningApps.Watch(line[6..]); }
             catch (Exception ex) { Output.Emit(Source, new { type = "error", req = "", message = ex.Message }); }
+            return;
+        }
+
+        // focus <req> <target>: el target puede llevar espacios (rutas), así que va al final entero
+        if (line.StartsWith("focus ", StringComparison.Ordinal))
+        {
+            var focus = line.Split(' ', 3);
+            if (focus.Length < 3) return;
+            try { Output.Emit(Source, new { type = "focus", req = focus[1], result = RunningApps.Focus(focus[2]) }); }
+            catch (Exception ex) { Output.Emit(Source, new { type = "error", req = focus[1], message = ex.Message }); }
             return;
         }
 

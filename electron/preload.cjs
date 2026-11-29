@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld("dockApi", {
     launchApp: (item) => ipcRenderer.invoke("apps:launch", item),
     // Apps fijadas abiertas: la UI dice cuáles vigilar y recibe { target: { windows, active } }
     watchApps: (targets) => ipcRenderer.send("apps:watch", targets),
+    // Clic en la barra: trae al frente la app si ya está abierta (o la minimiza); si no, la lanza
+    activateApp: (item) => ipcRenderer.invoke("apps:activate", item),
 
     // Calendarios suscritos: descarga el .ics (en el proceso principal: sin CORS y con límites)
     fetchCalendar: (url) => ipcRenderer.invoke("calendar:fetch", String(url)),

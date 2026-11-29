@@ -217,6 +217,7 @@ ipcMain.handle("apps:icon", (_event, id) => apps?.appIcon(id) ?? null);
 ipcMain.handle("apps:pick-file", (event) => apps?.pickFile(BrowserWindow.fromWebContents(event.sender)) ?? null);
 ipcMain.handle("apps:launch", (_event, item) => apps?.launch(item) ?? { ok: false, message: "No disponible" });
 ipcMain.on("apps:watch", (_event, targets) => apps?.watch(targets));
+ipcMain.handle("apps:activate", (_event, item) => apps?.activate(item) ?? { ok: false, message: "No disponible" });
 
 // --- Historial del portapapeles ---
 const isClipId = (id) => typeof id === "string" && /^[0-9a-f-]{36}$/.test(id);

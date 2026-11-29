@@ -116,6 +116,23 @@ function startApps(hub, onRunning = () => {}) {
             };
         },
 
+        /**
+         * Clic en la barra: como la barra de tareas de Windows. Si ya está abierta, el helper la trae
+         * al frente (o la minimiza / pasa a su siguiente ventana); si no, se lanza.
+         * Devuelve { ok, action: "focused" | "minimized" | "cycled" | "launched" }
+         */
+        async activate(item) {
+            if (hub.available && isWatchTarget(item?.target)) {
+                const msg = await request(`focus {req} ${item.target}`);
+                if (msg.type === "focus" && ["focused", "minimized", "cycled"].includes(msg.result)) {
+                    return { ok: true, action: msg.result };
+                }
+                // "not-running", "failed" (Windows no dejó cambiar el foco) o error: se lanza
+            }
+            const result = await this.launch(item);
+            return { ...result, action: "launched" };
+        },
+
         /** Lanza una app fijada. Solo ids de AppsFolder o archivos ejecutables existentes */
         async launch(item) {
             if (item?.kind === "app" && isAppId(item.target)) {

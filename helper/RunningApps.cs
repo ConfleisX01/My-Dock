@@ -98,6 +98,69 @@ internal static class RunningApps
         });
     }
 
+    // ---- Llevar al frente (clic en la barra de apps) ----
+
+    /// <summary>
+    /// Como la barra de tareas de Windows: si la app no tiene ventanas, "not-running" (Electron la
+    /// lanza); si no está delante, trae al frente su ventana más reciente ("focused"); si ya lo está,
+    /// pasa a la siguiente de sus ventanas ("cycled") o, si solo tiene una, la minimiza ("minimized").
+    /// </summary>
+    public static string Focus(string target)
+    {
+        var matcher = _matchers.FirstOrDefault(m => m.Target.Equals(target, StringComparison.OrdinalIgnoreCase)) ?? Resolve(target);
+
+        // EnumWindows recorre de arriba abajo (orden Z): la primera es la usada más recientemente
+        var windows = new List<IntPtr>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsTaskbarWindow(hwnd)) return true;
+            var info = Describe(hwnd);
+            if ((info.AppId is not null && matcher.AppIds.Contains(info.AppId)) || (info.Exe is not null && matcher.Exes.Contains(info.Exe)))
+                windows.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+
+        if (windows.Count == 0) return "not-running";
+
+        // Tras minimizar, Windows puede seguir dando esa ventana como la activa: minimizada nunca está "delante"
+        var foreground = GetForegroundWindow();
+        var inFront = windows.Contains(foreground) && !IsIconic(foreground);
+        if (!inFront) return BringToFront(windows.Contains(foreground) ? foreground : windows[0]) ? "focused" : "failed";
+
+        if (windows.Count == 1)
+        {
+            ShowWindow(windows[0], SW_MINIMIZE);
+            return "minimized";
+        }
+        // Varias ventanas y una ya está delante: la del fondo pasa al frente (clics seguidos las recorren todas)
+        return BringToFront(windows[^1]) ? "cycled" : "failed";
+    }
+
+    // Windows no deja que un proceso en segundo plano (el helper) le quite el foco a otro: se enlaza
+    // un momento la entrada del helper con la de la ventana activa y, si aun así no basta, se usa
+    // SwitchToThisWindow (lo mismo que Alt+Tab)
+    private static bool BringToFront(IntPtr hwnd)
+    {
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+
+        var foreground = GetForegroundWindow();
+        var foregroundThread = GetWindowThreadProcessId(foreground, out _);
+        var ownThread = GetCurrentThreadId();
+        var attached = foregroundThread != 0 && foregroundThread != ownThread && AttachThreadInput(ownThread, foregroundThread, true);
+        try
+        {
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(ownThread, foregroundThread, false);
+        }
+
+        if (GetForegroundWindow() != hwnd) SwitchToThisWindow(hwnd, true);
+        return GetForegroundWindow() == hwnd;
+    }
+
     // ---- Apps fijadas: a qué AppUserModelIDs y ejecutables corresponde cada una ----
 
     private static Matcher Resolve(string target)
@@ -308,6 +371,8 @@ internal static class RunningApps
     // ---- Win32 ----
 
     private const int GW_OWNER = 4;
+    private const int SW_MINIMIZE = 6;
+    private const int SW_RESTORE = 9;
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_TOOLWINDOW = 0x80;
     private const int DWMWA_CLOAKED = 14;
@@ -323,6 +388,13 @@ internal static class RunningApps
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint to, bool doAttach);
+    [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr hwnd, bool altTab);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);

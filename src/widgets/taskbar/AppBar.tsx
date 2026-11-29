@@ -5,7 +5,7 @@ import { Plus, Settings } from "lucide-react";
 import { Button } from "@heroui/react";
 import { useAccent } from "@/components/notification/accent";
 import { belongsToApp } from "@/lib/app-badges";
-import { launchPinned } from "@/lib/apps";
+import { activatePinned, launchPinned } from "@/lib/apps";
 import { onColor } from "@/lib/color";
 import { useDndStore } from "@/stores/dnd.store";
 import { useNotificationMetaStore } from "@/stores/notification-meta.store";
@@ -68,7 +68,15 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
     const all = useNotificationStore((s) => s.notifications);
     const notifications = useMemo(() => all.filter((n) => belongsToApp(n, app)), [all, app]);
 
-    const launch = async () => {
+    // Clic: al frente si ya está abierta (como la barra de tareas); el rebote, solo al lanzarla
+    const activate = async () => {
+        const result = await activatePinned(app);
+        if (!result.ok) setFailed((n) => n + 1);
+        if (result.action === "launched") setLaunches((n) => n + 1);
+    };
+
+    // Clic central: otra instancia aunque ya esté abierta
+    const launchNew = async () => {
         setLaunches((n) => n + 1);
         const result = await launchPinned(app);
         if (!result.ok) setFailed((n) => n + 1);
@@ -81,6 +89,13 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
             onContextMenu={(e) => {
                 e.preventDefault();
                 openPanel("apps");
+            }}
+            // Clic central: nueva instancia (sin el desplazamiento automático de Chromium)
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+            onAuxClick={(e) => {
+                if (e.button !== 1) return;
+                e.preventDefault();
+                void launchNew();
             }}
         >
             {/* Nombre al pasar el puntero */}
@@ -98,7 +113,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
                             : `Abrir ${app.name}`) +
                         (notifications.length ? `, ${notifications.length} ${notifications.length === 1 ? "notificación" : "notificaciones"}` : "")
                     }
-                    onPress={launch}
+                    onPress={() => void activate()}
                     className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${
                         scale > 1 ? "" : "transition-transform duration-200 ease-out hover:-translate-y-1.5 hover:scale-110"
                     }`}
