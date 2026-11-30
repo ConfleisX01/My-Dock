@@ -2,6 +2,23 @@
 
 Dock de islas para Windows hecho con Electron + React: píldoras superiores (reloj, calendario, clima, sistema, música, juegos, productividad, portapapeles, notificaciones), barra de apps inferior, isla de actividad, isla de notificaciones y paleta de comandos (`Ctrl+Alt+Espacio`). Un helper nativo en .NET ([helper/](helper/)) lee notificaciones, multimedia, ventana activa, apps instaladas, portapapeles, privacidad y estadísticas del sistema.
 
+![Barra superior con píldoras y barra de apps](docs/screenshots/dock.jpg)
+
+| Reproductor | Calendario |
+| --- | --- |
+| ![Píldora del reproductor abierta](docs/screenshots/player.jpg) | ![Píldora del calendario abierta](docs/screenshots/calendar.jpg) |
+| **Isla de notificaciones** | **Paleta de comandos** |
+| ![Notificación en la isla central](docs/screenshots/toast.jpg) | ![Paleta de comandos buscando "nota"](docs/screenshots/palette.jpg) |
+
+<details>
+<summary>Configuración › Widgets</summary>
+
+![Configuración de las píldoras: orden, zona y visibilidad](docs/screenshots/settings.jpg)
+
+</details>
+
+> Capturas hechas con datos de demostración.
+
 ## Scripts
 
 | Comando | Qué hace |
@@ -11,6 +28,73 @@ Dock de islas para Windows hecho con Electron + React: píldoras superiores (rel
 | `npm run dist` | Genera el instalador NSIS en `release/` |
 | `npm run lint` | ESLint |
 | `helper/build.ps1` | Compila el helper .NET en `helper/bin` (necesario antes de `dist`) |
+
+## Puesta en marcha
+
+### Requisitos
+
+- Windows 10 (19041 / 2004) o Windows 11.
+- Node.js 22.12+ (o 20.19+), lo que pide Vite 8.
+- **.NET SDK 8** o posterior para compilar el helper. El helper se publica *framework-dependent*, así que el equipo donde se ejecute necesita el **runtime de .NET 8** (también vale para la app instalada).
+- **Modo de desarrollador** de Windows activado, solo para registrar la identidad del helper (ver más abajo): *Configuración › Sistema › Para programadores* (en Windows 10: *Actualización y seguridad › Para programadores*).
+
+### Primera vez
+
+```powershell
+npm install
+.\helper\build.ps1               # compila el helper en helper\bin
+.\helper\register-identity.ps1   # una sola vez: identidad para leer notificaciones
+npm run desktop
+```
+
+Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra de apps ni el resto de datos del sistema. Sin la identidad todo funciona salvo la lectura de notificaciones de Windows.
+
+## Helper nativo
+
+`NotificationHelper.exe` ([helper/](helper/)) es un proceso de consola en C# que Electron lanza con `--all`: un solo proceso con todos los módulos funcionando a la vez. Se comunica por líneas JSON en stdout (cada mensaje lleva `source` con su módulo) y recibe órdenes por stdin con el módulo delante (`media toggle`, `notifications remove 12`…). Si el dock se cierra, stdin se cierra y el helper termina solo.
+
+| Módulo | Archivo | Qué hace |
+| --- | --- | --- |
+| `notifications` | [NotificationsMode.cs](helper/NotificationsMode.cs) | Lee y descarta notificaciones del centro de Windows (necesita identidad) |
+| `media` | [MediaMode.cs](helper/MediaMode.cs), [AudioVolume.cs](helper/AudioVolume.cs), [PrivacyWatcher.cs](helper/PrivacyWatcher.cs), [SystemStats.cs](helper/SystemStats.cs) | Lo que suena y sus controles, volumen y salida de audio, uso de micrófono y cámara, CPU/RAM/GPU/red |
+| `window` | [WindowMode.cs](helper/WindowMode.cs) | Ventana activa y pantalla completa, para colocar el dock |
+| `apps` | [AppsMode.cs](helper/AppsMode.cs), [RunningApps.cs](helper/RunningApps.cs) | Apps instaladas con su icono, ventanas abiertas y traerlas al frente |
+| `clipboard` | [ClipboardMode.cs](helper/ClipboardMode.cs) | Cambios del portapapeles y pegar (respeta las exclusiones de los gestores de contraseñas) |
+
+### Compilar
+
+```powershell
+.\helper\build.ps1
+```
+
+Ejecuta `dotnet publish -c Release -r win-x64 --self-contained false` hacia `helper\bin`. Antes cierra los `NotificationHelper.exe` que estén bloqueando la carpeta, pero si el dock sigue abierto Electron los vuelve a lanzar: **cierra el dock antes de compilar**. `npm run dist` empaqueta lo que haya en `helper\bin`, así que compílalo antes de generar el instalador.
+
+Si tu SDK es más nuevo y no tienes el runtime 8, cambia el `TargetFramework` de [NotificationHelper.csproj](helper/NotificationHelper.csproj) (por ejemplo a `net9.0-windows10.0.19041.0`).
+
+### Identidad de paquete (notificaciones)
+
+Windows solo deja leer el centro de notificaciones (`UserNotificationListener`) a apps con **identidad de paquete**. Para no tener que empaquetar el helper como MSIX se registra un *sparse package*: [AppxManifest.xml](helper/AppxManifest.xml) declara la identidad `MyDock.NotificationHelper` con la capacidad `userNotificationListener` y apunta a la carpeta donde está el `.exe`.
+
+- **En desarrollo:** `.\helper\register-identity.ps1` (registra `helper\bin`). Puedes lanzarlo desde PowerShell 7: se relanza solo en Windows PowerShell 5.1, que es el que tiene `Add-AppxPackage`.
+- **Desde el dock** (también en la app instalada): *Configuración › Notificaciones › Registrar identidad*. Ejecuta el mismo script contra la carpeta del helper que corresponda y reinicia el helper al terminar.
+- Volver a compilar **no** obliga a registrarla otra vez; mover la carpeta del helper o instalar en otra ruta, sí.
+- La primera vez, Windows pide permiso para acceder a las notificaciones. Si lo deniegas, se cambia en *Configuración de Windows › Privacidad › Notificaciones*.
+- Para quitarla: `Get-AppxPackage -Name MyDock.NotificationHelper | Remove-AppxPackage`.
+
+### Diagnóstico
+
+El estado del lector aparece en *Configuración › Notificaciones*:
+
+| Estado | Causa habitual | Solución |
+| --- | --- | --- |
+| Lector no disponible | No existe `helper\bin\NotificationHelper.exe` | `.\helper\build.ps1` |
+| El lector falló al iniciar | Falta la identidad o el Modo de desarrollador | Activar el modo y registrar la identidad |
+| Permiso denegado | Windows no concede acceso a las notificaciones | Privacidad › Notificaciones en Windows |
+
+Otras ayudas:
+
+- `.\helper\send-test-toast.ps1 -Title "Hola" -Message "Prueba"` envía una notificación de Windows de prueba (en Windows PowerShell 5.1).
+- Cada módulo se puede ejecutar suelto para ver su salida: `helper\bin\NotificationHelper.exe --media` (también `--window`, `--apps`, `--clipboard`; sin argumentos, notificaciones). En modo suelto las órdenes van sin prefijo (`toggle`, `next`…) y el código de salida 2 significa permiso denegado.
 
 ---
 
@@ -43,8 +127,8 @@ Hoy [WidgetsSection.tsx](src/components/sections/WidgetsSection.tsx) permite reo
 #### 1.3 Documentación
 
 - [x] Sustituir el README de la plantilla de Vite por uno propio.
-- [ ] Documentar cómo compilar el helper y registrar su identidad ([register-identity.ps1](helper/register-identity.ps1)).
-- [ ] Añadir capturas o un GIF del dock.
+- [x] Documentar cómo compilar el helper y registrar su identidad ([register-identity.ps1](helper/register-identity.ps1)).
+- [x] Añadir capturas o un GIF del dock. (Capturas en [docs/screenshots/](docs/screenshots/); el GIF queda pendiente.)
 
 ### Fase 2 · Infraestructura de una app distribuida
 
@@ -151,3 +235,4 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 | --- | --- | --- |
 | 2026-11-29 | 1.1 | Distribución en `settings.store` (`pillLayout`) con lógica en [pill-layout.ts](src/widgets/pill-layout.ts); el interruptor del monitor del sistema pasa a ser su visibilidad (se migra); abrir una píldora oculta se ignora. Falta el arrastrar y soltar (opcional). |
 | 2026-11-29 | 1.2 | Eliminados `src/widgets/grid/` (10 archivos) y `GridCard`: eran maqueta y se renderizaban ocultos. El bundle baja ~14 kB (~3,6 kB gzip). |
+| 2026-11-29 | 1.3 | Secciones "Puesta en marcha" y "Helper nativo" (módulos, compilación, identidad, diagnóstico) y 6 capturas con datos de demostración. Corregido de paso "Dom 29 De Nov" en la píldora del calendario. |
