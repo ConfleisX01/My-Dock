@@ -33,12 +33,12 @@ Hoy [WidgetsSection.tsx](src/components/sections/WidgetsSection.tsx) permite reo
 
 #### 1.2 Decidir qué hacer con `WidgetGrid`
 
-[WidgetGrid.tsx](src/widgets/grid/WidgetGrid.tsx) se monta oculto (`hidden`) con datos de maqueta ("Noviembre 2026", "hace 2 s"…) y [QuickTogglesTile.tsx](src/widgets/grid/QuickTogglesTile.tsx) es falso.
+`WidgetGrid.tsx` se montaba oculto (`hidden`) con datos de maqueta ("Noviembre 2026", "hace 2 s"…) y `QuickTogglesTile.tsx` era falso.
 
-- [ ] Decidir: **convertirlo en "modo panel"** (vista a pantalla completa con un atajo) o **eliminarlo**.
-- [ ] Si se mantiene: no montarlo mientras está oculto (render condicional, no `hidden`).
-- [ ] Conectar cada tile a su store real (calendario, sistema, timer, notificaciones, juegos).
-- [ ] Añadir el atajo en [lib/shortcuts.ts](src/lib/shortcuts.ts) y un comando en la paleta.
+- [x] Decidir: **convertirlo en "modo panel"** (vista a pantalla completa con un atajo) o **eliminarlo**. → **Eliminado**: la paleta de comandos y las vistas previas de las píldoras ya cubren ese papel.
+- [x] ~~Si se mantiene: no montarlo mientras está oculto (render condicional, no `hidden`).~~ No aplica: ya no se monta.
+- [x] ~~Conectar cada tile a su store real (calendario, sistema, timer, notificaciones, juegos).~~ No aplica.
+- [x] ~~Añadir el atajo en [lib/shortcuts.ts](src/lib/shortcuts.ts) y un comando en la paleta.~~ No aplica.
 
 #### 1.3 Documentación
 
@@ -86,7 +86,7 @@ Hoy [WidgetsSection.tsx](src/components/sections/WidgetsSection.tsx) permite reo
 
 #### 3.1 Centro de control (Quick settings)
 
-Da vida real a los QuickToggles. Empezar por lo que el helper ya casi tiene.
+Sustituye a los antiguos QuickToggles de maqueta (eliminados en 1.2). Empezar por lo que el helper ya casi tiene.
 
 - [ ] **Salida de audio:** listar dispositivos y cambiar el predeterminado desde [AudioVolume.cs](helper/AudioVolume.cs) (`IPolicyConfig`).
 - [ ] Brillo del monitor (WMI `WmiMonitorBrightnessMethods` en portátiles; DDC/CI en externos).
@@ -150,3 +150,4 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 | Fecha | Punto | Notas |
 | --- | --- | --- |
 | 2026-11-29 | 1.1 | Distribución en `settings.store` (`pillLayout`) con lógica en [pill-layout.ts](src/widgets/pill-layout.ts); el interruptor del monitor del sistema pasa a ser su visibilidad (se migra); abrir una píldora oculta se ignora. Falta el arrastrar y soltar (opcional). |
+| 2026-11-29 | 1.2 | Eliminados `src/widgets/grid/` (10 archivos) y `GridCard`: eran maqueta y se renderizaban ocultos. El bundle baja ~14 kB (~3,6 kB gzip). |

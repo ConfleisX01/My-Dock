@@ -18,7 +18,6 @@ import { useNotificationBridge } from "@/hooks/useNotificationBridge";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useSystemAccent } from "@/hooks/useSystemAccent";
 import { useThemeVars } from "@/hooks/useThemeVars";
-import { WidgetGrid } from "@/widgets/grid/WidgetGrid";
 import { PILL_COMPONENTS } from "@/widgets/registry";
 import type { PillZone } from "@/widgets/pill-layout";
 import { useSettingsStore } from "@/stores/settings.store";
@@ -68,9 +67,6 @@ function App() {
           <div className="flex flex-1 items-start justify-end gap-2 z-10">
             <PillZoneList zone="right" />
           </div>
-        </div>
-        <div className="w-full flex-1 hidden">
-          <WidgetGrid />
         </div>
 
         {/* Barra de apps fijadas, en la parte inferior */}
