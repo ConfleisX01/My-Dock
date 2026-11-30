@@ -65,7 +65,7 @@ export function CalendarWidget() {
                             <span className="shrink-0 text-pill-fg/55">{formatTime(soon.start)}</span>
                         </small>
                     ) : (
-                        <small className="capitalize tabular-nums">{shortDate.format(now)}</small>
+                        <small className="inline-block tabular-nums first-letter:uppercase">{shortDate.format(now)}</small>
                     )}
                 </div>
             }
