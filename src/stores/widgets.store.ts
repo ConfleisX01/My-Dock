@@ -1,4 +1,9 @@
 import { create } from "zustand";
+import { useSettingsStore } from "@/stores/settings.store";
+
+// Píldora oculta en Configuración › Widgets: abrirla (desde otra isla o un atajo) no haría nada
+// visible y atenuaría las demás, así que se ignora
+const hidden = (id: string) => useSettingsStore.getState().pillLayout.some((p) => p.id === id && !p.visible);
 
 interface WidgetState {
     activeId: string | null;
@@ -13,9 +18,11 @@ interface WidgetState {
 export const useWidgetsStore = create<WidgetState>((set) => ({
     activeId: null,
     engagedId: null,
-    open: (id) => set({ activeId: id }),
+    open: (id) => {
+        if (!hidden(id)) set({ activeId: id });
+    },
     close: (id) => set((s) => (id === undefined || s.activeId === id ? { activeId: null } : s)),
-    toggle: (id) => set((s) => ({ activeId: s.activeId === id ? null : id })),
+    toggle: (id) => set((s) => (s.activeId === id ? { activeId: null } : hidden(id) ? s : { activeId: id })),
     setEngaged: (id, engaged) =>
         set((s) => {
             if (engaged) return s.engagedId === id ? s : { engagedId: id };

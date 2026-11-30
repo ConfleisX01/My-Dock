@@ -11,24 +11,20 @@ import { SettingsWidget } from "./pill/SettingsWidget";
 import { SystemWidget } from "./pill/SystemWidget";
 import { WeatherWidget } from "./pill/WeatherWidget";
 
-export interface WidgetDefinition {
-    id: string;
-    zone: "left" | "right";
-    component: ComponentType;
-}
-
-/** Píldoras de la barra superior, en orden de aparición dentro de su zona. */
-export const PILL_WIDGETS: WidgetDefinition[] = [
-    { id: "clock", zone: "left", component: ClockWidget },
-    { id: "calendar", zone: "left", component: CalendarWidget },
-    { id: "weather", zone: "left", component: WeatherWidget },
-    { id: "system", zone: "left", component: SystemWidget },
-    // Solo aparece con el micrófono o la cámara en uso; la primera de la derecha, cerca del centro
-    { id: "privacy", zone: "right", component: PrivacyWidget },
-    { id: "player", zone: "right", component: PlayerWidget },
-    { id: "launcher", zone: "right", component: LauncherWidget },
-    { id: "productivity", zone: "right", component: ProductivityWidget },
-    { id: "clipboard", zone: "right", component: ClipboardWidget },
-    { id: "notifications", zone: "right", component: NotificationsWidget },
-    { id: "settings", zone: "right", component: SettingsWidget },
-];
+/**
+ * Componente de cada píldora de la barra superior. El orden, la zona y si se muestra están en
+ * Configuración › Widgets (ver pill-layout.ts y settings.store).
+ */
+export const PILL_COMPONENTS: Record<string, ComponentType> = {
+    clock: ClockWidget,
+    calendar: CalendarWidget,
+    weather: WeatherWidget,
+    system: SystemWidget,
+    privacy: PrivacyWidget,
+    player: PlayerWidget,
+    launcher: LauncherWidget,
+    productivity: ProductivityWidget,
+    clipboard: ClipboardWidget,
+    notifications: NotificationsWidget,
+    settings: SettingsWidget,
+};

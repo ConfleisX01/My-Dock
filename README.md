@@ -24,11 +24,11 @@ Marca cada casilla al terminarla. Las fases están ordenadas por relación esfue
 
 Hoy [WidgetsSection.tsx](src/components/sections/WidgetsSection.tsx) permite reordenar, mover de zona y ocultar píldoras, pero es un `useState` local marcado como "Próximamente"; [App.tsx](src/App.tsx) usa el orden fijo de [registry.ts](src/widgets/registry.ts).
 
-- [ ] Añadir `pillLayout: { id, zone, visible }[]` a [settings.store.ts](src/stores/settings.store.ts) con su valor por defecto derivado de `PILL_WIDGETS`.
-- [ ] En el `merge` del store, conservar el orden guardado y añadir al final las píldoras nuevas que no estén en la lista guardada (y descartar las que ya no existan).
-- [ ] Sustituir el `useState` de `WidgetsSection` por el store y quitar el chip "Próximamente".
-- [ ] En `App.tsx`, calcular `LEFT/RIGHT` a partir de `pillLayout` (filtrando `visible`) en lugar de las constantes.
-- [ ] Respetar el caso especial de `settings` (`locked`) y de `privacy` (solo aparece con mic/cámara en uso).
+- [x] Añadir `pillLayout: { id, zone, visible }[]` a [settings.store.ts](src/stores/settings.store.ts) con su valor por defecto derivado de `PILL_WIDGETS`.
+- [x] En el `merge` del store, conservar el orden guardado y añadir al final las píldoras nuevas que no estén en la lista guardada (y descartar las que ya no existan).
+- [x] Sustituir el `useState` de `WidgetsSection` por el store y quitar el chip "Próximamente".
+- [x] En `App.tsx`, calcular `LEFT/RIGHT` a partir de `pillLayout` (filtrando `visible`) en lugar de las constantes.
+- [x] Respetar el caso especial de `settings` (`locked`) y de `privacy` (solo aparece con mic/cámara en uso).
 - [ ] Opcional: arrastrar y soltar en lugar de botones subir/bajar.
 
 #### 1.2 Decidir qué hacer con `WidgetGrid`
@@ -149,3 +149,4 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 
 | Fecha | Punto | Notas |
 | --- | --- | --- |
+| 2026-11-29 | 1.1 | Distribución en `settings.store` (`pillLayout`) con lógica en [pill-layout.ts](src/widgets/pill-layout.ts); el interruptor del monitor del sistema pasa a ser su visibilidad (se migra); abrir una píldora oculta se ignora. Falta el arrastrar y soltar (opcional). |

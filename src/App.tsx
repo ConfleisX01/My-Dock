@@ -19,13 +19,23 @@ import { useShortcuts } from "@/hooks/useShortcuts";
 import { useSystemAccent } from "@/hooks/useSystemAccent";
 import { useThemeVars } from "@/hooks/useThemeVars";
 import { WidgetGrid } from "@/widgets/grid/WidgetGrid";
-import { PILL_WIDGETS } from "@/widgets/registry";
+import { PILL_COMPONENTS } from "@/widgets/registry";
+import type { PillZone } from "@/widgets/pill-layout";
+import { useSettingsStore } from "@/stores/settings.store";
 import { ScreenPanel } from "./components/ScreenPanel";
 import { IslandBoundary } from "./components/IslandBoundary";
 import { AppBar } from "./widgets/taskbar/AppBar";
 
-const LEFT_WIDGETS = PILL_WIDGETS.filter((w) => w.zone === "left");
-const RIGHT_WIDGETS = PILL_WIDGETS.filter((w) => w.zone === "right");
+/** Píldoras visibles de una zona, en el orden elegido en Configuración › Widgets. */
+function PillZoneList({ zone }: { zone: PillZone }) {
+  const layout = useSettingsStore((s) => s.pillLayout);
+  return layout
+    .filter((p) => p.zone === zone && p.visible && PILL_COMPONENTS[p.id])
+    .map(({ id }) => {
+      const Widget = PILL_COMPONENTS[id];
+      return <IslandBoundary key={id} name={id}><Widget /></IslandBoundary>;
+    });
+}
 
 function App() {
   // Integración con Electron (ventana transparente, foco y datos del sistema)
@@ -53,10 +63,10 @@ function App() {
       <div className="flex flex-col gap-2 w-screen h-screen items-start justify-between">
         <div className="w-full flex p-2">
           <div className="flex flex-1 items-start gap-2 z-10">
-            {LEFT_WIDGETS.map(({ id, component: Widget }) => <IslandBoundary key={id} name={id}><Widget /></IslandBoundary>)}
+            <PillZoneList zone="left" />
           </div>
           <div className="flex flex-1 items-start justify-end gap-2 z-10">
-            {RIGHT_WIDGETS.map(({ id, component: Widget }) => <IslandBoundary key={id} name={id}><Widget /></IslandBoundary>)}
+            <PillZoneList zone="right" />
           </div>
         </div>
         <div className="w-full flex-1 hidden">

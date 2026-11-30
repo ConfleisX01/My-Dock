@@ -4,6 +4,10 @@ import { dockStorage } from "@/lib/storage";
 import type { AppRuleLevel } from "@/types/notification";
 import type { LocationSource, TemperatureUnit, WeatherLocation, WindUnit } from "@/lib/weather";
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type ShortcutMap } from "@/lib/shortcuts";
+import {
+    DEFAULT_PILL_LAYOUT, LOCKED_PILLS, movePillInLayout, normalizePillLayout, setPillZone,
+    type PillLayoutItem, type PillZone,
+} from "@/widgets/pill-layout";
 
 const MAX_SOUND_BYTES = 2 * 1024 * 1024; // el audio se guarda como data URL junto al resto de ajustes
 
@@ -64,7 +68,6 @@ export interface PillSettings {
     coverTint: boolean; // la píldora de música toma el color de la portada
     compactOthers: boolean; // al abrir una píldora, las demás se reducen a su icono
     othersEffect: OthersEffect; // cómo se apartan visualmente las demás mientras una está abierta
-    systemMonitor: boolean; // píldora del monitor del sistema (CPU, memoria, GPU, red)
     clipboard: boolean; // historial del portapapeles (sin él no se guarda nada)
     hoverPreview: boolean; // vista previa al dejar el puntero sobre una píldora
 }
@@ -78,7 +81,6 @@ export const DEFAULT_PILLS: PillSettings = {
     coverTint: true,
     compactOthers: true,
     othersEffect: "recede",
-    systemMonitor: true,
     clipboard: true,
     hoverPreview: true,
 };
@@ -133,6 +135,12 @@ interface SettingsState {
     resetShortcuts: () => void;
     pills: PillSettings;
     setPills: (patch: Partial<PillSettings>) => void;
+    // Orden, zona y visibilidad de las píldoras (ver widgets/pill-layout.ts)
+    pillLayout: PillLayoutItem[];
+    movePill: (id: string, dir: -1 | 1) => void;
+    setPillZone: (id: string, zone: PillZone) => void;
+    setPillVisible: (id: string, visible: boolean) => void;
+    resetPillLayout: () => void;
     notifications: NotificationSettings;
     setNotifications: (patch: Partial<NotificationSettings>) => void;
     weather: WeatherSettings;
@@ -166,6 +174,14 @@ export const useSettingsStore = create<SettingsState>()(
                 set((s) => ({ shortcuts: { ...s.shortcuts, [action]: accelerator } })),
             resetShortcuts: () => set({ shortcuts: DEFAULT_SHORTCUTS }),
             setPills: (patch) => set((s) => ({ pills: { ...s.pills, ...patch } })),
+            pillLayout: normalizePillLayout(DEFAULT_PILL_LAYOUT),
+            movePill: (id, dir) => set((s) => ({ pillLayout: movePillInLayout(s.pillLayout, id, dir) })),
+            setPillZone: (id, zone) => set((s) => ({ pillLayout: setPillZone(s.pillLayout, id, zone) })),
+            setPillVisible: (id, visible) =>
+                set((s) => ({
+                    pillLayout: s.pillLayout.map((p) => (p.id === id ? { ...p, visible: visible || LOCKED_PILLS.has(id) } : p)),
+                })),
+            resetPillLayout: () => set({ pillLayout: normalizePillLayout(DEFAULT_PILL_LAYOUT) }),
             setWeather: (patch) => set((s) => ({ weather: { ...s.weather, ...patch } })),
             setNotificationSound: async (file) => {
                 if (!file) {
@@ -185,12 +201,18 @@ export const useSettingsStore = create<SettingsState>()(
             // Mezcla por sección para que las opciones nuevas tomen su valor por defecto
             merge: (persisted, current) => {
                 const p = (persisted ?? {}) as Partial<SettingsState>;
+                // Antes el monitor del sistema tenía su propio interruptor: apagado = píldora oculta
+                const { systemMonitor, ...pills } = (p.pills ?? {}) as Partial<PillSettings> & { systemMonitor?: boolean };
+                let pillLayout = normalizePillLayout(p.pillLayout);
+                if (!p.pillLayout && systemMonitor === false)
+                    pillLayout = pillLayout.map((i) => (i.id === "system" ? { ...i, visible: false } : i));
                 return {
                     ...current,
                     ...p,
+                    pillLayout,
                     notifications: { ...current.notifications, ...p.notifications },
                     weather: { ...current.weather, ...p.weather },
-                    pills: { ...current.pills, ...p.pills },
+                    pills: { ...current.pills, ...pills },
                     shortcuts: { ...current.shortcuts, ...p.shortcuts },
                     activities: { ...current.activities, ...p.activities },
                     timer: { ...current.timer, ...p.timer },

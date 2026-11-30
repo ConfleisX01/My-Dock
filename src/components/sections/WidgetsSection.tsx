@@ -2,15 +2,15 @@ import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
     Activity, Armchair, ClipboardList, Eye, BatteryCharging, Mic, ShieldCheck, Bell, BellRing, CalendarDays, Coffee, Moon, Repeat, ChevronDown, ChevronUp, Clock, CloudSun, Component, Disc3, Headphones, Layers, Minimize2,
-    Music, Rocket, Settings, Sparkles, Timer, Volume2,
+    Music, RotateCcw, Rocket, Settings, Sparkles, Timer, Volume2,
 } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { useSettingsStore, type ActivitySettings, type OthersEffect } from "@/stores/settings.store";
-import { PILL_WIDGETS, type WidgetDefinition } from "@/widgets/registry";
+import { LOCKED_PILLS, type PillLayoutItem, type PillZone } from "@/widgets/pill-layout";
 import { SectionHeader } from "./SectionHeader";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
-type Zone = WidgetDefinition["zone"];
+type Zone = PillZone;
 
 // Avisos breves del sistema en la isla central (ver ActivityIsland)
 const ACTIVITY_ROWS: { key: keyof ActivitySettings; label: string; hint: string; icon: LucideIcon }[] = [
@@ -22,7 +22,7 @@ const ACTIVITY_ROWS: { key: keyof ActivitySettings; label: string; hint: string;
     { key: "privacy", label: "Micrófono y cámara", hint: "Cuando una app empieza a usarlos", icon: Mic },
 ];
 
-const META: Record<string, { label: string; hint: string; icon: LucideIcon; locked?: boolean }> = {
+const META: Record<string, { label: string; hint: string; icon: LucideIcon }> = {
     clock: { label: "Reloj", hint: "Hora actual", icon: Clock },
     calendar: { label: "Calendario", hint: "Fecha y eventos", icon: CalendarDays },
     weather: { label: "Clima", hint: "Temperatura y pronóstico", icon: CloudSun },
@@ -30,20 +30,14 @@ const META: Record<string, { label: string; hint: string; icon: LucideIcon; lock
     launcher: { label: "Lanzador", hint: "Juegos y aplicaciones", icon: Rocket },
     productivity: { label: "Productividad", hint: "Tareas, notas y recordatorios", icon: Component },
     clipboard: { label: "Portapapeles", hint: "Historial de lo copiado", icon: ClipboardList },
-    system: { label: "Monitor del sistema", hint: "CPU, memoria, GPU y red", icon: Activity },
+    system: { label: "Monitor del sistema", hint: "CPU, memoria, GPU y red; oculta, no mide nada", icon: Activity },
     privacy: { label: "Privacidad", hint: "Solo aparece con el micrófono o la cámara en uso", icon: ShieldCheck },
     notifications: { label: "Notificaciones", hint: "Historial de avisos", icon: Bell },
-    settings: { label: "Configuración", hint: "En la barra de apps; arriba solo si la ocultas", icon: Settings, locked: true },
+    settings: { label: "Configuración", hint: "En la barra de apps; arriba solo si la ocultas", icon: Settings },
 };
 
-interface PillItem {
-    id: string;
-    zone: Zone;
-    visible: boolean;
-}
-
 // Barra del dock en miniatura con la distribución elegida
-function LayoutPreview({ items }: { items: PillItem[] }) {
+function LayoutPreview({ items }: { items: PillLayoutItem[] }) {
     const zone = (z: Zone) =>
         items
             .filter((i) => i.zone === z && i.visible)
@@ -69,9 +63,12 @@ function LayoutPreview({ items }: { items: PillItem[] }) {
 }
 
 export function WidgetsSection() {
-    const [items, setItems] = useState<PillItem[]>(() =>
-        PILL_WIDGETS.map(({ id, zone }) => ({ id, zone, visible: true }))
-    );
+    // Orden, zona y visibilidad: se guardan y la barra los aplica al momento (ver App)
+    const items = useSettingsStore((s) => s.pillLayout);
+    const movePill = useSettingsStore((s) => s.movePill);
+    const setPillZone = useSettingsStore((s) => s.setPillZone);
+    const setPillVisible = useSettingsStore((s) => s.setPillVisible);
+    const resetPillLayout = useSettingsStore((s) => s.resetPillLayout);
     // Cierre automático: ajuste real, lo usan todas las píldoras (ver PillContainer)
     const pills = useSettingsStore((s) => s.pills);
     const setPills = useSettingsStore((s) => s.setPills);
@@ -81,38 +78,22 @@ export function WidgetsSection() {
     const setTimer = useSettingsStore((s) => s.setTimer);
     const setActivities = useSettingsStore((s) => s.setActivities);
 
-    const update = (id: string, patch: Partial<PillItem>) =>
-        setItems((list) => list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-
-    // Mueve la píldora una posición dentro de su zona
-    const move = (id: string, dir: -1 | 1) =>
-        setItems((list) => {
-            const item = list.find((i) => i.id === id)!;
-            const zone = list.filter((i) => i.zone === item.zone);
-            const target = zone[zone.indexOf(item) + dir];
-            if (!target) return list;
-            const a = list.indexOf(item);
-            const b = list.indexOf(target);
-            const next = [...list];
-            [next[a], next[b]] = [next[b], next[a]];
-            return next;
-        });
-
     const renderZone = (zone: Zone, title: string) => {
         const zoneItems = items.filter((i) => i.zone === zone);
+        const shown = zoneItems.filter((i) => i.visible).length;
         return (
             <SettingsGroup
                 title={title}
                 action={
-                    <span className="flex items-center gap-2 text-[10px] text-pill-fg/30">
-                        {zoneItems.length} píldoras
-                        <Chip size="sm" variant="soft" color="accent">Próximamente</Chip>
+                    <span className="text-[10px] text-pill-fg/30">
+                        {shown === zoneItems.length ? `${shown} píldoras` : `${shown} de ${zoneItems.length} visibles`}
                     </span>
                 }
             >
                 {zoneItems.length === 0 && <p className="px-3 py-4 text-center text-[11px] text-pill-fg/30">Sin píldoras</p>}
                 {zoneItems.map((item, index) => {
                     const meta = META[item.id] ?? { label: item.id, hint: "", icon: Component };
+                    const locked = LOCKED_PILLS.has(item.id);
                     return (
                         <SettingsRow key={item.id} label={meta.label} hint={meta.hint} icon={meta.icon} isDisabled={!item.visible}>
                             <div className="flex">
@@ -122,7 +103,7 @@ export function WidgetsSection() {
                                     isIconOnly
                                     aria-label={`Subir ${meta.label}`}
                                     isDisabled={index === 0}
-                                    onPress={() => move(item.id, -1)}
+                                    onPress={() => movePill(item.id, -1)}
                                     className="size-6 min-w-0"
                                 >
                                     <ChevronUp className="size-3.5" />
@@ -133,7 +114,7 @@ export function WidgetsSection() {
                                     isIconOnly
                                     aria-label={`Bajar ${meta.label}`}
                                     isDisabled={index === zoneItems.length - 1}
-                                    onPress={() => move(item.id, 1)}
+                                    onPress={() => movePill(item.id, 1)}
                                     className="size-6 min-w-0"
                                 >
                                     <ChevronDown className="size-3.5" />
@@ -142,7 +123,7 @@ export function WidgetsSection() {
                             <Segmented<Zone>
                                 label={`Zona de ${meta.label}`}
                                 value={item.zone}
-                                onChange={(z) => update(item.id, { zone: z })}
+                                onChange={(z) => setPillZone(item.id, z)}
                                 options={[
                                     { value: "left", label: "Izq." },
                                     { value: "right", label: "Der." },
@@ -151,8 +132,8 @@ export function WidgetsSection() {
                             <SettingsSwitch
                                 label={`Mostrar ${meta.label}`}
                                 isSelected={item.visible}
-                                isDisabled={meta.locked}
-                                onChange={(visible) => update(item.id, { visible })}
+                                isDisabled={locked}
+                                onChange={(visible) => setPillVisible(item.id, visible)}
                             />
                         </SettingsRow>
                     );
@@ -168,7 +149,15 @@ export function WidgetsSection() {
                 description="Qué píldoras se muestran, en qué orden y cómo se comportan"
             />
 
-            <LayoutPreview items={items} />
+            <div className="flex flex-col gap-1.5">
+                <LayoutPreview items={items} />
+                <div className="flex justify-end">
+                    <Button variant="ghost" size="sm" onPress={resetPillLayout} className="h-6 gap-1 px-2 text-[11px] text-pill-fg/55">
+                        <RotateCcw className="size-3" />
+                        Restablecer orden
+                    </Button>
+                </div>
+            </div>
 
             {renderZone("left", "Izquierda")}
             {renderZone("right", "Derecha")}
@@ -206,13 +195,6 @@ export function WidgetsSection() {
                             { value: "dim", label: "Atenuar" },
                             { value: "none", label: "Sin cambios" },
                         ]}
-                    />
-                </SettingsRow>
-                <SettingsRow label="Monitor del sistema" hint="Píldora con CPU, memoria, GPU y red (sin ella no se mide nada)" icon={Activity}>
-                    <SettingsSwitch
-                        label="Monitor del sistema"
-                        isSelected={pills.systemMonitor}
-                        onChange={(systemMonitor) => setPills({ systemMonitor })}
                     />
                 </SettingsRow>
                 <SettingsRow

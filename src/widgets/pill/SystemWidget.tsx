@@ -4,7 +4,6 @@ import { Activity } from "lucide-react";
 import { Sparkline, type SparkSeries } from "@/components/charts/Sparkline";
 import { PillContainer } from "@/components/PillContainer";
 import { useSystemStats } from "@/hooks/useSystemStats";
-import { useSettingsStore } from "@/stores/settings.store";
 import { HISTORY_SIZE, useSystemStore } from "@/stores/system.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import type { SystemStats } from "@/types/media";
@@ -113,14 +112,11 @@ function SystemPanel({ history }: { history: SystemStats[] }) {
     );
 }
 
-/** Monitor del sistema; desactivado en Configuración › Widgets no se muestra ni se mide nada. */
+/**
+ * CPU en la barra; abierto, CPU, memoria, GPU y red con su evolución. Oculta en Configuración ›
+ * Widgets no se monta, así que tampoco se mide nada.
+ */
 export function SystemWidget() {
-    const enabled = useSettingsStore((s) => s.pills.systemMonitor);
-    return enabled ? <SystemPill /> : null;
-}
-
-/** CPU en la barra; abierto, CPU, memoria, GPU y red con su evolución. */
-function SystemPill() {
     const isOpen = useWidgetsStore((s) => s.activeId === "system");
     const history = useSystemStore((s) => s.history);
     useSystemStats(isOpen);
