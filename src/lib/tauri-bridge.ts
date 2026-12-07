@@ -1,0 +1,147 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/**
+ * Prueba de concepto con Tauri (rama tauri-spike): implementa `window.dockApi` sobre Tauri.
+ *
+ * Se importa antes que App en main.tsx para que `window.dockApi` exista cuando los stores se
+ * hidratan. En Electron el preload ya la ha definido y en un navegador no hay Tauri: en ambos
+ * casos no hace nada.
+ *
+ * Funcionan: almacén de ajustes, click-through y foco. Lo demás son stubs que imitan lo que
+ * devuelve main.cjs cuando un módulo no está disponible; las funciones opcionales del tipo
+ * se omiten y la UI ya sabe vivir sin ellas.
+ */
+
+type DockApi = NonNullable<Window["dockApi"]>;
+
+const isTauri = "__TAURI_INTERNALS__" in window;
+
+// ---------------------------------------------------------------------------
+// Ajustes: lectura síncrona antes del primer render (sustituye a ipcRenderer.sendSync)
+// ---------------------------------------------------------------------------
+
+function loadStore(): Map<string, string> | null {
+    try {
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", "http://dockstore.localhost/", false); // síncrono a propósito
+        xhr.send();
+        if (xhr.status === 200) return new Map(Object.entries(JSON.parse(xhr.responseText) as Record<string, string>));
+        console.error("[tauri-bridge] el store respondió", xhr.status);
+    } catch (err) {
+        console.error("[tauri-bridge] no se pudo leer el store", err);
+    }
+    return null;
+}
+
+// ---------------------------------------------------------------------------
+// Click-through: la UI informa de las zonas interactivas y Rust consulta el cursor
+// ---------------------------------------------------------------------------
+
+// Mismo criterio que useClickThrough
+const HIT_SELECTOR = "[data-interactive], [data-trigger]";
+
+function reportHitRegions() {
+    let frame = 0;
+    let last = "";
+
+    const report = () => {
+        const rects = Array.from(document.querySelectorAll(HIT_SELECTOR))
+            .map((el) => el.getBoundingClientRect())
+            .filter((r) => r.width > 0 && r.height > 0)
+            .map((r) => ({
+                x: Math.floor(r.x),
+                y: Math.floor(r.y),
+                width: Math.ceil(r.width),
+                height: Math.ceil(r.height),
+            }));
+
+        const key = JSON.stringify(rects);
+        if (key === last) return;
+        last = key;
+        void invoke("set_hit_regions", { rects });
+    };
+
+    const schedule = () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(report);
+    };
+
+    new MutationObserver(schedule).observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class", "style"],
+    });
+    document.addEventListener("transitionend", schedule, true);
+    document.addEventListener("animationend", schedule, true);
+    document.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    schedule();
+}
+
+// ---------------------------------------------------------------------------
+
+const unsubscribe = () => () => {};
+const unavailable = "No disponible en la prueba de Tauri";
+
+function install() {
+    const stored = loadStore();
+    const data = stored ?? new Map<string, string>();
+    // Si no se pudo leer, no se escribe: los valores por defecto pisarían los ajustes guardados
+    const writable = stored !== null;
+
+    const api: DockApi = {
+        storage: {
+            getItem: (key) => data.get(String(key)) ?? null,
+            setItem: (key, value) => {
+                data.set(String(key), String(value));
+                if (writable) void invoke("store_set", { key: String(key), value: String(value) });
+            },
+            removeItem: (key) => {
+                data.delete(String(key));
+                if (writable) void invoke("store_remove", { key: String(key) });
+            },
+        },
+
+        // Rust decide el click-through (ver src-tauri/src/click_through.rs)
+        setIgnoreMouseEvents: () => {},
+        requestFocus: (focus) => void invoke("request_focus", { focus: Boolean(focus) }),
+        // La capa de ventana (window-layer.cjs) queda fuera de la prueba
+        setIslands: () => {},
+
+        // --- Stubs ---
+        onNotification: unsubscribe,
+        onMedia: unsubscribe,
+        mediaCommand: () => {},
+        getMedia: async () => null,
+        onMediaTimeline: unsubscribe,
+        getMediaTimeline: async () => null,
+        getNotificationsInfo: async () => ({ status: "missing", windowsIds: [], icons: {} }),
+        removeWindowsNotifications: () => {},
+        onNotificationRemoved: unsubscribe,
+        onNotificationIds: unsubscribe,
+        onAppIcon: unsubscribe,
+        onNotificationsStatus: unsubscribe,
+        openApp: () => {},
+        openSettings: () => {},
+        registerHelperIdentity: async () => ({ ok: false, message: unavailable }),
+        listApps: async () => ({ ok: false, apps: [], message: unavailable }),
+        getAppIcon: async () => null,
+        pickAppFile: async () => null,
+        launchApp: async () => ({ ok: false, message: unavailable }),
+        getDisplay: async () => null,
+        setDisplay: async () => null,
+        onDisplay: unsubscribe,
+        getLoginItem: async () => ({ openAtLogin: false, dev: import.meta.env.DEV }),
+        setLoginItem: async () => ({ openAtLogin: false, dev: import.meta.env.DEV }),
+        getGames: async () => [],
+        launchGame: async () => {},
+    };
+
+    window.dockApi = api;
+
+    if (document.body) reportHitRegions();
+    else document.addEventListener("DOMContentLoaded", reportHitRegions, { once: true });
+}
+
+if (isTauri && !window.dockApi) install();

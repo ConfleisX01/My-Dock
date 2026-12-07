@@ -1,0 +1,189 @@
+//! Prueba de concepto de My Dock con Tauri.
+//!
+//! Comprueba las tres piezas que más riesgo tiene migrar desde Electron:
+//!  1. Click-through sin `forward: true` (ver click_through.rs).
+//!  2. Una ventana que no roba el foco pero puede pedirlo para escribir (request_focus).
+//!  3. Ventana transparente, sin marco, siempre encima y fuera de la barra de tareas.
+//!
+//! Además lleva el store de ajustes (store.rs) para que la UI arranque con los ajustes reales.
+//! El resto de la API del dock (helper, multimedia, apps...) queda como stub en
+//! src/lib/tauri-bridge.ts.
+
+mod click_through;
+mod store;
+
+use click_through::{HitRegions, Rect};
+use std::sync::{Arc, Mutex};
+use store::Store;
+use tauri::http::{Response, header};
+use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+
+const DOCK: &str = "dock";
+
+/// Ventana que tenía el foco antes de que el dock lo pidiera, para devolvérselo (como HWND en entero)
+#[derive(Default)]
+struct PreviousForeground(Mutex<Option<isize>>);
+
+// --- Store -----------------------------------------------------------------------------------
+
+#[tauri::command]
+fn store_set(store: State<Arc<Store>>, key: String, value: String) {
+    store.set(key, value);
+}
+
+#[tauri::command]
+fn store_remove(store: State<Arc<Store>>, key: String) {
+    store.remove(&key);
+}
+
+// --- Click-through ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn set_hit_regions(regions: State<Arc<HitRegions>>, rects: Vec<Rect>) {
+    regions.set(rects);
+}
+
+// --- Foco ------------------------------------------------------------------------------------
+
+/// Equivale a dock:request-focus de main.cjs. La ventana es focusable(false) (WS_EX_NOACTIVATE)
+/// para no robar el foco; un campo de texto lo pide al activarse y lo devuelve al salir.
+#[tauri::command]
+fn request_focus(window: WebviewWindow, previous: State<PreviousForeground>, focus: bool) {
+    let Ok(hwnd) = window.hwnd() else { return };
+    let foreground = unsafe { GetForegroundWindow() };
+
+    if focus {
+        if foreground != hwnd && !foreground.is_invalid() {
+            *previous.0.lock().unwrap() = Some(foreground.0 as isize);
+        }
+        let _ = window.set_focusable(true);
+        let _ = window.set_focus();
+        println!("[focus] pedido (antes tenía el foco {:?})", foreground.0);
+    } else {
+        let _ = window.set_focusable(false);
+        // Electron hace win.blur(); aquí se devuelve el foco a la ventana que lo tenía
+        if foreground == hwnd {
+            if let Some(prev) = previous.0.lock().unwrap().take() {
+                let ok = unsafe { SetForegroundWindow(HWND(prev as *mut _)) }.as_bool();
+                println!("[focus] devuelto a {prev:#x} ({})", if ok { "ok" } else { "falló" });
+            }
+        }
+    }
+}
+
+// --- Ventana ---------------------------------------------------------------------------------
+
+/// Como autoDisplay en display.cjs: el secundario más a la izquierda, o el principal
+fn target_monitor(app: &AppHandle) -> Option<Monitor> {
+    let primary = app.primary_monitor().ok().flatten()?;
+    let secondary = app
+        .available_monitors()
+        .ok()?
+        .into_iter()
+        .filter(|m| m.position() != primary.position())
+        .min_by_key(|m| m.position().x);
+    Some(secondary.unwrap_or(primary))
+}
+
+fn create_dock(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let monitor = target_monitor(app);
+
+    let mut builder = WebviewWindowBuilder::new(app, DOCK, WebviewUrl::App("index.html".into()))
+        .title("My Dock")
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        // WS_EX_NOACTIVATE: hacer clic en el dock no le quita el foco a la app activa
+        .focusable(false)
+        // Visible desde el principio pero con SW_SHOWNOACTIVATE (equivale a showInactive).
+        // Es transparente y nace ignorando el ratón, así que no se nota antes de que cargue la UI.
+        .focused(false)
+        .visible(true);
+
+    if let Some(m) = &monitor {
+        // Área de trabajo (sin barra de tareas), como respectTaskbar: true
+        let area = m.work_area();
+        let scale = m.scale_factor();
+        builder = builder
+            .position(area.position.x as f64 / scale, area.position.y as f64 / scale)
+            .inner_size(area.size.width as f64 / scale, area.size.height as f64 / scale);
+    }
+
+    let window = builder.build()?;
+    let _ = window.set_ignore_cursor_events(true);
+
+    // Con monitores de distinta escala la posición lógica puede caer mal: se corrige en físicos
+    if let Some(m) = &monitor {
+        let area = m.work_area();
+        let _ = window.set_position(PhysicalPosition::new(area.position.x, area.position.y));
+        let _ = window.set_size(area.size);
+        println!(
+            "[dock] monitor {:?}: {}x{} en ({}, {}), escala {}",
+            m.name(),
+            area.size.width,
+            area.size.height,
+            area.position.x,
+            area.position.y,
+            m.scale_factor()
+        );
+    }
+
+    Ok(window)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(Arc::new(HitRegions::default()))
+        .manage(PreviousForeground::default())
+        // La UI lee los ajustes con un XHR síncrono a http://dockstore.localhost/ antes de arrancar
+        .register_uri_scheme_protocol("dockstore", |ctx, _request| {
+            let body = ctx
+                .app_handle()
+                .try_state::<Arc<Store>>()
+                .map(|s| s.snapshot_json())
+                .unwrap_or_else(|| "{}".into());
+            println!("[store] la UI leyó los ajustes ({} bytes)", body.len());
+            Response::builder()
+                .header(header::CONTENT_TYPE, "application/json")
+                // En desarrollo la UI viene de http://127.0.0.1:5173, otro origen
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .body(body.into_bytes())
+                .unwrap()
+        })
+        .invoke_handler(tauri::generate_handler![store_set, store_remove, set_hit_regions, request_focus])
+        .setup(|app| {
+            let store = Store::open(app.path().data_dir()?);
+            app.manage(store);
+
+            let window = create_dock(app.handle())?;
+
+            // Al perder el foco vuelve a ser no focusable (como el "blur" de main.cjs)
+            let w = window.clone();
+            window.on_window_event(move |event| {
+                if let WindowEvent::Focused(false) = event {
+                    let _ = w.set_focusable(false);
+                }
+            });
+
+            click_through::start(window, app.state::<Arc<HitRegions>>().inner().clone());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("no se pudo crear la app de Tauri")
+        .run(|app, event| {
+            // No perder la última escritura pendiente
+            if let RunEvent::Exit = event {
+                if let Some(store) = app.try_state::<Arc<Store>>() {
+                    store.flush();
+                }
+            }
+        });
+}

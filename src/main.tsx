@@ -1,3 +1,5 @@
+// Primero: define window.dockApi en Tauri antes de que los stores se hidraten (no hace nada en Electron)
+import "./lib/tauri-bridge";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "react-aria-components";

@@ -13,9 +13,10 @@
     "start": "electron .",
     "desktop:prod": "npm run build && electron .",
     "dist": "npm run build && electron-builder --win",
-    "dist:dir": "npm run build && electron-builder --win --dir"
+    "dist:dir": "npm run build && electron-builder --win --dir",
+    "tauri": "tauri",
+    "desktop:tauri": "tauri dev"
   },
-  "dependencies": {},
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@fontsource-variable/inter": "^5.3.0",
@@ -23,6 +24,8 @@
     "@heroui/styles": "^3.2.7",
     "@internationalized/date": "^3.12.4",
     "@tailwindcss/vite": "^4.3.3",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
