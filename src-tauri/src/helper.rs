@@ -33,6 +33,10 @@ pub struct Helper {
     stdin: Mutex<Option<ChildStdin>>,
     child: Mutex<Option<Child>>,
     stopped: AtomicBool,
+    /// Hay un hilo supervisor en marcha
+    running: AtomicBool,
+    /// restart() pide empezar a contar los reintentos de cero
+    reset_restarts: AtomicBool,
 }
 
 impl Helper {
@@ -44,6 +48,8 @@ impl Helper {
             stdin: Mutex::new(None),
             child: Mutex::new(None),
             stopped: AtomicBool::new(false),
+            running: AtomicBool::new(false),
+            reset_restarts: AtomicBool::new(false),
         })
     }
 
@@ -55,10 +61,33 @@ impl Helper {
         }
     }
 
+    pub fn available(&self) -> bool {
+        self.exe.is_some()
+    }
+
     pub fn start(self: &Arc<Self>) {
         let Some(exe) = self.exe.clone() else { return };
+        if self.running.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let helper = Arc::clone(self);
-        std::thread::spawn(move || helper.supervise(exe));
+        std::thread::spawn(move || {
+            Arc::clone(&helper).supervise(exe);
+            helper.running.store(false, Ordering::Release);
+        });
+    }
+
+    /// Vuelve a lanzar el proceso (p. ej. tras registrar su identidad de paquete)
+    pub fn restart(self: &Arc<Self>) {
+        if self.stopped.load(Ordering::Acquire) {
+            return;
+        }
+        self.reset_restarts.store(true, Ordering::Release);
+        if let Some(child) = self.child.lock().unwrap().as_mut() {
+            let _ = child.kill(); // el supervisor lo relanza
+        } else if !self.running.load(Ordering::Acquire) {
+            self.start(); // el supervisor ya se había rendido
+        }
     }
 
     /// Envía `<module> <command>` por stdin. Cada módulo valida antes su lista blanca de órdenes.
@@ -123,6 +152,9 @@ impl Helper {
 
             if self.stopped.load(Ordering::Acquire) {
                 break;
+            }
+            if self.reset_restarts.swap(false, Ordering::AcqRel) {
+                restarts = 0;
             }
             // En --all un módulo que falla no cierra el proceso; si cae entero, se reintenta
             if restarts >= MAX_RESTARTS {

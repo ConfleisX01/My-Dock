@@ -6,22 +6,29 @@
 //!  3. Ventana transparente, sin marco, siempre encima y fuera de la barra de tareas.
 //!
 //! Además lleva el store de ajustes (store.rs) para que la UI arranque con los ajustes reales y
-//! el helper .NET (helper.rs) con su primer módulo portado: multimedia (media.rs). El resto de
-//! la API del dock (notificaciones, apps, portapapeles...) queda como stub en
-//! src/lib/tauri-bridge.ts.
+//! el helper .NET (helper.rs) con los módulos portados: multimedia (media.rs) y notificaciones
+//! (notifications.rs, más el servidor de la red local en remote.rs). El resto de la API del dock
+//! (apps, portapapeles, atajos...) queda como stub en src/lib/tauri-bridge.ts.
 
 mod click_through;
 mod helper;
 mod media;
+mod notifications;
+mod paths;
+mod remote;
 mod store;
 
 use click_through::{HitRegions, Rect};
 use helper::Helper;
 use media::Media;
-use serde_json::Value;
+use notifications::WindowsNotifications;
+use serde_json::{Value, json};
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use store::Store;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri::http::{Response, header};
 use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::Foundation::HWND;
@@ -47,16 +54,27 @@ fn store_remove(store: State<Arc<Store>>, key: String) {
 
 // --- Helper y multimedia -----------------------------------------------------------------------
 
-/// Como helperPath() en helper-process.cjs. En desarrollo se usa helper\bin del repo: es la
-/// carpeta registrada como identidad de paquete (register-identity.ps1), sin la cual no se
-/// pueden leer las notificaciones.
-fn helper_path(app: &AppHandle) -> Option<PathBuf> {
-    let exe = if cfg!(debug_assertions) {
-        // parent() y no "..": la ruta tiene que coincidir con la registrada para la identidad
-        Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.join("helper").join("bin").join("NotificationHelper.exe")
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Raíz del repo en desarrollo. parent() y no "..": la ruta del helper tiene que coincidir con
+/// la registrada para su identidad de paquete
+fn repo_root() -> Option<&'static Path> {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent()
+}
+
+/// Carpeta del helper. En desarrollo, helper\bin del repo: es la carpeta registrada como
+/// identidad de paquete (register-identity.ps1), sin la cual no se pueden leer las notificaciones
+fn helper_dir(app: &AppHandle) -> Option<PathBuf> {
+    if cfg!(debug_assertions) {
+        Some(repo_root()?.join("helper").join("bin"))
     } else {
-        app.path().resource_dir().ok()?.join("helper").join("NotificationHelper.exe")
-    };
+        Some(app.path().resource_dir().ok()?.join("helper"))
+    }
+}
+
+/// Como helperPath() en helper-process.cjs
+fn helper_path(app: &AppHandle) -> Option<PathBuf> {
+    let exe = helper_dir(app)?.join("NotificationHelper.exe");
     if exe.exists() {
         Some(exe)
     } else {
@@ -84,6 +102,110 @@ fn media_timeline_get(media: State<Arc<Media>>) -> Value {
 #[tauri::command]
 fn media_privacy_get(media: State<Arc<Media>>) -> Value {
     media.privacy()
+}
+
+// --- Notificaciones ----------------------------------------------------------------------------
+
+#[tauri::command]
+fn notifications_info(module: State<Arc<WindowsNotifications>>) -> Value {
+    module.info()
+}
+
+#[tauri::command]
+fn notifications_remove(module: State<Arc<WindowsNotifications>>, ids: Vec<Value>) {
+    module.remove(&ids);
+}
+
+/// Solo se abren apps que el propio helper ha reportado (nunca una ruta arbitraria de la UI)
+#[tauri::command]
+fn open_app(module: State<Arc<WindowsNotifications>>, app_id: String) {
+    if notifications::clean_app_id(&json!(app_id)).is_none() || !module.is_known_app(&app_id) {
+        return;
+    }
+    let _ = Command::new("explorer.exe").arg(format!("shell:AppsFolder\\{app_id}")).spawn();
+}
+
+/// Páginas de Configuración de Windows que la UI puede abrir (lista cerrada)
+#[tauri::command]
+fn open_settings(page: String) {
+    let uri = match page.as_str() {
+        "notifications" => "ms-settings:notifications",
+        "privacy" => "ms-settings:privacy-notifications",
+        "focus" => "ms-settings:quiethours",
+        "microphone" => "ms-settings:privacy-microphone",
+        "camera" => "ms-settings:privacy-webcam",
+        _ => return,
+    };
+    let _ = Command::new("explorer.exe").arg(uri).spawn();
+}
+
+/// Identidad de paquete del helper: Windows solo deja leer las notificaciones a apps con
+/// identidad. Se registra un "sparse package" que apunta a la carpeta del helper (requiere el
+/// Modo de desarrollador). Asíncrono: PowerShell tarda unos segundos y no debe bloquear la UI.
+#[tauri::command]
+async fn register_helper_identity(app: AppHandle) -> Value {
+    let script = if cfg!(debug_assertions) {
+        repo_root().map(|root| root.join("helper").join("register-identity.ps1"))
+    } else {
+        app.path().resource_dir().ok().map(|dir| dir.join("helper-identity").join("register-identity.ps1"))
+    };
+    let (Some(script), Some(dir)) = (script, helper_dir(&app)) else {
+        return json!({ "ok": false, "message": "No se encontró la carpeta del helper" });
+    };
+
+    let output = tauri::async_runtime::spawn_blocking(move || {
+        Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(script)
+            .arg("-ExternalLocation")
+            .arg(dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+    })
+    .await;
+
+    let output = match output {
+        Ok(Ok(output)) => output,
+        Ok(Err(err)) => return json!({ "ok": false, "message": err.to_string() }),
+        Err(err) => return json!({ "ok": false, "message": err.to_string() }),
+    };
+
+    if output.status.success() {
+        // El helper necesita arrancar de nuevo para tener la identidad
+        app.state::<Arc<Helper>>().restart();
+        return json!({ "ok": true, "message": "Identidad registrada" });
+    }
+
+    let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let message: String = lines[lines.len().saturating_sub(3)..].join(" ").chars().take(400).collect();
+    let code = output.status.code().map_or("?".into(), |c| c.to_string());
+    json!({ "ok": false, "message": if message.is_empty() { format!("PowerShell terminó con código {code}") } else { message } })
+}
+
+/// Atajo para probar sin escribir curl: Ctrl+Alt+Mayús+N (Ctrl+Alt+N abre las notificaciones)
+fn register_test_shortcut(app: &AppHandle) {
+    let samples = [
+        json!({ "variant": "default", "title": "Nuevo mensaje", "source": "Whatsapp", "message": "Hola, ¿estás disponible para una llamada rápida?" }),
+        json!({ "variant": "success", "title": "Build completado", "source": "CI", "message": "La compilación terminó sin errores." }),
+        json!({ "variant": "info", "title": "Recordatorio", "source": "Calendario", "message": "Reunión de equipo en 10 minutos." }),
+        json!({ "variant": "warning", "title": "Batería baja", "source": "Sistema", "message": "Queda un 15% de batería." }),
+        json!({ "variant": "danger", "title": "Falló el despliegue", "source": "CI", "message": "El job 'deploy' terminó con error." }),
+    ];
+    let next = std::sync::atomic::AtomicUsize::new(0);
+
+    let result = app.global_shortcut().on_shortcut("ctrl+alt+shift+KeyN", move |app, _shortcut, event| {
+        if event.state != ShortcutState::Pressed {
+            return;
+        }
+        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Some(n) = notifications::normalize(&samples[i % samples.len()], "Sistema", "local") {
+            notifications::push(app, &n);
+        }
+    });
+    if let Err(err) = result {
+        eprintln!("[notificaciones] no se pudo registrar Ctrl+Alt+Mayús+N (¿está en uso?): {err}");
+    }
 }
 
 // --- Click-through ---------------------------------------------------------------------------
@@ -214,19 +336,31 @@ pub fn run() {
             media_command,
             media_get,
             media_timeline_get,
-            media_privacy_get
+            media_privacy_get,
+            notifications_info,
+            notifications_remove,
+            open_app,
+            open_settings,
+            register_helper_identity
         ])
         .setup(|app| {
-            let store = Store::open(app.path().data_dir()?);
-            app.manage(store);
+            let app_data = app.path().data_dir()?;
+            app.manage(Store::open(&app_data));
 
             // Antes que la ventana, y los módulos se suscriben antes de arrancar el proceso:
             // así no se pierde ningún mensaje inicial
             let helper = Helper::new(helper_path(app.handle()));
             let media = media::start(app.handle().clone(), &helper);
+            let notifications = notifications::start(app.handle().clone(), &helper, &app_data);
             helper.start();
             app.manage(helper);
             app.manage(media);
+            app.manage(notifications);
+
+            let handle = app.handle().clone();
+            remote::start(&app_data, move |n| notifications::push(&handle, &n));
+            app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
+            register_test_shortcut(app.handle());
 
             let window = create_dock(app.handle())?;
 

@@ -1,14 +1,13 @@
 //! Ajustes de la UI en un JSON { "<clave>": "<valor>" }, como electron/store.cjs.
-//!
-//! La prueba usa su propia carpeta (%APPDATA%\my-dock-tauri-spike) para no pisar los ajustes del
-//! dock de Electron; la primera vez copia los de %APPDATA%\my-dock como punto de partida.
+//! Carpeta de datos: ver paths.rs.
 //!
 //! El renderer los lee de forma síncrona antes de arrancar React con un XHR síncrono al
 //! protocolo `dockstore` (Tauri no tiene IPC síncrono como `ipcRenderer.sendSync`).
 
+use crate::paths;
 use serde_json::{Map, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,17 +30,8 @@ fn valid_key(key: &str) -> bool {
 }
 
 impl Store {
-    pub fn open(app_data: PathBuf) -> Arc<Self> {
-        let path = app_data.join("my-dock-tauri-spike").join("dock-store.json");
-        let legacy = app_data.join("my-dock").join("dock-store.json");
-
-        if !path.exists() && legacy.exists() {
-            let _ = fs::create_dir_all(path.parent().unwrap());
-            match fs::copy(&legacy, &path) {
-                Ok(_) => println!("[store] ajustes copiados de {}", legacy.display()),
-                Err(err) => eprintln!("[store] no se pudieron copiar los ajustes de Electron: {err}"),
-            }
-        }
+    pub fn open(app_data: &Path) -> Arc<Self> {
+        let path = paths::data_file(app_data, "dock-store.json");
 
         let data = fs::read_to_string(&path)
             .ok()
@@ -81,14 +71,8 @@ impl Store {
         }
     }
 
-    /// Escritura atómica: si se corta a medias, el archivo anterior sigue intacto
     pub fn flush(&self) {
-        let json = self.snapshot_json();
-        let tmp = self.path.with_extension("json.tmp");
-        let result = fs::create_dir_all(self.path.parent().unwrap())
-            .and_then(|_| fs::write(&tmp, json))
-            .and_then(|_| fs::rename(&tmp, &self.path));
-        if let Err(err) = result {
+        if let Err(err) = paths::write_atomic(&self.path, &self.snapshot_json()) {
             eprintln!("[store] no se pudieron guardar los ajustes: {err}");
         }
     }

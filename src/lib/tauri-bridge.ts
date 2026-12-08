@@ -8,10 +8,10 @@ import { listen } from "@tauri-apps/api/event";
  * hidratan. En Electron el preload ya la ha definido y en un navegador no hay Tauri: en ambos
  * casos no hace nada.
  *
- * Funcionan: almacén de ajustes, click-through, foco y multimedia (helper .NET lanzado desde
- * Rust: volumen, salida de audio, privacidad y monitor del sistema). Lo demás son stubs que imitan lo que
- * devuelve main.cjs cuando un módulo no está disponible; las funciones opcionales del tipo
- * se omiten y la UI ya sabe vivir sin ellas.
+ * Funcionan: almacén de ajustes, click-through, foco, multimedia (volumen, salida de audio,
+ * privacidad y monitor del sistema) y notificaciones (Windows, red local e identidad del helper).
+ * Lo demás son stubs que imitan lo que devuelve main.cjs cuando un módulo no está disponible;
+ * las funciones opcionales del tipo se omiten y la UI ya sabe vivir sin ellas.
  */
 
 type DockApi = NonNullable<Window["dockApi"]>;
@@ -144,17 +144,19 @@ function install() {
         onPrivacy: (callback) => subscribe("dock:privacy", callback, () => invoke("media_privacy_get")),
         onSystemStats: (callback) => subscribe("dock:stats", callback),
 
+        // Notificaciones (src-tauri/src/notifications.rs y remote.rs)
+        onNotification: (callback) => subscribe("dock:notification", callback),
+        getNotificationsInfo: () => invoke("notifications_info"),
+        removeWindowsNotifications: (ids) => void invoke("notifications_remove", { ids }),
+        onNotificationRemoved: (callback) => subscribe("dock:notification-removed", callback),
+        onNotificationIds: (callback) => subscribe("dock:notification-ids", callback),
+        onAppIcon: (callback) => subscribe("dock:app-icon", callback),
+        onNotificationsStatus: (callback) => subscribe("dock:notifications-status", callback),
+        openApp: (appId) => void invoke("open_app", { appId }),
+        openSettings: (page) => void invoke("open_settings", { page }),
+        registerHelperIdentity: () => invoke("register_helper_identity"),
+
         // --- Stubs ---
-        onNotification: unsubscribe,
-        getNotificationsInfo: async () => ({ status: "missing", windowsIds: [], icons: {} }),
-        removeWindowsNotifications: () => {},
-        onNotificationRemoved: unsubscribe,
-        onNotificationIds: unsubscribe,
-        onAppIcon: unsubscribe,
-        onNotificationsStatus: unsubscribe,
-        openApp: () => {},
-        openSettings: () => {},
-        registerHelperIdentity: async () => ({ ok: false, message: unavailable }),
         listApps: async () => ({ ok: false, apps: [], message: unavailable }),
         getAppIcon: async () => null,
         pickAppFile: async () => null,
