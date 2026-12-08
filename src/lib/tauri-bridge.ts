@@ -9,12 +9,14 @@ import { listen } from "@tauri-apps/api/event";
  * casos no hace nada.
  *
  * Funcionan: almacén de ajustes, click-through, foco, multimedia (volumen, salida de audio,
- * privacidad y monitor del sistema) y notificaciones (Windows, red local e identidad del helper).
+ * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper)
+ * y la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas).
  * Lo demás son stubs que imitan lo que devuelve main.cjs cuando un módulo no está disponible;
  * las funciones opcionales del tipo se omiten y la UI ya sabe vivir sin ellas.
  */
 
 type DockApi = NonNullable<Window["dockApi"]>;
+type AppList = Awaited<ReturnType<DockApi["listApps"]>>;
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 
@@ -106,7 +108,6 @@ function subscribe<T>(event: string, callback: (payload: T) => void, current?: (
 }
 
 const unsubscribe = () => () => {};
-const unavailable = "No disponible en la prueba de Tauri";
 
 function install() {
     const stored = loadStore();
@@ -156,11 +157,20 @@ function install() {
         openSettings: (page) => void invoke("open_settings", { page }),
         registerHelperIdentity: () => invoke("register_helper_identity"),
 
+        // Barra de apps (src-tauri/src/apps.rs)
+        listApps: async (refresh) => {
+            const result = await invoke<AppList>("apps_list", { refresh: Boolean(refresh) });
+            // Por nombre como en Electron: Rust no trae localeCompare("es") sin ICU
+            return { ...result, apps: [...result.apps].sort((a, b) => a.name.localeCompare(b.name, "es")) };
+        },
+        getAppIcon: (id) => invoke("apps_icon", { id }),
+        pickAppFile: () => invoke("apps_pick_file"),
+        launchApp: (item) => invoke("apps_launch", { item }),
+        watchApps: (targets) => void invoke("apps_watch", { targets }),
+        activateApp: (item) => invoke("apps_activate", { item }),
+        onAppsRunning: (callback) => subscribe("apps:running", callback),
+
         // --- Stubs ---
-        listApps: async () => ({ ok: false, apps: [], message: unavailable }),
-        getAppIcon: async () => null,
-        pickAppFile: async () => null,
-        launchApp: async () => ({ ok: false, message: unavailable }),
         getDisplay: async () => null,
         setDisplay: async () => null,
         onDisplay: unsubscribe,

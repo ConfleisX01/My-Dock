@@ -70,9 +70,12 @@ impl Helper {
         if self.running.swap(true, Ordering::AcqRel) {
             return;
         }
+        // El primer arranque es síncrono, como spawn en Node: así stdin ya existe al volver y las
+        // órdenes enviadas justo después no se pierden
+        let first = self.launch(&exe);
         let helper = Arc::clone(self);
         std::thread::spawn(move || {
-            Arc::clone(&helper).supervise(exe);
+            Arc::clone(&helper).supervise(exe, first);
             helper.running.store(false, Ordering::Release);
         });
     }
@@ -130,11 +133,13 @@ impl Helper {
         Ok(stdout)
     }
 
-    /// Lanza el helper, lee sus mensajes y lo relanza si cae (hasta MAX_RESTARTS seguidos)
-    fn supervise(self: Arc<Self>, exe: PathBuf) {
+    /// Lee los mensajes del helper ya lanzado (`first`) y lo relanza si cae (hasta MAX_RESTARTS
+    /// seguidos)
+    fn supervise(self: Arc<Self>, exe: PathBuf, first: std::io::Result<ChildStdout>) {
         let mut restarts = 0;
+        let mut first = Some(first);
         loop {
-            match self.launch(&exe) {
+            match first.take().unwrap_or_else(|| self.launch(&exe)) {
                 Ok(stdout) => {
                     // read_until + from_utf8_lossy: una línea mal codificada no corta la lectura
                     let mut reader = BufReader::new(stdout);

@@ -6,10 +6,12 @@
 //!  3. Ventana transparente, sin marco, siempre encima y fuera de la barra de tareas.
 //!
 //! Además lleva el store de ajustes (store.rs) para que la UI arranque con los ajustes reales y
-//! el helper .NET (helper.rs) con los módulos portados: multimedia (media.rs) y notificaciones
-//! (notifications.rs, más el servidor de la red local en remote.rs). El resto de la API del dock
-//! (apps, portapapeles, atajos...) queda como stub en src/lib/tauri-bridge.ts.
+//! el helper .NET (helper.rs) con los módulos portados: multimedia (media.rs), notificaciones
+//! (notifications.rs, más el servidor de la red local en remote.rs) y la barra de apps (apps.rs).
+//! El resto de la API del dock (portapapeles, atajos, pantallas...) queda como stub en
+//! src/lib/tauri-bridge.ts.
 
+mod apps;
 mod click_through;
 mod helper;
 mod media;
@@ -18,6 +20,7 @@ mod paths;
 mod remote;
 mod store;
 
+use apps::Apps;
 use click_through::{HitRegions, Rect};
 use helper::Helper;
 use media::Media;
@@ -28,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use store::Store;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri::http::{Response, header};
 use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -208,6 +212,56 @@ fn register_test_shortcut(app: &AppHandle) {
     }
 }
 
+// --- Barra de apps -------------------------------------------------------------------------------
+// Asíncronos: esperan respuestas del helper y no deben bloquear la UI. Reciben AppHandle (y no
+// State) para poder devolver el valor sin Result.
+
+fn apps_module(app: &AppHandle) -> Arc<Apps> {
+    app.state::<Arc<Apps>>().inner().clone()
+}
+
+#[tauri::command]
+async fn apps_list(app: AppHandle, refresh: bool) -> Value {
+    apps_module(&app).list(refresh).await
+}
+
+#[tauri::command]
+async fn apps_icon(app: AppHandle, id: String) -> Value {
+    apps_module(&app).app_icon(&id).await
+}
+
+/// Diálogo para elegir un ejecutable o acceso directo; devuelve el elemento listo para fijar
+#[tauri::command]
+async fn apps_pick_file(app: AppHandle, window: WebviewWindow) -> Value {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Añadir a la barra de apps")
+        .add_filter("Aplicaciones y accesos directos", &apps::FILE_EXTENSIONS)
+        .set_parent(&window)
+        .pick_file(move |file| {
+            let _ = tx.send(file);
+        });
+
+    let Some(Ok(path)) = rx.await.ok().flatten().map(|file| file.into_path()) else { return Value::Null };
+    apps_module(&app).pinned_file(path).await
+}
+
+#[tauri::command]
+fn apps_launch(item: Value) -> Value {
+    apps::launch(&item)
+}
+
+#[tauri::command]
+fn apps_watch(apps: State<Arc<Apps>>, targets: Vec<Value>) {
+    apps.watch(&targets);
+}
+
+#[tauri::command]
+async fn apps_activate(app: AppHandle, item: Value) -> Value {
+    apps_module(&app).activate(&item).await
+}
+
 // --- Click-through ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -341,7 +395,13 @@ pub fn run() {
             notifications_remove,
             open_app,
             open_settings,
-            register_helper_identity
+            register_helper_identity,
+            apps_list,
+            apps_icon,
+            apps_pick_file,
+            apps_launch,
+            apps_watch,
+            apps_activate
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -352,10 +412,13 @@ pub fn run() {
             let helper = Helper::new(helper_path(app.handle()));
             let media = media::start(app.handle().clone(), &helper);
             let notifications = notifications::start(app.handle().clone(), &helper, &app_data);
+            let apps = apps::start(app.handle().clone(), &helper);
             helper.start();
             app.manage(helper);
             app.manage(media);
             app.manage(notifications);
+            app.manage(apps);
+            app.handle().plugin(tauri_plugin_dialog::init())?;
 
             let handle = app.handle().clone();
             remote::start(&app_data, move |n| notifications::push(&handle, &n));
