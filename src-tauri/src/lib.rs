@@ -5,14 +5,21 @@
 //!  2. Una ventana que no roba el foco pero puede pedirlo para escribir (request_focus).
 //!  3. Ventana transparente, sin marco, siempre encima y fuera de la barra de tareas.
 //!
-//! Además lleva el store de ajustes (store.rs) para que la UI arranque con los ajustes reales.
-//! El resto de la API del dock (helper, multimedia, apps...) queda como stub en
+//! Además lleva el store de ajustes (store.rs) para que la UI arranque con los ajustes reales y
+//! el helper .NET (helper.rs) con su primer módulo portado: multimedia (media.rs). El resto de
+//! la API del dock (notificaciones, apps, portapapeles...) queda como stub en
 //! src/lib/tauri-bridge.ts.
 
 mod click_through;
+mod helper;
+mod media;
 mod store;
 
 use click_through::{HitRegions, Rect};
+use helper::Helper;
+use media::Media;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use store::Store;
 use tauri::http::{Response, header};
@@ -36,6 +43,47 @@ fn store_set(store: State<Arc<Store>>, key: String, value: String) {
 #[tauri::command]
 fn store_remove(store: State<Arc<Store>>, key: String) {
     store.remove(&key);
+}
+
+// --- Helper y multimedia -----------------------------------------------------------------------
+
+/// Como helperPath() en helper-process.cjs. En desarrollo se usa helper\bin del repo: es la
+/// carpeta registrada como identidad de paquete (register-identity.ps1), sin la cual no se
+/// pueden leer las notificaciones.
+fn helper_path(app: &AppHandle) -> Option<PathBuf> {
+    let exe = if cfg!(debug_assertions) {
+        // parent() y no "..": la ruta tiene que coincidir con la registrada para la identidad
+        Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.join("helper").join("bin").join("NotificationHelper.exe")
+    } else {
+        app.path().resource_dir().ok()?.join("helper").join("NotificationHelper.exe")
+    };
+    if exe.exists() {
+        Some(exe)
+    } else {
+        eprintln!("[helper] no encontrado: {} (¿ejecutaste helper/build.ps1?)", exe.display());
+        None
+    }
+}
+
+#[tauri::command]
+fn media_command(media: State<Arc<Media>>, command: String) {
+    media.send(&command);
+}
+
+#[tauri::command]
+fn media_get(media: State<Arc<Media>>) -> Value {
+    media.last()
+}
+
+#[tauri::command]
+fn media_timeline_get(media: State<Arc<Media>>) -> Value {
+    media.timeline()
+}
+
+/// Electron reenvía la privacidad en did-finish-load; aquí la pide el puente al suscribirse
+#[tauri::command]
+fn media_privacy_get(media: State<Arc<Media>>) -> Value {
+    media.privacy()
 }
 
 // --- Click-through ---------------------------------------------------------------------------
@@ -158,10 +206,27 @@ pub fn run() {
                 .body(body.into_bytes())
                 .unwrap()
         })
-        .invoke_handler(tauri::generate_handler![store_set, store_remove, set_hit_regions, request_focus])
+        .invoke_handler(tauri::generate_handler![
+            store_set,
+            store_remove,
+            set_hit_regions,
+            request_focus,
+            media_command,
+            media_get,
+            media_timeline_get,
+            media_privacy_get
+        ])
         .setup(|app| {
             let store = Store::open(app.path().data_dir()?);
             app.manage(store);
+
+            // Antes que la ventana, y los módulos se suscriben antes de arrancar el proceso:
+            // así no se pierde ningún mensaje inicial
+            let helper = Helper::new(helper_path(app.handle()));
+            let media = media::start(app.handle().clone(), &helper);
+            helper.start();
+            app.manage(helper);
+            app.manage(media);
 
             let window = create_dock(app.handle())?;
 
@@ -183,6 +248,9 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 if let Some(store) = app.try_state::<Arc<Store>>() {
                     store.flush();
+                }
+                if let Some(helper) = app.try_state::<Arc<Helper>>() {
+                    helper.stop();
                 }
             }
         });

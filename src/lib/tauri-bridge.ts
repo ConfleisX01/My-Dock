@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 /**
  * Prueba de concepto con Tauri (rama tauri-spike): implementa `window.dockApi` sobre Tauri.
@@ -7,7 +8,8 @@ import { invoke } from "@tauri-apps/api/core";
  * hidratan. En Electron el preload ya la ha definido y en un navegador no hay Tauri: en ambos
  * casos no hace nada.
  *
- * Funcionan: almacén de ajustes, click-through y foco. Lo demás son stubs que imitan lo que
+ * Funcionan: almacén de ajustes, click-through, foco y multimedia (helper .NET lanzado desde
+ * Rust: volumen, salida de audio, privacidad y monitor del sistema). Lo demás son stubs que imitan lo que
  * devuelve main.cjs cuando un módulo no está disponible; las funciones opcionales del tipo
  * se omiten y la UI ya sabe vivir sin ellas.
  */
@@ -81,6 +83,28 @@ function reportHitRegions() {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * Suscripción a un evento de Rust con la forma de la API de Electron (cancelar de forma síncrona).
+ * `listen` es asíncrono: si se cancela antes de que termine, se deshace al terminar.
+ * `current` entrega el estado actual nada más suscribirse, para no depender de que el evento
+ * llegue después de registrar el listener (Electron lo reenvía en did-finish-load).
+ */
+function subscribe<T>(event: string, callback: (payload: T) => void, current?: () => Promise<T>) {
+    let cancelled = false;
+    let off: (() => void) | null = null;
+
+    void listen<T>(event, (e) => callback(e.payload)).then((unlisten) => {
+        if (cancelled) return unlisten();
+        off = unlisten;
+        void current?.().then((value) => !cancelled && callback(value));
+    });
+
+    return () => {
+        cancelled = true;
+        off?.();
+    };
+}
+
 const unsubscribe = () => () => {};
 const unavailable = "No disponible en la prueba de Tauri";
 
@@ -109,13 +133,19 @@ function install() {
         // La capa de ventana (window-layer.cjs) queda fuera de la prueba
         setIslands: () => {},
 
+        // Multimedia (src-tauri/src/media.rs). Rust valida la orden antes de mandarla al helper
+        onMedia: (callback) => subscribe("dock:media", callback),
+        mediaCommand: (command) => void invoke("media_command", { command }),
+        getMedia: () => invoke("media_get"),
+        onMediaTimeline: (callback) => subscribe("dock:media-timeline", callback),
+        getMediaTimeline: () => invoke("media_timeline_get"),
+        onMediaVolume: (callback) => subscribe("dock:media-volume", callback),
+        onAudioDevice: (callback) => subscribe("dock:audio-device", callback),
+        onPrivacy: (callback) => subscribe("dock:privacy", callback, () => invoke("media_privacy_get")),
+        onSystemStats: (callback) => subscribe("dock:stats", callback),
+
         // --- Stubs ---
         onNotification: unsubscribe,
-        onMedia: unsubscribe,
-        mediaCommand: () => {},
-        getMedia: async () => null,
-        onMediaTimeline: unsubscribe,
-        getMediaTimeline: async () => null,
         getNotificationsInfo: async () => ({ status: "missing", windowsIds: [], icons: {} }),
         removeWindowsNotifications: () => {},
         onNotificationRemoved: unsubscribe,

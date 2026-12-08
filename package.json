@@ -15,7 +15,8 @@
     "dist": "npm run build && electron-builder --win",
     "dist:dir": "npm run build && electron-builder --win --dir",
     "tauri": "tauri",
-    "desktop:tauri": "tauri dev"
+    "desktop:tauri": "tauri dev",
+    "dist:tauri": "tauri build --config src-tauri/tauri.bundle.conf.json"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
