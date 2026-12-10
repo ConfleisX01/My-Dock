@@ -9,8 +9,9 @@ import { listen } from "@tauri-apps/api/event";
  * casos no hace nada.
  *
  * Funcionan: almacén de ajustes, click-through, foco, multimedia (volumen, salida de audio,
- * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper)
- * y la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas).
+ * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper),
+ * la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas) y el historial
+ * del portapapeles.
  * Lo demás son stubs que imitan lo que devuelve main.cjs cuando un módulo no está disponible;
  * las funciones opcionales del tipo se omiten y la UI ya sabe vivir sin ellas.
  */
@@ -169,6 +170,18 @@ function install() {
         watchApps: (targets) => void invoke("apps_watch", { targets }),
         activateApp: (item) => invoke("apps_activate", { item }),
         onAppsRunning: (callback) => subscribe("apps:running", callback),
+
+        // Historial del portapapeles (src-tauri/src/clipboard.rs), solo en memoria
+        clipboard: {
+            list: () => invoke("clipboard_list"),
+            setEnabled: (enabled) => void invoke("clipboard_enable", { enabled: Boolean(enabled) }),
+            copy: (id) => invoke("clipboard_copy", { id }),
+            paste: (id, delayMs) => invoke("clipboard_paste", { id, delayMs }),
+            pin: (id, pinned) => void invoke("clipboard_pin", { id, pinned: Boolean(pinned) }),
+            remove: (id) => void invoke("clipboard_remove", { id }),
+            clear: () => void invoke("clipboard_clear"),
+            onChange: (callback) => subscribe("clipboard:changed", callback),
+        },
 
         // --- Stubs ---
         getDisplay: async () => null,

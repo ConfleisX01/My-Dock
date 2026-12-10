@@ -7,12 +7,13 @@
 //!
 //! Además lleva el store de ajustes (store.rs) para que la UI arranque con los ajustes reales y
 //! el helper .NET (helper.rs) con los módulos portados: multimedia (media.rs), notificaciones
-//! (notifications.rs, más el servidor de la red local en remote.rs) y la barra de apps (apps.rs).
-//! El resto de la API del dock (portapapeles, atajos, pantallas...) queda como stub en
-//! src/lib/tauri-bridge.ts.
+//! (notifications.rs, más el servidor de la red local en remote.rs), la barra de apps (apps.rs) y
+//! el historial del portapapeles (clipboard.rs). El resto de la API del dock (atajos, pantallas,
+//! juegos...) queda como stub en src/lib/tauri-bridge.ts.
 
 mod apps;
 mod click_through;
+mod clipboard;
 mod helper;
 mod media;
 mod notifications;
@@ -22,6 +23,7 @@ mod store;
 
 use apps::Apps;
 use click_through::{HitRegions, Rect};
+use clipboard::Clipboard;
 use helper::Helper;
 use media::Media;
 use notifications::WindowsNotifications;
@@ -262,6 +264,51 @@ async fn apps_activate(app: AppHandle, item: Value) -> Value {
     apps_module(&app).activate(&item).await
 }
 
+// --- Portapapeles --------------------------------------------------------------------------------
+
+fn clipboard_module(app: &AppHandle) -> Arc<Clipboard> {
+    app.state::<Arc<Clipboard>>().inner().clone()
+}
+
+#[tauri::command]
+fn clipboard_list(clipboard: State<Arc<Clipboard>>) -> Value {
+    clipboard.list()
+}
+
+#[tauri::command]
+fn clipboard_enable(clipboard: State<Arc<Clipboard>>, enabled: bool) {
+    clipboard.set_enabled(enabled);
+}
+
+// copy y paste escriben en el portapapeles (una imagen grande tarda): fuera del hilo principal
+#[tauri::command]
+async fn clipboard_copy(app: AppHandle, id: String) -> bool {
+    let clipboard = clipboard_module(&app);
+    tauri::async_runtime::spawn_blocking(move || clipboard.copy(&id)).await.unwrap_or(false)
+}
+
+#[tauri::command]
+async fn clipboard_paste(app: AppHandle, id: String, delay_ms: Option<f64>) -> bool {
+    let clipboard = clipboard_module(&app);
+    let delay = delay_ms.filter(|d| d.is_finite()).unwrap_or(0.0);
+    tauri::async_runtime::spawn_blocking(move || clipboard.paste(&id, delay)).await.unwrap_or(false)
+}
+
+#[tauri::command]
+fn clipboard_pin(clipboard: State<Arc<Clipboard>>, id: String, pinned: bool) {
+    clipboard.pin(&id, pinned);
+}
+
+#[tauri::command]
+fn clipboard_remove(clipboard: State<Arc<Clipboard>>, id: String) {
+    clipboard.remove(&id);
+}
+
+#[tauri::command]
+fn clipboard_clear(clipboard: State<Arc<Clipboard>>) {
+    clipboard.clear();
+}
+
 // --- Click-through ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -401,7 +448,14 @@ pub fn run() {
             apps_pick_file,
             apps_launch,
             apps_watch,
-            apps_activate
+            apps_activate,
+            clipboard_list,
+            clipboard_enable,
+            clipboard_copy,
+            clipboard_paste,
+            clipboard_pin,
+            clipboard_remove,
+            clipboard_clear
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -413,11 +467,13 @@ pub fn run() {
             let media = media::start(app.handle().clone(), &helper);
             let notifications = notifications::start(app.handle().clone(), &helper, &app_data);
             let apps = apps::start(app.handle().clone(), &helper);
+            let clipboard = clipboard::start(app.handle().clone(), &helper);
             helper.start();
             app.manage(helper);
             app.manage(media);
             app.manage(notifications);
             app.manage(apps);
+            app.manage(clipboard);
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
             let handle = app.handle().clone();
