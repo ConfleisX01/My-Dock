@@ -10,15 +10,16 @@
 //! (notifications.rs, más el servidor de la red local en remote.rs), la barra de apps (apps.rs) y
 //! el historial del portapapeles (clipboard.rs). También una sola instancia con relevo en
 //! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
-//! .ics (calendar.rs), la búsqueda web de la paleta y los atajos globales (shortcuts.rs). El resto
-//! de la API del dock (pantallas, capa de ventana, juegos...) queda como stub en
-//! src/lib/tauri-bridge.ts.
+//! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
+//! monitor del dock (display.rs). El resto de la API del dock (capa de ventana, juegos...) queda
+//! como stub en src/lib/tauri-bridge.ts.
 
 mod accent;
 mod apps;
 mod calendar;
 mod click_through;
 mod clipboard;
+mod display;
 mod helper;
 mod media;
 mod notifications;
@@ -32,6 +33,7 @@ use accent::Accent;
 use apps::Apps;
 use click_through::{HitRegions, Rect};
 use clipboard::Clipboard;
+use display::Display;
 use helper::Helper;
 use media::Media;
 use notifications::WindowsNotifications;
@@ -46,7 +48,7 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri::http::{Response, header};
-use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
@@ -415,6 +417,21 @@ fn take_focus(window: &WebviewWindow, previous: &PreviousForeground) {
     println!("[focus] pedido (antes tenía el foco {:?})", foreground.0);
 }
 
+// --- Monitor del dock ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn display_get(display: State<Arc<Display>>) -> Value {
+    display.state()
+}
+
+#[tauri::command]
+fn display_set(display: State<Arc<Display>>, patch: Value) -> Value {
+    if !patch.is_object() {
+        return display.state();
+    }
+    display.update(&patch)
+}
+
 // --- Atajos globales ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -438,22 +455,12 @@ fn on_shortcut(app: &AppHandle, action: &str) {
 
 // --- Ventana ---------------------------------------------------------------------------------
 
-/// Como autoDisplay en display.cjs: el secundario más a la izquierda, o el principal
-fn target_monitor(app: &AppHandle) -> Option<Monitor> {
-    let primary = app.primary_monitor().ok().flatten()?;
-    let secondary = app
-        .available_monitors()
-        .ok()?
-        .into_iter()
-        .filter(|m| m.position() != primary.position())
-        .min_by_key(|m| m.position().x);
-    Some(secondary.unwrap_or(primary))
-}
+/// Crea la ventana del dock en el monitor que diga display.rs (oculta si el elegido no está y el
+/// ajuste pide esperar a que vuelva)
+fn create_dock(app: &AppHandle, display: &Display) -> tauri::Result<WebviewWindow> {
+    let initial = display.initial();
 
-fn create_dock(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let monitor = target_monitor(app);
-
-    let mut builder = WebviewWindowBuilder::new(app, DOCK, WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, DOCK, WebviewUrl::App("index.html".into()))
         .title("My Dock")
         .transparent(true)
         .decorations(false)
@@ -468,34 +475,16 @@ fn create_dock(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // Visible desde el principio pero con SW_SHOWNOACTIVATE (equivale a showInactive).
         // Es transparente y nace ignorando el ratón, así que no se nota antes de que cargue la UI.
         .focused(false)
-        .visible(true);
-
-    if let Some(m) = &monitor {
-        // Área de trabajo (sin barra de tareas), como respectTaskbar: true
-        let area = m.work_area();
-        let scale = m.scale_factor();
-        builder = builder
-            .position(area.position.x as f64 / scale, area.position.y as f64 / scale)
-            .inner_size(area.size.width as f64 / scale, area.size.height as f64 / scale);
-    }
+        .visible(!initial.hidden);
 
     let window = builder.build()?;
     let _ = window.set_ignore_cursor_events(true);
 
-    // Con monitores de distinta escala la posición lógica puede caer mal: se corrige en físicos
-    if let Some(m) = &monitor {
-        let area = m.work_area();
-        let _ = window.set_position(PhysicalPosition::new(area.position.x, area.position.y));
-        let _ = window.set_size(area.size);
-        println!(
-            "[dock] monitor {:?}: {}x{} en ({}, {}), escala {}",
-            m.name(),
-            area.size.width,
-            area.size.height,
-            area.position.x,
-            area.position.y,
-            m.scale_factor()
-        );
+    // En píxeles físicos: con monitores de distinta escala la posición lógica puede caer mal
+    if let Some(area) = initial.area {
+        let _ = window.set_position(PhysicalPosition::new(area.x, area.y));
+        let _ = window.set_size(PhysicalSize::new(area.width.max(1) as u32, area.height.max(1) as u32));
+        println!("[dock] {}x{} en ({}, {}){}", area.width, area.height, area.x, area.y, if initial.hidden { ", oculto" } else { "" });
     }
 
     Ok(window)
@@ -560,7 +549,9 @@ pub fn run() {
             calendar_fetch,
             web_search,
             shortcuts_set,
-            shortcuts_suspend
+            shortcuts_suspend,
+            display_get,
+            display_set
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -589,7 +580,13 @@ pub fn run() {
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             register_test_shortcut(app.handle());
 
-            let window = create_dock(app.handle())?;
+            let handle = app.handle().clone();
+            let display = display::start(&app_data, move |state| {
+                let _ = handle.emit_to(DOCK, "dock:display", state);
+            });
+            let window = create_dock(app.handle(), &display)?;
+            display.attach(window.clone());
+            app.manage(display);
 
             // Al perder el foco vuelve a ser no focusable (como el "blur" de main.cjs)
             let w = window.clone();

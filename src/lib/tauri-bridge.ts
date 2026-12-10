@@ -12,7 +12,7 @@ import { listen } from "@tauri-apps/api/event";
  * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper),
  * la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas), el historial
  * del portapapeles, el color de acento, los calendarios .ics, la búsqueda web, el inicio con
- * Windows y los atajos globales.
+ * Windows, los atajos globales y el monitor del dock.
  * Lo demás son stubs que imitan lo que devuelve main.cjs cuando un módulo no está disponible;
  * las funciones opcionales del tipo se omiten y la UI ya sabe vivir sin ellas.
  */
@@ -109,8 +109,6 @@ function subscribe<T>(event: string, callback: (payload: T) => void, current?: (
     };
 }
 
-const unsubscribe = () => () => {};
-
 function install() {
     const stored = loadStore();
     const data = stored ?? new Map<string, string>();
@@ -198,10 +196,12 @@ function install() {
         suspendShortcuts: (value) => invoke("shortcuts_suspend", { value: Boolean(value) }),
         onShortcut: (callback) => subscribe("dock:shortcut", callback),
 
+        // Monitor del dock (src-tauri/src/display.rs)
+        getDisplay: () => invoke("display_get"),
+        setDisplay: (patch) => invoke("display_set", { patch }),
+        onDisplay: (callback) => subscribe("dock:display", callback),
+
         // --- Stubs ---
-        getDisplay: async () => null,
-        setDisplay: async () => null,
-        onDisplay: unsubscribe,
         getGames: async () => [],
         launchGame: async () => {},
     };
