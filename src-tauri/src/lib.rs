@@ -11,8 +11,8 @@
 //! el historial del portapapeles (clipboard.rs). También una sola instancia con relevo en
 //! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
 //! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
-//! monitor del dock (display.rs). El resto de la API del dock (capa de ventana, juegos...) queda
-//! como stub en src/lib/tauri-bridge.ts.
+//! monitor del dock (display.rs) y la capa de la ventana (window_layer.rs). El resto de la API del
+//! dock (juegos) queda como stub en src/lib/tauri-bridge.ts.
 
 mod accent;
 mod apps;
@@ -28,6 +28,7 @@ mod remote;
 mod shortcuts;
 mod single_instance;
 mod store;
+mod window_layer;
 
 use accent::Accent;
 use apps::Apps;
@@ -44,6 +45,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use store::Store;
+use window_layer::WindowLayer;
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -432,6 +434,14 @@ fn display_set(display: State<Arc<Display>>, patch: Value) -> Value {
     display.update(&patch)
 }
 
+// --- Capa de la ventana ---------------------------------------------------------------------------
+
+/// Islas de la UI (useIslandBounds): si la ventana activa las tapa, el dock se pone detrás
+#[tauri::command]
+fn set_islands(layer: State<Arc<WindowLayer>>, rects: Value) {
+    layer.set_islands(&rects);
+}
+
 // --- Atajos globales ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -551,7 +561,8 @@ pub fn run() {
             shortcuts_set,
             shortcuts_suspend,
             display_get,
-            display_set
+            display_set,
+            set_islands
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -564,6 +575,7 @@ pub fn run() {
             let notifications = notifications::start(app.handle().clone(), &helper, &app_data);
             let apps = apps::start(app.handle().clone(), &helper);
             let clipboard = clipboard::start(app.handle().clone(), &helper);
+            let layer = window_layer::start(&helper);
             helper.start();
             app.manage(helper);
             app.manage(media);
@@ -587,6 +599,8 @@ pub fn run() {
             let window = create_dock(app.handle(), &display)?;
             display.attach(window.clone());
             app.manage(display);
+            layer.attach(window.clone());
+            app.manage(layer);
 
             // Al perder el foco vuelve a ser no focusable (como el "blur" de main.cjs)
             let w = window.clone();

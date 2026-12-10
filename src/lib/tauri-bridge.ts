@@ -12,7 +12,7 @@ import { listen } from "@tauri-apps/api/event";
  * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper),
  * la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas), el historial
  * del portapapeles, el color de acento, los calendarios .ics, la búsqueda web, el inicio con
- * Windows, los atajos globales y el monitor del dock.
+ * Windows, los atajos globales, el monitor del dock y su capa (detrás de las ventanas que lo tapan).
  * Lo demás son stubs que imitan lo que devuelve main.cjs cuando un módulo no está disponible;
  * las funciones opcionales del tipo se omiten y la UI ya sabe vivir sin ellas.
  */
@@ -131,8 +131,8 @@ function install() {
         // Rust decide el click-through (ver src-tauri/src/click_through.rs)
         setIgnoreMouseEvents: () => {},
         requestFocus: (focus) => void invoke("request_focus", { focus: Boolean(focus) }),
-        // La capa de ventana (window-layer.cjs) queda fuera de la prueba
-        setIslands: () => {},
+        // Capa de la ventana (src-tauri/src/window_layer.rs): detrás de lo que tape las islas
+        setIslands: (rects) => void invoke("set_islands", { rects }),
 
         // Multimedia (src-tauri/src/media.rs). Rust valida la orden antes de mandarla al helper
         onMedia: (callback) => subscribe("dock:media", callback),
