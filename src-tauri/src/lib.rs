@@ -10,8 +10,9 @@
 //! (notifications.rs, más el servidor de la red local en remote.rs), la barra de apps (apps.rs) y
 //! el historial del portapapeles (clipboard.rs). También una sola instancia con relevo en
 //! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
-//! .ics (calendar.rs) y la búsqueda web de la paleta. El resto de la API del dock (atajos,
-//! pantallas, juegos...) queda como stub en src/lib/tauri-bridge.ts.
+//! .ics (calendar.rs), la búsqueda web de la paleta y los atajos globales (shortcuts.rs). El resto
+//! de la API del dock (pantallas, capa de ventana, juegos...) queda como stub en
+//! src/lib/tauri-bridge.ts.
 
 mod accent;
 mod apps;
@@ -23,6 +24,7 @@ mod media;
 mod notifications;
 mod paths;
 mod remote;
+mod shortcuts;
 mod single_instance;
 mod store;
 
@@ -33,6 +35,7 @@ use clipboard::Clipboard;
 use helper::Helper;
 use media::Media;
 use notifications::WindowsNotifications;
+use shortcuts::Shortcuts;
 use serde_json::{Value, json};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -43,7 +46,7 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri::http::{Response, header};
-use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
@@ -387,12 +390,7 @@ fn request_focus(window: WebviewWindow, previous: State<PreviousForeground>, foc
     let foreground = unsafe { GetForegroundWindow() };
 
     if focus {
-        if foreground != hwnd && !foreground.is_invalid() {
-            *previous.0.lock().unwrap() = Some(foreground.0 as isize);
-        }
-        let _ = window.set_focusable(true);
-        let _ = window.set_focus();
-        println!("[focus] pedido (antes tenía el foco {:?})", foreground.0);
+        take_focus(&window, &previous);
     } else {
         let _ = window.set_focusable(false);
         // Electron hace win.blur(); aquí se devuelve el foco a la ventana que lo tenía
@@ -403,6 +401,39 @@ fn request_focus(window: WebviewWindow, previous: State<PreviousForeground>, foc
             }
         }
     }
+}
+
+/// El dock toma el foco y recuerda quién lo tenía, para devolvérselo con request_focus(false)
+fn take_focus(window: &WebviewWindow, previous: &PreviousForeground) {
+    let Ok(hwnd) = window.hwnd() else { return };
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground != hwnd && !foreground.is_invalid() {
+        *previous.0.lock().unwrap() = Some(foreground.0 as isize);
+    }
+    let _ = window.set_focusable(true);
+    let _ = window.set_focus();
+    println!("[focus] pedido (antes tenía el foco {:?})", foreground.0);
+}
+
+// --- Atajos globales ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn shortcuts_set(app: AppHandle, shortcuts: State<Arc<Shortcuts>>, map: Value) -> Value {
+    shortcuts.set(&app, &map)
+}
+
+#[tauri::command]
+fn shortcuts_suspend(app: AppHandle, shortcuts: State<Arc<Shortcuts>>, value: bool) -> Value {
+    shortcuts.suspend(&app, value)
+}
+
+/// Al pulsar un atajo el dock toma el foco, para que Escape funcione; la UI lo devuelve si la
+/// acción no lo necesita (como el onAction de startShortcuts en main.cjs)
+fn on_shortcut(app: &AppHandle, action: &str) {
+    if let Some(window) = app.get_webview_window(DOCK) {
+        take_focus(&window, &app.state::<PreviousForeground>());
+    }
+    let _ = app.emit_to(DOCK, "dock:shortcut", action);
 }
 
 // --- Ventana ---------------------------------------------------------------------------------
@@ -527,7 +558,9 @@ pub fn run() {
             login_get,
             login_set,
             calendar_fetch,
-            web_search
+            web_search,
+            shortcuts_set,
+            shortcuts_suspend
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -553,6 +586,7 @@ pub fn run() {
             let handle = app.handle().clone();
             remote::start(&app_data, move |n| notifications::push(&handle, &n));
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
+            app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             register_test_shortcut(app.handle());
 
             let window = create_dock(app.handle())?;

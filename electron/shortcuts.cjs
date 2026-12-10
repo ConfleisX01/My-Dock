@@ -5,8 +5,9 @@ const ACTIONS = new Set([
     "keyboard", "notifications", "player", "launcher", "productivity", "weather", "calendar", "clock", "settings", "dnd", "timer", "clipboard", "palette",
 ]);
 
-// Formato de acelerador de Electron ("CommandOrControl+Alt+D"): solo lo que la UI sabe generar
-const ACCELERATOR = /^(?:(?:CommandOrControl|Alt|Shift|Super)\+){1,4}[A-Za-z0-9]{1,6}$/;
+// Formato de acelerador de Electron ("CommandOrControl+Alt+D"): solo lo que la UI sabe generar.
+// Hasta 8 letras para la tecla ("PageDown")
+const ACCELERATOR = /^(?:(?:CommandOrControl|Alt|Shift|Super)\+){1,4}[A-Za-z0-9]{1,8}$/;
 
 /**
  * Atajos globales del dock, configurables desde la UI. Funcionan aunque otra app tenga el foco:
