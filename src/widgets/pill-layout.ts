@@ -22,6 +22,8 @@ export const DEFAULT_PILL_LAYOUT: readonly PillLayoutItem[] = [
     // Solo aparece con el micrófono o la cámara en uso; la primera de la derecha, cerca del centro
     { id: "privacy", zone: "right", visible: true },
     { id: "player", zone: "right", visible: true },
+    // Luz Hue por Bluetooth: solo aparece mientras el foco está conectado
+    { id: "hue", zone: "right", visible: true },
     { id: "launcher", zone: "right", visible: true },
     { id: "productivity", zone: "right", visible: true },
     { id: "clipboard", zone: "right", visible: true },

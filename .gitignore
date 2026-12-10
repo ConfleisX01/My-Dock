@@ -28,3 +28,6 @@ dist-ssr
 
 # Builds empaquetadas (electron-builder)
 release
+
+# Servicio de la luz Hue (Python)
+__pycache__

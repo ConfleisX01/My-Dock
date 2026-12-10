@@ -1,0 +1,53 @@
+// Luz Philips Hue por Bluetooth (ver electron/hue.cjs y hue/hue_service.py)
+
+/** off: píldora desactivada · searching: buscando el foco · unavailable: falta Python o HueBLE */
+export type HueStatus = "off" | "searching" | "connected" | "unavailable";
+
+export interface HueState {
+    name: string | null;
+    power: boolean | null;
+    brightness: number | null; // %
+    mode: "color" | "temperature" | null;
+    kelvin: number | null;
+    xy: [number, number] | null;
+    color: string | null; // #rrggbb aproximado, para pintarlo en la UI
+    effect: string | null; // efecto nativo activo (clave de catalog.effects)
+    animation: string | null; // animación por software (clave de catalog.animations, o "amanecer (15 min)"…)
+    timerEndsAt: number | null; // ms epoch del apagado programado
+    supportsEffects: boolean;
+}
+
+export interface HueOption {
+    key: string;
+    name: string;
+}
+
+export interface HueScene extends HueOption {
+    color: string;
+    custom: boolean;
+}
+
+export interface HueCatalog {
+    scenes: HueScene[];
+    effects: HueOption[];
+    animations: HueOption[];
+    colors: { key: string; color: string }[];
+}
+
+export interface HueSnapshot {
+    status: HueStatus;
+    message: string;
+    state: HueState | null;
+    catalog: HueCatalog | null;
+}
+
+export type HueCommand =
+    | { cmd: "power"; on: boolean; fade?: number }
+    | { cmd: "toggle" | "random" | "stop" | "timer_cancel" | "refresh" }
+    | { cmd: "brightness"; value: number }
+    | { cmd: "color"; color: string }
+    | { cmd: "temperature"; kelvin: number }
+    | { cmd: "scene" | "delete_scene"; key: string }
+    | { cmd: "effect" | "animation"; key: string; speed?: number }
+    | { cmd: "wake" | "sleep" | "timer"; minutes: number }
+    | { cmd: "save_scene"; name: string };

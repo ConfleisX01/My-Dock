@@ -118,6 +118,16 @@ contextBridge.exposeInMainWorld("dockApi", {
             return () => ipcRenderer.removeListener("clipboard:changed", handler);
         },
     },
+    // Luz Philips Hue (Bluetooth): estado en vivo y comandos (ver electron/hue.cjs)
+    hue: {
+        setEnabled: (enabled) => ipcRenderer.send("hue:enable", Boolean(enabled)),
+        get: () => ipcRenderer.invoke("hue:get"),
+        command: (command) => ipcRenderer.invoke("hue:command", command),
+        onStatus: (callback) => listen("hue:status", callback),
+        onState: (callback) => listen("hue:state", callback),
+        onCatalog: (callback) => listen("hue:catalog", callback),
+        onError: (callback) => listen("hue:error", callback),
+    },
     onAppsRunning: (callback) => {
         const handler = (_event, running) => callback(running);
         ipcRenderer.on("apps:running", handler);

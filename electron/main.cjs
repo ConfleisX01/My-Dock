@@ -9,6 +9,7 @@ const { startApps } = require("./apps.cjs");
 const { startClipboard } = require("./clipboard.cjs");
 const { startDisplayManager } = require("./display.cjs");
 const { startShortcuts } = require("./shortcuts.cjs");
+const { startHue } = require("./hue.cjs");
 const { registerStore } = require("./store.cjs");
 const steam = require("./steam.cjs");
 const games = require("./games.cjs");
@@ -26,6 +27,7 @@ let clip = null; // historial del portapapeles (solo en memoria)
 let hub = null; // único proceso del helper .NET (notificaciones, multimedia y ventana activa)
 let layer = null;
 let display = null;
+let hue = null; // luz Philips Hue por Bluetooth (servicio en Python, ver hue.cjs)
 
 // `electron . --dev` carga el servidor de Vite (npm run desktop); sin él se usa la UI compilada
 // de dist/ (npm run build), sin Vite ni recarga en caliente consumiendo recursos
@@ -231,6 +233,11 @@ ipcMain.on("clipboard:pin", (_event, id, pinned) => isClipId(id) && clip?.pin(id
 ipcMain.on("clipboard:remove", (_event, id) => isClipId(id) && clip?.remove(id));
 ipcMain.on("clipboard:clear", () => clip?.clear());
 
+// --- Luz Hue: la UI enciende el servicio si la píldora está activada y manda comandos validados ---
+ipcMain.on("hue:enable", (_event, enabled) => hue?.setEnabled(Boolean(enabled)));
+ipcMain.handle("hue:get", () => hue?.snapshot() ?? null);
+ipcMain.handle("hue:command", (_event, command) => hue?.command(command) ?? false);
+
 // Calendarios suscritos (.ics): webcal:// es https:// con otro nombre. Con tiempo y tamaño límite
 const MAX_ICS_BYTES = 5 * 1024 * 1024;
 ipcMain.handle("calendar:fetch", async (_event, rawUrl) => {
@@ -386,6 +393,12 @@ app.whenReady().then(async () => {
     hub = startHelperHub();
     apps = startApps(hub, (running) => sendToDock("apps:running", running));
     clip = startClipboard(hub, (list) => sendToDock("clipboard:changed", list));
+    hue = startHue({
+        onStatus: (status) => sendToDock("hue:status", status),
+        onState: (state) => sendToDock("hue:state", state),
+        onCatalog: (catalog) => sendToDock("hue:catalog", catalog),
+        onError: (message) => sendToDock("hue:error", message),
+    });
 
     createWindow();
     server = startNotificationServer(pushNotification);
@@ -419,6 +432,7 @@ app.on("will-quit", () => {
     winListener?.stop();
     server?.close();
     media?.stop();
+    hue?.stop();
     layer?.stop();
     hub?.stop();
 });

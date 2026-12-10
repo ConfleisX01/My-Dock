@@ -1,9 +1,6 @@
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import {
-    Activity, Armchair, ClipboardList, Eye, BatteryCharging, Mic, ShieldCheck, Bell, BellRing, CalendarDays, Coffee, Moon, Repeat, ChevronDown, ChevronUp, Clock, CloudSun, Component, Disc3, Headphones, Layers, Minimize2,
-    Music, RotateCcw, Rocket, Settings, Sparkles, Timer, Volume2,
-} from "lucide-react";
+import { Activity, Armchair, ClipboardList, Eye, BatteryCharging, Lightbulb, Mic, ShieldCheck, Bell, BellRing, CalendarDays, Coffee, Moon, Repeat, ChevronDown, ChevronUp, Clock, CloudSun, Component, Disc3, Headphones, Layers, Minimize2, Music, RotateCcw, Rocket, Settings, Sparkles, Timer, Volume2 } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { useSettingsStore, type ActivitySettings, type OthersEffect } from "@/stores/settings.store";
 import { LOCKED_PILLS, type PillLayoutItem, type PillZone } from "@/widgets/pill-layout";
@@ -31,6 +28,7 @@ const META: Record<string, { label: string; hint: string; icon: LucideIcon }> = 
     productivity: { label: "Productividad", hint: "Tareas, notas y recordatorios", icon: Component },
     clipboard: { label: "Portapapeles", hint: "Historial de lo copiado", icon: ClipboardList },
     system: { label: "Monitor del sistema", hint: "CPU, memoria, GPU y red; oculta, no mide nada", icon: Activity },
+    hue: { label: "Luz Hue", hint: "Solo aparece mientras el foco está conectado por Bluetooth", icon: Lightbulb },
     privacy: { label: "Privacidad", hint: "Solo aparece con el micrófono o la cámara en uso", icon: ShieldCheck },
     notifications: { label: "Notificaciones", hint: "Historial de avisos", icon: Bell },
     settings: { label: "Configuración", hint: "En la barra de apps; arriba solo si la ocultas", icon: Settings },
