@@ -65,11 +65,17 @@ function togglePill(id: string) {
 }
 
 function toggleSettings() {
-    const panel = useScreenPanelStore.getState();
-    if (panel.isOpen) {
-        panel.close(); // su efecto suelta el foco
+    if (useScreenPanelStore.getState().isOpen) {
+        useScreenPanelStore.getState().close(); // su efecto suelta el foco
         return;
     }
+    openSettings();
+}
+
+/** Abre la configuración (sin cerrarla si ya está abierta), p. ej. desde la bandeja del sistema */
+export function openSettings() {
+    const panel = useScreenPanelStore.getState();
+    if (panel.isOpen) return;
     useWidgetsStore.getState().close();
     panel.open(); // retiene el foco mientras está abierta
 }

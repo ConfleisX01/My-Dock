@@ -78,6 +78,8 @@ declare global {
             setShortcuts?: (map: ShortcutMap) => Promise<Partial<Record<ShortcutAction, ShortcutStatus>>>;
             suspendShortcuts?: (suspend: boolean) => Promise<Partial<Record<ShortcutAction, ShortcutStatus>>>;
             onShortcut?: (callback: (action: string) => void) => () => void;
+            /** Opciones de la bandeja del sistema que tiene que hacer la UI (solo Tauri) */
+            onTrayAction?: (callback: (action: "settings") => void) => () => void;
             onSystemAccent?: (callback: (color: string | null) => void) => () => void;
             setLoginItem: (openAtLogin: boolean) => Promise<DockLoginItem>;
             getGames: () => Promise<Game[]>;

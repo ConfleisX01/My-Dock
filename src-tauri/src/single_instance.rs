@@ -2,8 +2,8 @@
 //! fácil abrir el dock dos veces (dos ventanas encima, el puerto 47200 ocupado, helpers duplicados).
 //!
 //! Relevo en desarrollo: `tauri dev` con un dock ya abierto (el que inicia con Windows, o uno de
-//! desarrollo anterior) le pide que se cierre y ocupa su lugar. Una segunda instancia normal
-//! (doble clic, inicio automático) solo se cierra.
+//! desarrollo anterior) le pide que se cierre y ocupa su lugar. "Reiniciar" en la bandeja usa el
+//! mismo relevo. Una segunda instancia normal (doble clic, inicio automático) solo se cierra.
 //!
 //! Con objetos con nombre de Windows: un mutex que tiene la instancia abierta (Windows lo suelta
 //! solo cuando el proceso termina, aunque sea a la fuerza) y un evento para pedirle que se cierre.
@@ -41,7 +41,7 @@ pub fn acquire(takeover: bool) -> Outcome {
 /// (RunEvent::Exit guarda los ajustes y para el helper) y así suelta el mutex.
 pub fn watch_takeover(app: AppHandle) {
     watch_named(QUIT_EVENT, move || {
-        println!("[dock] Una instancia de desarrollo toma el relevo: cerrando este dock.");
+        println!("[dock] Otra instancia toma el relevo (desarrollo o reinicio): cerrando este dock.");
         app.exit(0);
     });
 }

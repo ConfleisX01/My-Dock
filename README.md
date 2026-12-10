@@ -198,9 +198,12 @@ Hoy [WidgetsSection.tsx](src/components/sections/WidgetsSection.tsx) permite reo
 
 #### 2.1 Icono en la bandeja del sistema
 
-- [ ] Crear `electron/tray.cjs` con `Tray` y menú: Mostrar/ocultar dock, Abrir configuración, Reiniciar, Salir.
-- [ ] Usar [build/icon.png](build/icon.png) (versión pequeña para la bandeja).
-- [ ] Integrarlo en [main.cjs](electron/main.cjs) y destruirlo en `before-quit`.
+Hecho en la versión con Tauri ([tray.rs](src-tauri/src/tray.rs)); la de Electron no lo tendrá.
+
+- [x] Icono con menú: Ocultar/Mostrar el dock, Configuración…, Reiniciar, Salir. Clic izquierdo: ocultar o mostrar.
+- [x] Usa el icono de la app ([src-tauri/icons/icon.ico](src-tauri/icons/icon.ico)).
+- [x] Ocultar a mano no se guarda (al reiniciar vuelve a verse) y gana al monitor: si el elegido se desconecta y vuelve, sigue oculto. Un atajo global lo vuelve a mostrar.
+- [x] Reiniciar lanza una instancia nueva que toma el relevo de la actual (como `desktop:tauri`), sin un momento con dos docks.
 
 #### 2.2 Actualizaciones automáticas
 
@@ -300,3 +303,4 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 | 2026-11-29 | 1.1 | Distribución en `settings.store` (`pillLayout`) con lógica en [pill-layout.ts](src/widgets/pill-layout.ts); el interruptor del monitor del sistema pasa a ser su visibilidad (se migra); abrir una píldora oculta se ignora. Falta el arrastrar y soltar (opcional). |
 | 2026-11-29 | 1.2 | Eliminados `src/widgets/grid/` (10 archivos) y `GridCard`: eran maqueta y se renderizaban ocultos. El bundle baja ~14 kB (~3,6 kB gzip). |
 | 2026-11-29 | 1.3 | Secciones "Puesta en marcha" y "Helper nativo" (módulos, compilación, identidad, diagnóstico) y 6 capturas con datos de demostración. Corregido de paso "Dom 29 De Nov" en la píldora del calendario. |
+| 2026-12-09 | 2.1 | Bandeja del sistema en la versión con Tauri. "Configuración…" abre el panel sin cerrarlo si ya estaba abierto (`openSettings` en [keyboard-mode.ts](src/lib/keyboard-mode.ts)). |

@@ -31,6 +31,7 @@ mod remote;
 mod shortcuts;
 mod single_instance;
 mod store;
+mod tray;
 mod window_layer;
 
 use accent::Accent;
@@ -519,12 +520,62 @@ fn shortcuts_suspend(app: AppHandle, shortcuts: State<Arc<Shortcuts>>, value: bo
 }
 
 /// Al pulsar un atajo el dock toma el foco, para que Escape funcione; la UI lo devuelve si la
-/// acción no lo necesita (como el onAction de startShortcuts en main.cjs)
+/// acción no lo necesita (como el onAction de startShortcuts en main.cjs). Si estaba oculto
+/// desde la bandeja, vuelve a verse: si no, el atajo no haría nada visible
 fn on_shortcut(app: &AppHandle, action: &str) {
+    set_dock_hidden(app, false);
     if let Some(window) = app.get_webview_window(DOCK) {
         take_focus(&window, &app.state::<PreviousForeground>());
     }
     let _ = app.emit_to(DOCK, "dock:shortcut", action);
+}
+
+// --- Bandeja del sistema ---------------------------------------------------------------------------
+
+/// Variable con la que "Reiniciar" lanza la instancia nueva: toma el relevo de esta
+const RESTART_ENV: &str = "MY_DOCK_RESTART";
+
+/// Oculta o muestra el dock a mano y lo refleja en el menú de la bandeja
+fn set_dock_hidden(app: &AppHandle, hidden: bool) {
+    let Some(display) = app.try_state::<Arc<Display>>() else { return };
+    display.set_user_hidden(hidden);
+    if let Some(tray) = app.try_state::<tray::Tray>() {
+        tray.set_hidden(hidden);
+    }
+}
+
+fn on_tray(app: &AppHandle, action: tray::Action) {
+    match action {
+        tray::Action::ToggleDock => {
+            let hidden = app.try_state::<Arc<Display>>().is_some_and(|d| d.user_hidden());
+            set_dock_hidden(app, !hidden);
+        }
+        tray::Action::Settings => {
+            set_dock_hidden(app, false);
+            if let Some(window) = app.get_webview_window(DOCK) {
+                take_focus(&window, &app.state::<PreviousForeground>());
+            }
+            let _ = app.emit_to(DOCK, "dock:tray", "settings");
+        }
+        // En desarrollo, la instancia nueva quedaría fuera de `tauri dev`, que al cerrarse esta
+        // terminaría y apagaría Vite: se recarga la UI
+        tray::Action::Restart if tauri::is_dev() => {
+            if let Some(window) = app.get_webview_window(DOCK) {
+                let _ = window.reload();
+            }
+        }
+        // Lanza otra instancia que pide a esta que se cierre (el mismo relevo de desarrollo):
+        // así no hay un momento con dos docks ni una nueva que se cierre por encontrar esta
+        tray::Action::Restart => {
+            let spawned = std::env::current_exe().and_then(|exe| {
+                Command::new(exe).args(std::env::args_os().skip(1)).env(RESTART_ENV, "1").spawn()
+            });
+            if let Err(err) = spawned {
+                eprintln!("[dock] no se pudo reiniciar: {err}");
+            }
+        }
+        tray::Action::Quit => app.exit(0),
+    }
 }
 
 // --- Ventana ---------------------------------------------------------------------------------
@@ -566,8 +617,10 @@ fn create_dock(app: &AppHandle, display: &Display) -> tauri::Result<WebviewWindo
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Antes que nada: si ya hay un dock abierto, esta instancia se cierra (o, en desarrollo, lo releva)
-    if let single_instance::Outcome::Exit(code) = single_instance::acquire(tauri::is_dev()) {
+    // Antes que nada: si ya hay un dock abierto, esta instancia se cierra (o, en desarrollo o al
+    // reiniciar desde la bandeja, lo releva)
+    let takeover = tauri::is_dev() || std::env::var_os(RESTART_ENV).is_some();
+    if let single_instance::Outcome::Exit(code) = single_instance::acquire(takeover) {
         std::process::exit(code);
     }
 
@@ -683,6 +736,7 @@ pub fn run() {
             app.manage(display);
             layer.attach(window.clone());
             app.manage(layer);
+            app.manage(tray::create(app.handle(), on_tray)?);
 
             // Al perder el foco vuelve a ser no focusable (como el "blur" de main.cjs)
             let w = window.clone();

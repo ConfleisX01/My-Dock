@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { runShortcut } from "@/lib/keyboard-mode";
+import { openSettings, runShortcut } from "@/lib/keyboard-mode";
 import type { ShortcutAction } from "@/lib/shortcuts";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useShortcutStatusStore } from "@/stores/shortcut-status.store";
@@ -15,4 +15,9 @@ export function useShortcuts() {
     }, [shortcuts]);
 
     useEffect(() => window.dockApi?.onShortcut?.((action) => runShortcut(action as ShortcutAction)), []);
+
+    // Menú de la bandeja del sistema (solo en la versión con Tauri)
+    useEffect(() => window.dockApi?.onTrayAction?.((action) => {
+        if (action === "settings") openSettings();
+    }), []);
 }

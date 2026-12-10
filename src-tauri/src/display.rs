@@ -305,7 +305,16 @@ struct Inner {
     settings: Settings,
     /// Monitor donde está el dock ahora (None = oculto)
     current: Option<u32>,
+    /// El monitor elegido no está
     hidden: bool,
+    /// Ocultado a mano desde la bandeja (no se guarda: al reiniciar vuelve a verse)
+    user_hidden: bool,
+}
+
+impl Inner {
+    fn visible(&self) -> bool {
+        !self.hidden && !self.user_hidden
+    }
 }
 
 pub struct Display {
@@ -331,7 +340,7 @@ pub fn start(app_data: &std::path::Path, on_change: impl Fn(Value) + Send + Sync
     let settings = load(&file);
     Arc::new(Display {
         file,
-        inner: Mutex::new(Inner { settings, current: None, hidden: false }),
+        inner: Mutex::new(Inner { settings, current: None, hidden: false, user_hidden: false }),
         window: OnceLock::new(),
         on_change: Box::new(on_change),
     })
@@ -388,6 +397,27 @@ impl Display {
     pub fn state(&self) -> Value {
         let inner = self.inner.lock().unwrap();
         self.state_of(&inner, &monitors())
+    }
+
+    /// Si se ocultó a mano desde la bandeja
+    pub fn user_hidden(&self) -> bool {
+        self.inner.lock().unwrap().user_hidden
+    }
+
+    /// Ocultar o mostrar a mano (bandeja). Si el monitor elegido no está, se sigue sin ver hasta
+    /// que vuelva
+    pub fn set_user_hidden(&self, value: bool) {
+        let mut inner = self.inner.lock().unwrap();
+        let was = inner.visible();
+        inner.user_hidden = value;
+        let now = inner.visible();
+        if let Some(window) = self.window.get() {
+            if was && !now {
+                let _ = window.hide();
+            } else if !was && now {
+                show_inactive(window);
+            }
+        }
     }
 
     fn state_of(&self, inner: &Inner, monitors: &[Monitor]) -> Value {
@@ -449,7 +479,7 @@ impl Display {
         let target = resolve_target(monitors, &inner.settings, inner.current, reconnect);
 
         let Some(monitor) = target else {
-            if !inner.hidden {
+            if inner.visible() {
                 let _ = window.hide();
             }
             inner.hidden = true;
@@ -467,8 +497,11 @@ impl Display {
 
         inner.current = Some(monitor.id);
         if inner.hidden {
-            show_inactive(window);
             inner.hidden = false;
+            // Vuelve el monitor, pero si se ocultó a mano sigue oculto
+            if inner.visible() {
+                show_inactive(window);
+            }
         }
         println!("[dock] monitor {}: {}x{} en ({}, {})", monitor.label, area.width, area.height, area.x, area.y);
     }

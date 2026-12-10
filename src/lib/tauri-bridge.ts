@@ -195,6 +195,8 @@ function install() {
         setShortcuts: (map) => invoke("shortcuts_set", { map }),
         suspendShortcuts: (value) => invoke("shortcuts_suspend", { value: Boolean(value) }),
         onShortcut: (callback) => subscribe("dock:shortcut", callback),
+        // Bandeja del sistema (src-tauri/src/tray.rs): lo demás lo resuelve Rust
+        onTrayAction: (callback) => subscribe("dock:tray", callback),
 
         // Monitor del dock (src-tauri/src/display.rs)
         getDisplay: () => invoke("display_get"),
