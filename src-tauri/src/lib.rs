@@ -21,6 +21,7 @@ mod calendar;
 mod click_through;
 mod clipboard;
 mod display;
+mod game_mode;
 mod games;
 mod helper;
 mod hue;
@@ -453,6 +454,17 @@ async fn games_launch(app: AppHandle, id: String) -> Result<(), String> {
     app.state::<Arc<Games>>().inner().clone().launch(&id).await
 }
 
+#[tauri::command]
+fn game_mode_get(mode: State<Arc<game_mode::GameMode>>) -> Value {
+    mode.state()
+}
+
+/// Ajustes de Configuración › Modo juego; devuelve el estado (puede terminar la partida actual)
+#[tauri::command]
+fn game_mode_set(mode: State<Arc<game_mode::GameMode>>, config: game_mode::Config) -> Value {
+    mode.configure(config)
+}
+
 /// Portadas de Steam: http://steam-cover.localhost/<appid> (como el protocolo steam-cover de main.cjs)
 fn cover_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
     let appid = path.trim_start_matches('/');
@@ -688,6 +700,8 @@ pub fn run() {
             set_islands,
             games_list,
             games_launch,
+            game_mode_get,
+            game_mode_set,
             hue_enable,
             hue_get,
             hue_command
@@ -704,11 +718,17 @@ pub fn run() {
             let apps = apps::start(app.handle().clone(), &helper);
             let clipboard = clipboard::start(app.handle().clone(), &helper);
             let layer = window_layer::start(&helper);
+            let games = games::start(Arc::clone(&apps));
+            let handle = app.handle().clone();
+            let game_mode = game_mode::start(&helper, Arc::clone(&games), move |state| {
+                let _ = handle.emit_to(DOCK, "dock:game-mode", state);
+            });
             helper.start();
             app.manage(helper);
             app.manage(media);
             app.manage(notifications);
-            app.manage(games::start(Arc::clone(&apps)));
+            app.manage(games);
+            app.manage(game_mode);
             app.manage(apps);
             app.manage(clipboard);
             app.manage(accent::start(app.handle().clone()));

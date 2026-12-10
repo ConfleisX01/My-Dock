@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type ScreenSection = "appearance" | "weather" | "widgets" | "notifications" | "display" | "apps" | "keyboard" | "calendar";
+export type ScreenSection = "appearance" | "weather" | "widgets" | "notifications" | "display" | "apps" | "gamemode" | "keyboard" | "calendar";
 
 interface ScreenPanelState {
     isOpen: boolean;

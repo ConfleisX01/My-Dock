@@ -125,7 +125,28 @@ export const DEFAULT_TIMER: TimerSettings = {
     sound: true,
 };
 
+// Modo juego (ver lib/game-mode.ts; la detección la hace la versión con Tauri)
+export interface GameModeSettings {
+    enabled: boolean;
+    fullscreen: boolean; // además de los juegos instalados, cualquier app en pantalla completa
+    dnd: boolean; // No molestar mientras juegas
+    hueScene: string | null; // escena de la luz al empezar (clave de su catálogo); null = no tocarla
+    summary: boolean; // al terminar, cuánto jugaste y qué avisos llegaron
+    excluded: { id: string; name: string }[]; // "no es un juego"
+}
+
+export const DEFAULT_GAME_MODE: GameModeSettings = {
+    enabled: true,
+    fullscreen: false,
+    dnd: true,
+    hueScene: null,
+    summary: true,
+    excluded: [],
+};
+
 interface SettingsState {
+    gameMode: GameModeSettings;
+    setGameMode: (patch: Partial<GameModeSettings>) => void;
     timer: TimerSettings;
     setTimer: (patch: Partial<TimerSettings>) => void;
     activities: ActivitySettings;
@@ -168,6 +189,8 @@ export const useSettingsStore = create<SettingsState>()(
             shortcuts: DEFAULT_SHORTCUTS,
             activities: DEFAULT_ACTIVITIES,
             timer: DEFAULT_TIMER,
+            gameMode: DEFAULT_GAME_MODE,
+            setGameMode: (patch) => set((s) => ({ gameMode: { ...s.gameMode, ...patch } })),
             setTimer: (patch) => set((s) => ({ timer: { ...s.timer, ...patch } })),
             setActivities: (patch) => set((s) => ({ activities: { ...s.activities, ...patch } })),
             setShortcut: (action, accelerator) =>
@@ -216,6 +239,7 @@ export const useSettingsStore = create<SettingsState>()(
                     shortcuts: { ...current.shortcuts, ...p.shortcuts },
                     activities: { ...current.activities, ...p.activities },
                     timer: { ...current.timer, ...p.timer },
+                    gameMode: { ...current.gameMode, ...p.gameMode },
                 };
             },
         }

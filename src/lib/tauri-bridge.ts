@@ -210,6 +210,13 @@ function install() {
             return [...games].sort((a, b) => b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name, "es"));
         },
         launchGame: (id) => invoke("games_launch", { id: String(id) }),
+        // Modo juego (src-tauri/src/game_mode.rs). Sin `current`: el estado inicial lo pide
+        // useGameMode, que lo distingue de un evento (una partida que termina)
+        gameMode: {
+            get: () => invoke("game_mode_get"),
+            configure: (config) => invoke("game_mode_set", { config }),
+            onChange: (callback) => subscribe("dock:game-mode", callback),
+        },
 
         // Luz Philips Hue por Bluetooth (src-tauri/src/hue.rs): Rust valida cada comando
         hue: {

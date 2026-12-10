@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import * as motion from "motion/react-client";
-import { Battery, BatteryCharging, BatteryLow, Headphones, Mic, Music, Pause, Play, Speaker, Video } from "lucide-react";
+import { Battery, BatteryCharging, BatteryLow, Gamepad2, Headphones, Mic, Music, Pause, Play, Speaker, Video } from "lucide-react";
 import { Marquee } from "@/components/Marquee";
 import { Equalizer } from "@/components/media/Equalizer";
 import { VolumeIcon } from "@/components/media/Volume";
@@ -9,6 +9,7 @@ import { useImageColor } from "@/components/notification/accent";
 import { TimerRing } from "@/components/timer/TimerRing";
 import { useNow } from "@/hooks/useNow";
 import { onColor } from "@/lib/color";
+import { formatPlayed } from "@/lib/game-mode";
 import { formatClock, pauseTimer, resumeTimer } from "@/lib/timer";
 import { ACTIVITY_MS, useActivityStore, type Activity } from "@/stores/activity.store";
 import { PRIVACY_COLORS } from "@/lib/privacy";
@@ -92,8 +93,12 @@ export function ActivityIsland() {
                                 timer.current = setTimeout(() => hide(current), AFTER_HOVER_MS);
                             }}
                             onClick={() => {
-                                // La canción abre los controles de música; el resto solo se aparta
+                                // La canción abre los controles de música; el resumen de una partida
+                                // con avisos, las notificaciones; el resto solo se aparta
                                 if (activity.kind === "song" && useMediaStore.getState().track) useWidgetsStore.getState().open("player");
+                                if (activity.kind === "game" && activity.phase === "end" && activity.missed > 0) {
+                                    useWidgetsStore.getState().open("notifications");
+                                }
                                 hide();
                             }}
                             style={{ borderRadius: 999 }}
@@ -216,6 +221,8 @@ function ActivityContent({ activity }: { activity: Activity }) {
                 </Shell>
             );
         }
+        case "game":
+            return <GameActivity activity={activity} fallback={themeAccent} />;
         case "power": {
             const accent = activity.low ? "#ef4444" : activity.charging ? "#22c55e" : "#a1a1aa";
             const Icon = activity.low ? BatteryLow : activity.charging ? BatteryCharging : Battery;
@@ -231,6 +238,34 @@ function ActivityContent({ activity }: { activity: Activity }) {
             );
         }
     }
+}
+
+/** Modo juego: "Jugando a X" al empezar; al terminar, cuánto se jugó y qué avisos llegaron */
+function GameActivity({ activity, fallback }: { activity: Extract<Activity, { kind: "game" }>; fallback: string }) {
+    const imageColor = useImageColor(activity.image ?? undefined);
+    const accent = imageColor ?? fallback;
+    const start = activity.phase === "start";
+
+    let detail: string;
+    if (start) detail = activity.dnd ? "Modo juego · No molestar activado" : "Modo juego";
+    else if (activity.missed === 0) detail = `Jugaste ${formatPlayed(activity.playedMs)}`;
+    else detail = `Jugaste ${formatPlayed(activity.playedMs)} · ${activity.missed === 1 ? "1 aviso" : `${activity.missed} avisos`}`;
+
+    return (
+        <Shell accent={accent}>
+            {activity.image ? (
+                <img src={activity.image} alt="" draggable={false} className="size-7 shrink-0 rounded-md object-cover" />
+            ) : (
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-md" style={{ background: accent, color: onColor(accent) }}>
+                    <Gamepad2 className="size-4" />
+                </span>
+            )}
+            <div className="min-w-0 flex-1 leading-tight">
+                <p className="truncate text-[10px] uppercase tracking-wide text-white/50">{detail}</p>
+                <Marquee text={activity.name} className="max-w-60 text-xs font-semibold" />
+            </div>
+        </Shell>
+    );
 }
 
 function SongActivity({ activity, fallback }: { activity: Extract<Activity, { kind: "song" }>; fallback: string }) {

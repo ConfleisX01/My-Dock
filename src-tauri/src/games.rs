@@ -212,6 +212,8 @@ struct SteamApp {
     id: String,
     name: String,
     last_played_s: u64,
+    /// Carpeta dentro de steamapps/common
+    install_dir: String,
 }
 
 /// appmanifest_<id>.acf -> juego, si está completamente instalado y no es una herramienta
@@ -227,10 +229,12 @@ fn steam_manifest(text: &str) -> Option<SteamApp> {
     if STEAM_IGNORED_APPIDS.contains(&id.as_str()) || STEAM_IGNORED_NAMES.is_match(&name) {
         return None;
     }
-    Some(SteamApp { id, name, last_played_s: number(state.str("LastPlayed")) })
+    let install_dir = state.str("installdir").unwrap_or_default().to_string();
+    Some(SteamApp { id, name, last_played_s: number(state.str("LastPlayed")), install_dir })
 }
 
-fn steam_apps(library: &Path) -> Vec<SteamApp> {
+/// Juegos de una biblioteca, con su carpeta de instalación
+fn steam_apps(library: &Path) -> Vec<(SteamApp, Option<PathBuf>)> {
     let dir = library.join("steamapps");
     let Ok(entries) = fs::read_dir(&dir) else { return Vec::new() };
     entries
@@ -240,6 +244,11 @@ fn steam_apps(library: &Path) -> Vec<SteamApp> {
             name.starts_with("appmanifest_") && name.ends_with(".acf")
         })
         .filter_map(|e| steam_manifest(&fs::read_to_string(e.path()).ok()?))
+        .map(|app| {
+            // Sin installdir (raro) no se puede reconocer al jugar: Path::join("") daría "common"
+            let installed = Some(&app.install_dir).filter(|d| !d.is_empty()).map(|d| dir.join("common").join(d));
+            (app, installed)
+        })
         .collect()
 }
 
@@ -333,6 +342,7 @@ fn epic_entry(m: &Value, exists: impl Fn(&Path) -> bool) -> Option<Found> {
     Some(Found {
         game: Game::new(format!("epic:{app_name}"), "epic", name),
         launch: Launch::Url(uri),
+        dir: m["InstallLocation"].as_str().filter(|d| !d.is_empty()).map(PathBuf::from),
         exe,
     })
 }
@@ -376,6 +386,7 @@ fn gog_entry(e: &GogEntry, exists: impl Fn(&Path) -> bool) -> Option<Found> {
         .or_else(|| exe.parent().map(Path::to_path_buf))?;
     Some(Found {
         game: Game::new(format!("gog:{}", e.id), "gog", &e.name),
+        dir: Some(cwd.clone()),
         launch: Launch::Exe { exe: exe.clone(), cwd },
         exe: Some(exe),
     })
@@ -437,25 +448,27 @@ struct Found {
     launch: Launch,
     /// Para pedir su icono al helper (Epic, GOG)
     exe: Option<PathBuf>,
+    /// Carpeta de instalación: un proceso que corre desde dentro es este juego (modo juego)
+    dir: Option<PathBuf>,
 }
 
 fn steam_games(root: Option<&Path>) -> Vec<Found> {
     let Some(root) = root else { return Vec::new() };
     let stats = steam_stats(root);
     // Sin duplicados (el mismo juego en dos bibliotecas)
-    let mut unique: HashMap<String, SteamApp> = HashMap::new();
-    for app in steam_libraries(root).iter().flat_map(|lib| steam_apps(lib)) {
-        unique.insert(app.id.clone(), app);
+    let mut unique: HashMap<String, (SteamApp, Option<PathBuf>)> = HashMap::new();
+    for (app, dir) in steam_libraries(root).iter().flat_map(|lib| steam_apps(lib)) {
+        unique.insert(app.id.clone(), (app, dir));
     }
     unique
         .into_values()
-        .map(|app| {
+        .map(|(app, dir)| {
             let s = stats.get(&app.id).copied().unwrap_or_default();
             let mut game = Game::new(format!("steam:{}", app.id), "steam", &app.name);
             game.last_played = (app.last_played_s * 1000).max(s.last_played_ms);
             game.playtime_min = Some(s.playtime_min).filter(|&m| m > 0);
             game.cover_url = find_cover(root, &app.id).map(|_| format!("http://{COVER_SCHEME}.localhost/{}", app.id));
-            Found { game, launch: Launch::Url(format!("steam://rungameid/{}", app.id)), exe: None }
+            Found { game, launch: Launch::Url(format!("steam://rungameid/{}", app.id)), exe: None, dir }
         })
         .collect()
 }
@@ -465,6 +478,23 @@ struct Cache {
     at: Option<Instant>,
     games: Vec<Game>,
     launchers: HashMap<String, Launch>,
+    /// Carpeta de instalación (en minúsculas y con "\" al final) e índice en `games`
+    dirs: Vec<(String, usize)>,
+}
+
+/// "C:\Juegos\X" -> "c:\juegos\x\": para comparar prefijos sin que "x" case con "x2"
+fn dir_key(dir: &Path) -> String {
+    let mut key = dir.to_string_lossy().replace('/', r"\").to_lowercase();
+    if !key.ends_with('\\') {
+        key.push('\\');
+    }
+    key
+}
+
+/// El juego cuya carpeta contiene `exe` (la más concreta, por si una está dentro de otra)
+fn game_for_exe(dirs: &[(String, usize)], exe: &Path) -> Option<usize> {
+    let exe = exe.to_string_lossy().replace('/', r"\").to_lowercase();
+    dirs.iter().filter(|(dir, _)| exe.starts_with(dir.as_str())).max_by_key(|(dir, _)| dir.len()).map(|&(_, i)| i)
 }
 
 pub struct Games {
@@ -501,20 +531,33 @@ impl Games {
 
         let mut games = Vec::with_capacity(found.len());
         let mut launchers = HashMap::new();
-        for Found { mut game, launch, exe } in found {
+        let mut game_dirs = HashMap::new();
+        for Found { mut game, launch, exe, dir } in found {
             if let Some(exe) = exe {
                 game.icon_url = self.exe_icon(&exe).await;
             }
             launchers.insert(game.id.clone(), launch);
+            if let Some(dir) = dir {
+                game_dirs.insert(game.id.clone(), dir_key(&dir));
+            }
             games.push(game);
         }
         games.sort_by(|a, b| b.last_played.cmp(&a.last_played).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        let dirs = games.iter().enumerate().filter_map(|(i, g)| Some((game_dirs.remove(&g.id)?, i))).collect();
 
-        *cache = Cache { at: Some(Instant::now()), games: games.clone(), launchers };
+        *cache = Cache { at: Some(Instant::now()), games: games.clone(), launchers, dirs };
         games
     }
 
-    async fn exe_icon(&self, exe: &Path) -> Option<String> {
+    /// El juego instalado al que pertenece este ejecutable, si lo hay (modo juego)
+    pub async fn find_by_exe(&self, exe: &Path) -> Option<Game> {
+        self.list().await; // al día (la lista dura LIST_TTL)
+        let cache = self.cache.lock().await;
+        game_for_exe(&cache.dirs, exe).map(|i| cache.games[i].clone())
+    }
+
+    /// Icono de un ejecutable (data URL), de caché si ya se pidió
+    pub async fn exe_icon(&self, exe: &Path) -> Option<String> {
         if let Some(icon) = self.icons.lock().unwrap().get(exe) {
             return icon.clone();
         }
@@ -605,11 +648,16 @@ mod tests {
     #[test]
     fn manifests() {
         let acf = |flags: u32, name: &str, id: &str| {
-            format!(r#""AppState" {{ "appid" "{id}" "name" "{name}" "StateFlags" "{flags}" "LastPlayed" "1700000000" "UserConfig" {{ "name" "otro" }} }}"#)
+            format!(r#""AppState" {{ "appid" "{id}" "name" "{name}" "StateFlags" "{flags}" "installdir" "Counter-Strike Global Offensive" "LastPlayed" "1700000000" "UserConfig" {{ "name" "otro" }} }}"#)
         };
         assert_eq!(
             steam_manifest(&acf(4, "Counter-Strike 2", "730")),
-            Some(SteamApp { id: "730".into(), name: "Counter-Strike 2".into(), last_played_s: 1_700_000_000 })
+            Some(SteamApp {
+                id: "730".into(),
+                name: "Counter-Strike 2".into(),
+                last_played_s: 1_700_000_000,
+                install_dir: "Counter-Strike Global Offensive".into(),
+            })
         );
         assert!(steam_manifest(&acf(1026, "Descargando", "1")).is_none()); // sin el bit 4
         assert!(steam_manifest(&acf(6, "Steamworks Common Redistributables", "228980")).is_none());
@@ -628,6 +676,7 @@ mod tests {
         assert_eq!(found.game.id, "epic:Fortnite");
         assert_eq!(found.launch, Launch::Url("com.epicgames.launcher://apps/fn%3A4fe75bbc%3AFortnite?action=launch&silent=true".into()));
         assert!(found.exe.unwrap().ends_with("FortniteLauncher.exe"));
+        assert_eq!(found.dir, Some(PathBuf::from(r"C:\Juegos\Fortnite")));
 
         let with = |patch: Value| {
             let mut m = base.clone();
@@ -661,6 +710,20 @@ mod tests {
     }
 
     #[test]
+    fn exe_to_game() {
+        let dirs = vec![
+            (dir_key(Path::new(r"D:\SteamLibrary\steamapps\common\Elden Ring")), 0),
+            (dir_key(Path::new(r"C:\Juegos\X")), 1),
+            (dir_key(Path::new(r"C:\Juegos\X\Mods\Y")), 2),
+        ];
+        assert_eq!(game_for_exe(&dirs, Path::new(r"d:\steamlibrary\steamapps\common\ELDEN RING\Game\eldenring.exe")), Some(0));
+        assert_eq!(game_for_exe(&dirs, Path::new(r"C:\Juegos\X\x.exe")), Some(1));
+        assert_eq!(game_for_exe(&dirs, Path::new(r"C:\Juegos\X\Mods\Y\y.exe")), Some(2)); // la más concreta
+        assert_eq!(game_for_exe(&dirs, Path::new(r"C:\Juegos\X2\x.exe")), None); // no es "X"
+        assert_eq!(game_for_exe(&dirs, Path::new(r"C:\Windows\explorer.exe")), None);
+    }
+
+    #[test]
     fn covers() {
         let root = std::env::temp_dir().join(format!("mydock-covers-{}", std::process::id()));
         let cache = root.join("appcache").join("librarycache");
@@ -683,7 +746,14 @@ mod tests {
         let steam = steam_games(root.as_deref());
         let covers = steam.iter().filter(|f| f.game.cover_url.is_some()).count();
         println!("Steam en {root:?}: {} juegos ({covers} con portada)", steam.len());
-        println!("Epic: {} juegos", epic_games().len());
-        println!("GOG: {} juegos", gog_games().len());
+        let epic = epic_games();
+        let gog = gog_games();
+        println!("Epic: {} juegos", epic.len());
+        println!("GOG: {} juegos", gog.len());
+
+        // Modo juego: cada juego necesita su carpeta (y que exista) para reconocerlo al jugar
+        let all: Vec<&Found> = steam.iter().chain(&epic).chain(&gog).collect();
+        let missing: Vec<&str> = all.iter().filter(|f| !f.dir.as_ref().is_some_and(|d| d.is_dir())).map(|f| f.game.name.as_str()).collect();
+        println!("Con carpeta: {}/{}; sin ella: {missing:?}", all.len() - missing.len(), all.len());
     }
 }

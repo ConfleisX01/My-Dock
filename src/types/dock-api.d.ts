@@ -6,6 +6,7 @@ import type { ShortcutAction, ShortcutMap, ShortcutStatus } from "@/lib/shortcut
 import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@/types/hue";
+import type { GameModeConfig, GameModeState } from "@/types/game-mode";
 
 /** API expuesta por electron/preload.cjs. */
 declare global {
@@ -84,6 +85,12 @@ declare global {
             setLoginItem: (openAtLogin: boolean) => Promise<DockLoginItem>;
             getGames: () => Promise<Game[]>;
             launchGame: (id: string) => Promise<void>; // id con la tienda delante ("steam:730")
+            /** Modo juego: detecta cuándo empiezas y terminas de jugar (solo Tauri) */
+            gameMode?: {
+                get: () => Promise<GameModeState>;
+                configure: (config: GameModeConfig) => Promise<GameModeState>;
+                onChange: (callback: (state: GameModeState) => void) => () => void;
+            };
         };
     }
 }

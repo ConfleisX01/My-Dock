@@ -1,13 +1,14 @@
 import { useEffect, useRef, type ComponentType, type Key } from "react";
 import { AnimatePresence } from "motion/react";
 import * as motion from "motion/react-client";
-import { AppWindow, Bell, CalendarDays, Cloud, Keyboard, LayoutDashboard, Monitor, Pen, type LucideIcon } from "lucide-react";
+import { AppWindow, Bell, CalendarDays, Cloud, Gamepad2, Keyboard, LayoutDashboard, Monitor, Pen, type LucideIcon } from "lucide-react";
 import { CloseButton, Tag, TagGroup } from "@heroui/react";
 import { cn } from "cn";
 import { AppearanceSection } from "@/components/sections/AppearanceSection";
 import { AppsSection } from "@/components/sections/AppsSection";
 import { CalendarSection } from "@/components/sections/CalendarSection";
 import { DisplaySection } from "@/components/sections/DisplaySection";
+import { GameModeSection } from "@/components/sections/GameModeSection";
 import { KeyboardSection } from "@/components/sections/KeyboardSection";
 import { NotificationsSection } from "@/components/sections/NotificationsSection";
 import { WeatherSection } from "@/components/sections/WeatherSection";
@@ -22,6 +23,7 @@ const SECTIONS: { id: ScreenSection; label: string; icon: LucideIcon; component:
     { id: "widgets", label: "Widgets", icon: LayoutDashboard, component: WidgetsSection },
     { id: "notifications", label: "Notificaciones", icon: Bell, component: NotificationsSection },
     { id: "apps", label: "Apps", icon: AppWindow, component: AppsSection },
+    { id: "gamemode", label: "Modo juego", icon: Gamepad2, component: GameModeSection },
     { id: "display", label: "Pantalla", icon: Monitor, component: DisplaySection },
     { id: "keyboard", label: "Teclado", icon: Keyboard, component: KeyboardSection },
 ];

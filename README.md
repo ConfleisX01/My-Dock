@@ -253,10 +253,12 @@ Sustituye a los antiguos QuickToggles de maqueta (eliminados en 1.2). Empezar po
 
 #### 3.3 Modo juego automático
 
-- [ ] Reutilizar la detección de pantalla completa de [window-layer.cjs](electron/window-layer.cjs) / [WindowMode.cs](helper/WindowMode.cs).
-- [ ] Al entrar: activar No molestar, ocultar el dock (opcional) y apuntar la hora de inicio.
-- [ ] Al salir: resumen en la isla de actividad ("Jugaste 1 h 20 min a X") y resumen de avisos de No molestar.
-- [ ] Ajustes: activar/desactivar, lista de apps excluidas.
+Hecho en la versión con Tauri: [game_mode.rs](src-tauri/src/game_mode.rs) detecta y [lib/game-mode.ts](src/lib/game-mode.ts) actúa.
+
+- [x] Detección: la ventana activa ([WindowMode.cs](helper/WindowMode.cs)) es de un ejecutable dentro de la carpeta de un juego de Steam, Epic o GOG; opcionalmente, cualquier app en pantalla completa (salvo navegadores, vídeo y presentaciones). Termina al cerrarse el juego o tras 10 min en segundo plano (p. ej. Wallpaper Engine, que vive en la bandeja); Alt+Tab no la corta.
+- [x] Al entrar: No molestar (si no estaba ya) y, opcional, una escena de la luz Hue. No se oculta el dock: la capa de la ventana ya lo pone detrás del juego.
+- [x] Al salir: resumen en la isla de actividad ("Jugaste 1 h 20 min · 3 avisos", partidas de más de 2 min) y se deshace lo anterior (la luz vuelve a como estaba). Sobrevive a reiniciar el dock a mitad de partida.
+- [x] Ajustes en *Configuración › Modo juego*: activar, pantalla completa, No molestar, escena de la luz, resumen y lista de "no son juegos" (con un botón en la partida en curso).
 
 #### 3.4 Perfiles o escenas
 
@@ -304,3 +306,4 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 | 2026-11-29 | 1.2 | Eliminados `src/widgets/grid/` (10 archivos) y `GridCard`: eran maqueta y se renderizaban ocultos. El bundle baja ~14 kB (~3,6 kB gzip). |
 | 2026-11-29 | 1.3 | Secciones "Puesta en marcha" y "Helper nativo" (módulos, compilación, identidad, diagnóstico) y 6 capturas con datos de demostración. Corregido de paso "Dom 29 De Nov" en la píldora del calendario. |
 | 2026-12-09 | 2.1 | Bandeja del sistema en la versión con Tauri. "Configuración…" abre el panel sin cerrarlo si ya estaba abierto (`openSettings` en [keyboard-mode.ts](src/lib/keyboard-mode.ts)). |
+| 2026-12-09 | 3.3 | Modo juego en la versión con Tauri. La duración cuenta desde que se abrió el juego si fue hace menos de 3 min (la carga también es jugar) y, si termina por inactividad, hasta que dejó de ser la ventana activa. |
