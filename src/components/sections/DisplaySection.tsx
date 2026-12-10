@@ -212,13 +212,16 @@ export function DisplaySection() {
             <SettingsGroup title="Sistema">
                 <SettingsRow
                     label="Iniciar con Windows"
-                    hint={login?.dev ? "Arrancará la versión compilada (npm run build), no el modo desarrollo" : "Abre el dock al iniciar sesión"}
+                    hint={
+                        login?.unavailable ??
+                        (login?.dev ? "Arrancará la versión compilada (npm run build), no el modo desarrollo" : "Abre el dock al iniciar sesión")
+                    }
                     icon={Power}
                 >
                     <SettingsSwitch
                         label="Iniciar con Windows"
                         isSelected={login?.openAtLogin ?? false}
-                        isDisabled={!login}
+                        isDisabled={!login || Boolean(login.unavailable)}
                         onChange={setOpenAtLogin}
                     />
                 </SettingsRow>

@@ -10,8 +10,9 @@ import { listen } from "@tauri-apps/api/event";
  *
  * Funcionan: almacén de ajustes, click-through, foco, multimedia (volumen, salida de audio,
  * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper),
- * la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas) y el historial
- * del portapapeles.
+ * la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas), el historial
+ * del portapapeles, el color de acento, los calendarios .ics, la búsqueda web y el inicio con
+ * Windows.
  * Lo demás son stubs que imitan lo que devuelve main.cjs cuando un módulo no está disponible;
  * las funciones opcionales del tipo se omiten y la UI ya sabe vivir sin ellas.
  */
@@ -183,12 +184,19 @@ function install() {
             onChange: (callback) => subscribe("clipboard:changed", callback),
         },
 
+        // Sistema (src-tauri/src/accent.rs, calendar.rs y lib.rs)
+        getSystemAccent: () => invoke("accent_get"),
+        onSystemAccent: (callback) => subscribe("dock:accent", callback),
+        fetchCalendar: (url) => invoke("calendar_fetch", { url: String(url) }),
+        webSearch: (query) => void invoke("web_search", { query: String(query) }),
+        // Inicio con Windows: solo con la app compilada (en desarrollo, `unavailable` dice por qué)
+        getLoginItem: () => invoke("login_get"),
+        setLoginItem: (openAtLogin) => invoke("login_set", { openAtLogin: Boolean(openAtLogin) }),
+
         // --- Stubs ---
         getDisplay: async () => null,
         setDisplay: async () => null,
         onDisplay: unsubscribe,
-        getLoginItem: async () => ({ openAtLogin: false, dev: import.meta.env.DEV }),
-        setLoginItem: async () => ({ openAtLogin: false, dev: import.meta.env.DEV }),
         getGames: async () => [],
         launchGame: async () => {},
     };

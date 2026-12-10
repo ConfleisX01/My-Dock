@@ -27,4 +27,6 @@ export interface DockDisplayState {
 export interface DockLoginItem {
     openAtLogin: boolean;
     dev: boolean; // la app corre con el servidor de Vite
+    // Por qué no se puede activar aquí (Tauri en desarrollo: el ejecutable depende de Vite)
+    unavailable?: string;
 }

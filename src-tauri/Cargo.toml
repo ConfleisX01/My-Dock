@@ -27,6 +27,9 @@ tauri-plugin-opener = "2"
 tokio = { version = "1", features = ["sync", "time"] }
 arboard = "3"
 image = { version = "0.25", default-features = false, features = ["png"] }
+tauri-plugin-autostart = "2"
+# Calendarios .ics: TLS del sistema (Schannel) y su proxy, como net.fetch de Electron
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "gzip", "system-proxy"] }
 tauri = { version = "2.13.0", features = [] }
 
 [target.'cfg(windows)'.dependencies]
@@ -36,4 +39,8 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_HiDpi",
     "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Foundation",
+    "UI_ViewManagement",
 ] }

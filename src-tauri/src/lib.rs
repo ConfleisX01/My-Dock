@@ -8,10 +8,14 @@
 //! Además lleva el store de ajustes (store.rs) para que la UI arranque con los ajustes reales y
 //! el helper .NET (helper.rs) con los módulos portados: multimedia (media.rs), notificaciones
 //! (notifications.rs, más el servidor de la red local en remote.rs), la barra de apps (apps.rs) y
-//! el historial del portapapeles (clipboard.rs). El resto de la API del dock (atajos, pantallas,
-//! juegos...) queda como stub en src/lib/tauri-bridge.ts.
+//! el historial del portapapeles (clipboard.rs). También una sola instancia con relevo en
+//! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
+//! .ics (calendar.rs) y la búsqueda web de la paleta. El resto de la API del dock (atajos,
+//! pantallas, juegos...) queda como stub en src/lib/tauri-bridge.ts.
 
+mod accent;
 mod apps;
+mod calendar;
 mod click_through;
 mod clipboard;
 mod helper;
@@ -19,8 +23,10 @@ mod media;
 mod notifications;
 mod paths;
 mod remote;
+mod single_instance;
 mod store;
 
+use accent::Accent;
 use apps::Apps;
 use click_through::{HitRegions, Rect};
 use clipboard::Clipboard;
@@ -33,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use store::Store;
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri::http::{Response, header};
@@ -309,6 +316,60 @@ fn clipboard_clear(clipboard: State<Arc<Clipboard>>) {
     clipboard.clear();
 }
 
+// --- Sistema: acento, inicio con Windows, calendarios y búsqueda web --------------------------
+
+#[tauri::command]
+fn accent_get(accent: State<Arc<Accent>>) -> Value {
+    accent.get()
+}
+
+/// En desarrollo el ejecutable carga la UI del servidor de Vite: registrarlo para el inicio de
+/// sesión abriría un dock vacío, así que solo se permite con la app compilada (instalador)
+fn login_state(app: &AppHandle) -> Value {
+    if tauri::is_dev() {
+        return json!({
+            "openAtLogin": false,
+            "dev": true,
+            "unavailable": "En desarrollo no se registra: instala la versión compilada (npx tauri build)",
+        });
+    }
+    json!({ "openAtLogin": app.autolaunch().is_enabled().unwrap_or(false), "dev": false })
+}
+
+#[tauri::command]
+fn login_get(app: AppHandle) -> Value {
+    login_state(&app)
+}
+
+#[tauri::command]
+fn login_set(app: AppHandle, open_at_login: bool) -> Value {
+    if !tauri::is_dev() {
+        let launcher = app.autolaunch();
+        let result = if open_at_login { launcher.enable() } else { launcher.disable() };
+        if let Err(err) = result {
+            eprintln!("[dock] no se pudo cambiar el inicio con Windows: {err}");
+        }
+    }
+    login_state(&app)
+}
+
+#[tauri::command]
+async fn calendar_fetch(url: String) -> Value {
+    calendar::fetch(url).await
+}
+
+/// Paleta de comandos: la UI solo manda el texto; la URL se arma aquí (nunca una URL de fuera)
+#[tauri::command]
+fn web_search(query: String) {
+    let query: String = query.trim().chars().take(500).collect();
+    if query.is_empty() {
+        return;
+    }
+    if let Ok(url) = reqwest::Url::parse_with_params("https://www.google.com/search", [("q", query.as_str())]) {
+        let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+    }
+}
+
 // --- Click-through ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -411,7 +472,13 @@ fn create_dock(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Antes que nada: si ya hay un dock abierto, esta instancia se cierra (o, en desarrollo, lo releva)
+    if let single_instance::Outcome::Exit(code) = single_instance::acquire(tauri::is_dev()) {
+        std::process::exit(code);
+    }
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(Arc::new(HitRegions::default()))
         .manage(PreviousForeground::default())
         // La UI lee los ajustes con un XHR síncrono a http://dockstore.localhost/ antes de arrancar
@@ -455,7 +522,12 @@ pub fn run() {
             clipboard_paste,
             clipboard_pin,
             clipboard_remove,
-            clipboard_clear
+            clipboard_clear,
+            accent_get,
+            login_get,
+            login_set,
+            calendar_fetch,
+            web_search
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -474,6 +546,8 @@ pub fn run() {
             app.manage(notifications);
             app.manage(apps);
             app.manage(clipboard);
+            app.manage(accent::start(app.handle().clone()));
+            single_instance::watch_takeover(app.handle().clone());
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
             let handle = app.handle().clone();
