@@ -139,6 +139,15 @@ impl Apps {
         if msg["type"] == "icon" && msg["icon"].is_string() { msg["icon"].clone() } else { Value::Null }
     }
 
+    /// Icono de un ejecutable (lanzador de juegos: Epic y GOG). Solo rutas que da el propio
+    /// dock, nunca la UI
+    pub async fn file_icon(&self, path: &str) -> Value {
+        if path.contains(['\r', '\n']) {
+            return Value::Null;
+        }
+        self.icon(path).await
+    }
+
     /// Vigila qué apps fijadas están abiertas; el resultado llega como "apps:running"
     pub fn watch(&self, targets: &[Value]) {
         let watched: Vec<String> = targets

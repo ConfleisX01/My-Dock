@@ -12,13 +12,14 @@ import { listen } from "@tauri-apps/api/event";
  * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper),
  * la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas), el historial
  * del portapapeles, el color de acento, los calendarios .ics, la búsqueda web, el inicio con
- * Windows, los atajos globales, el monitor del dock y su capa (detrás de las ventanas que lo tapan).
- * Lo demás son stubs que imitan lo que devuelve main.cjs cuando un módulo no está disponible;
- * las funciones opcionales del tipo se omiten y la UI ya sabe vivir sin ellas.
+ * Windows, los atajos globales, el monitor del dock, su capa (detrás de las ventanas que lo tapan)
+ * y el lanzador de juegos.
+ * Falta la luz Hue (`hue`): es opcional en el tipo, así que se omite y su píldora no aparece.
  */
 
 type DockApi = NonNullable<Window["dockApi"]>;
 type AppList = Awaited<ReturnType<DockApi["listApps"]>>;
+type Game = Awaited<ReturnType<DockApi["getGames"]>>[number];
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 
@@ -201,9 +202,13 @@ function install() {
         setDisplay: (patch) => invoke("display_set", { patch }),
         onDisplay: (callback) => subscribe("dock:display", callback),
 
-        // --- Stubs ---
-        getGames: async () => [],
-        launchGame: async () => {},
+        // Lanzador de juegos (src-tauri/src/games.rs): Steam, Epic y GOG
+        getGames: async () => {
+            const games = await invoke<Game[]>("games_list");
+            // Como games.cjs: jugados más recientemente primero; el resto, por nombre en español
+            return [...games].sort((a, b) => b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name, "es"));
+        },
+        launchGame: (id) => invoke("games_launch", { id: String(id) }),
     };
 
     window.dockApi = api;

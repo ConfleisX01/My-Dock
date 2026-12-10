@@ -11,8 +11,8 @@
 //! el historial del portapapeles (clipboard.rs). También una sola instancia con relevo en
 //! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
 //! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
-//! monitor del dock (display.rs) y la capa de la ventana (window_layer.rs). El resto de la API del
-//! dock (juegos) queda como stub en src/lib/tauri-bridge.ts.
+//! monitor del dock (display.rs), la capa de la ventana (window_layer.rs) y el lanzador de juegos
+//! (games.rs). Toda la API del dock que usa la UI está portada (src/lib/tauri-bridge.ts).
 
 mod accent;
 mod apps;
@@ -20,6 +20,7 @@ mod calendar;
 mod click_through;
 mod clipboard;
 mod display;
+mod games;
 mod helper;
 mod media;
 mod notifications;
@@ -35,6 +36,7 @@ use apps::Apps;
 use click_through::{HitRegions, Rect};
 use clipboard::Clipboard;
 use display::Display;
+use games::Games;
 use helper::Helper;
 use media::Media;
 use notifications::WindowsNotifications;
@@ -434,6 +436,34 @@ fn display_set(display: State<Arc<Display>>, patch: Value) -> Value {
     display.update(&patch)
 }
 
+// --- Lanzador de juegos ------------------------------------------------------------------------
+
+#[tauri::command]
+async fn games_list(app: AppHandle) -> Vec<games::Game> {
+    app.state::<Arc<Games>>().inner().clone().list().await
+}
+
+/// La UI solo manda el id ("steam:730"): se lanza lo que haya en la lista leída aquí
+#[tauri::command]
+async fn games_launch(app: AppHandle, id: String) -> Result<(), String> {
+    app.state::<Arc<Games>>().inner().clone().launch(&id).await
+}
+
+/// Portadas de Steam: http://steam-cover.localhost/<appid> (como el protocolo steam-cover de main.cjs)
+fn cover_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
+    let appid = path.trim_start_matches('/');
+    let file = app.try_state::<Arc<Games>>().and_then(|games| games.cover(appid));
+    match file.and_then(|f| std::fs::read(f).ok()) {
+        Some(bytes) => Response::builder()
+            .header(header::CONTENT_TYPE, "image/jpeg")
+            .header(header::CACHE_CONTROL, "max-age=86400")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(bytes)
+            .unwrap(),
+        None => Response::builder().status(404).body(Vec::new()).unwrap(),
+    }
+}
+
 // --- Capa de la ventana ---------------------------------------------------------------------------
 
 /// Islas de la UI (useIslandBounds): si la ventana activa las tapa, el dock se pone detrás
@@ -512,6 +542,12 @@ pub fn run() {
         .manage(Arc::new(HitRegions::default()))
         .manage(PreviousForeground::default())
         // La UI lee los ajustes con un XHR síncrono a http://dockstore.localhost/ antes de arrancar
+        // Leer la portada del disco fuera del hilo principal
+        .register_asynchronous_uri_scheme_protocol(games::COVER_SCHEME, |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || responder.respond(cover_response(&app, &path)));
+        })
         .register_uri_scheme_protocol("dockstore", |ctx, _request| {
             let body = ctx
                 .app_handle()
@@ -562,7 +598,9 @@ pub fn run() {
             shortcuts_suspend,
             display_get,
             display_set,
-            set_islands
+            set_islands,
+            games_list,
+            games_launch
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -580,6 +618,7 @@ pub fn run() {
             app.manage(helper);
             app.manage(media);
             app.manage(notifications);
+            app.manage(games::start(Arc::clone(&apps)));
             app.manage(apps);
             app.manage(clipboard);
             app.manage(accent::start(app.handle().clone()));
