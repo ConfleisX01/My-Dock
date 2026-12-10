@@ -144,6 +144,8 @@ function install() {
         onAudioDevice: (callback) => subscribe("dock:audio-device", callback),
         onPrivacy: (callback) => subscribe("dock:privacy", callback, () => invoke("media_privacy_get")),
         onSystemStats: (callback) => subscribe("dock:stats", callback),
+        // Mezclador: la lista llega al pedirla con mediaCommand("sessions-get") (y otra vez con los iconos)
+        onAudioSessions: (callback) => subscribe("dock:audio-sessions", callback),
 
         // Notificaciones (src-tauri/src/notifications.rs y remote.rs)
         onNotification: (callback) => subscribe("dock:notification", callback),

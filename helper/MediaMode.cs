@@ -13,12 +13,14 @@ using Windows.Storage.Streams;
 ///   {"type":"volume","volume":null|{level,muted},"external"?:true} -> volumen general (0-100);
 ///                                                                   external: cambiado fuera del dock
 ///   {"type":"audio-device","device":null|{name}}                   -> nueva salida de audio predeterminada
+///   {"type":"sessions","sessions":[{id,name,exe,level,muted,active,system}]} -> mezclador (al pedirlo)
 ///
 /// La línea de tiempo va en un mensaje aparte (sin la portada): cambia mucho más a menudo.
 /// `positionMs` es la posición en el instante `updatedAt` (ms Unix); la UI la extrapola mientras
 /// suena, así que no hace falta enviar la posición cada segundo.
 ///
 /// Entrada: toggle | next | previous | seek <ms> | volume <+n|-n> | volume-set <0-100> | volume-get | mute
+///          | sessions-get | session-volume <id> <0-100> | session-mute <id>
 ///
 /// Funciona por eventos (cambio de sesión, de canción o de estado) en lugar de consultar cada
 /// segundo. Una comprobación lenta de respaldo cubre a las apps que no siempre los emiten.
@@ -136,6 +138,23 @@ internal static class MediaMode
 
     private static bool HandleVolume(string command)
     {
+        // Mezclador: sessions-get | session-volume <id> <0-100> | session-mute <id>
+        List<AudioVolume.Session>? sessions = null;
+        var parts = command.Split(' ');
+        if (command == "sessions-get") sessions = AudioVolume.Sessions();
+        else if (parts is ["session-volume", var id, var value] && int.TryParse(value, out var sessionLevel))
+            sessions = AudioVolume.SetSessionVolume(id, sessionLevel);
+        else if (parts is ["session-mute", var muteId]) sessions = AudioVolume.ToggleSessionMute(muteId);
+        if (sessions is not null)
+        {
+            Emit(new
+            {
+                type = "sessions",
+                sessions = sessions.Select(s => new { id = s.Id, name = s.Name, exe = s.Exe, level = s.Level, muted = s.Muted, active = s.Active, system = s.System }),
+            });
+            return true;
+        }
+
         AudioVolume.State? state;
         if (command == "volume-get") state = AudioVolume.Get();
         else if (command == "mute") state = AudioVolume.ToggleMute();

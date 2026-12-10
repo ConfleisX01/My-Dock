@@ -1,6 +1,6 @@
 import type { InstalledApp, PinnedApp, RunningInfo } from "@/types/apps";
 import type { DockDisplaySettings, DockDisplayState, DockLoginItem } from "@/types/display";
-import type { DockMediaState, MediaCommand, MediaTimeline, MediaVolume, PrivacyState, SystemStats } from "@/types/media";
+import type { AudioSession, DockMediaState, MediaCommand, MediaTimeline, MediaVolume, PrivacyState, SystemStats } from "@/types/media";
 import type { DockNotification, NotificationsInfo, NotificationsStatus } from "@/types/notification";
 import type { ShortcutAction, ShortcutMap, ShortcutStatus } from "@/lib/shortcuts";
 import type { ClipItem } from "@/types/clipboard";
@@ -81,6 +81,8 @@ declare global {
             onShortcut?: (callback: (action: string) => void) => () => void;
             /** Opciones de la bandeja del sistema que tiene que hacer la UI (solo Tauri) */
             onTrayAction?: (callback: (action: "settings") => void) => () => void;
+            /** Mezclador: respuesta a mediaCommand("sessions-get") y a los cambios (solo Tauri) */
+            onAudioSessions?: (callback: (sessions: AudioSession[]) => void) => () => void;
             onSystemAccent?: (callback: (color: string | null) => void) => () => void;
             setLoginItem: (openAtLogin: boolean) => Promise<DockLoginItem>;
             getGames: () => Promise<Game[]>;

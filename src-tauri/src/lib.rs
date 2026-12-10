@@ -713,9 +713,9 @@ pub fn run() {
             // Antes que la ventana, y los módulos se suscriben antes de arrancar el proceso:
             // así no se pierde ningún mensaje inicial
             let helper = Helper::new(helper_path(app.handle()));
-            let media = media::start(app.handle().clone(), &helper);
-            let notifications = notifications::start(app.handle().clone(), &helper, &app_data);
             let apps = apps::start(app.handle().clone(), &helper);
+            let media = media::start(app.handle().clone(), &helper, Arc::clone(&apps));
+            let notifications = notifications::start(app.handle().clone(), &helper, &app_data);
             let clipboard = clipboard::start(app.handle().clone(), &helper);
             let layer = window_layer::start(&helper);
             let games = games::start(Arc::clone(&apps));

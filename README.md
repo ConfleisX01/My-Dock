@@ -247,9 +247,9 @@ Sustituye a los antiguos QuickToggles de maqueta (eliminados en 1.2). Empezar po
 
 #### 3.2 Mezclador de volumen por app
 
-- [ ] En el helper, enumerar sesiones de audio (`IAudioSessionManager2`) con nombre, icono y volumen.
-- [ ] Órdenes `media session-volume <pid> <0-100>` y `media session-mute <pid>`.
-- [ ] Lista de sliders en la píldora de música, bajo el volumen general ([Volume.tsx](src/components/media/Volume.tsx)).
+- [x] En el helper, enumerar sesiones de audio (`IAudioSessionManager2`) con nombre y volumen, agrupadas por ejecutable ([AudioSessions.cs](helper/AudioSessions.cs)). El icono lo saca la parte de Rust del ejecutable, y la ruta no llega a la interfaz.
+- [x] Órdenes `media sessions-get`, `media session-volume <id> <0-100>` y `media session-mute <id>` (el id es un hash del ejecutable, no el pid: una app con varios procesos sale una sola vez).
+- [x] Lista plegable "Volumen por app" al pie de la píldora de música abierta ([Mixer.tsx](src/components/media/Mixer.tsx)); de momento solo en la versión con Tauri.
 
 #### 3.3 Modo juego automático
 
@@ -307,3 +307,4 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 | 2026-11-29 | 1.3 | Secciones "Puesta en marcha" y "Helper nativo" (módulos, compilación, identidad, diagnóstico) y 6 capturas con datos de demostración. Corregido de paso "Dom 29 De Nov" en la píldora del calendario. |
 | 2026-12-09 | 2.1 | Bandeja del sistema en la versión con Tauri. "Configuración…" abre el panel sin cerrarlo si ya estaba abierto (`openSettings` en [keyboard-mode.ts](src/lib/keyboard-mode.ts)). |
 | 2026-12-09 | 3.3 | Modo juego en la versión con Tauri. La duración cuenta desde que se abrió el juego si fue hace menos de 3 min (la carga también es jugar) y, si termina por inactividad, hasta que dejó de ser la ventana activa. |
+| 2026-12-09 | 3.2 | Mezclador de volumen por app en la versión con Tauri. La lista se pide al abrirlo y cada 2 s mientras está abierto; tras mover una barra, durante 1,5 s manda el valor puesto a mano sobre el que llegue. |

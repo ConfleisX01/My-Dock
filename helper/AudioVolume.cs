@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 /// Además avisa (sin sondear) de los cambios que vienen de fuera: teclas de volumen, el control
 /// de Windows u otra app, y el cambio de dispositivo de salida (p. ej. conectar unos auriculares).
 /// </summary>
-internal static class AudioVolume
+internal static partial class AudioVolume
 {
     public readonly record struct State(int Level, bool Muted);
 

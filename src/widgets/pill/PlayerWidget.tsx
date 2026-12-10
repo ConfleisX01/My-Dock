@@ -1,13 +1,14 @@
-import { Music, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { ChevronDown, Music, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { PlayerPeek } from "./peeks";
 import * as motion from "motion/react-client";
-import type { MouseEvent, ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { useMediaStore } from "@/stores/media.store";
 import { PillContainer } from "@/components/PillContainer";
 import { useImageColor } from "@/components/notification/accent";
 import { Marquee } from "@/components/Marquee";
 import { Equalizer } from "@/components/media/Equalizer";
 import { PillProgress, TrackProgress } from "@/components/media/TrackProgress";
+import { Mixer } from "@/components/media/Mixer";
 import { VolumeControl, VolumeHud } from "@/components/media/Volume";
 import { useVolumeWheel } from "@/hooks/useVolumeWheel";
 import { useSettingsStore } from "@/stores/settings.store";
@@ -65,6 +66,28 @@ function ControlButton({
         >
             {children}
         </button>
+    );
+}
+
+/** "Volumen por app" plegable al pie de la píldora abierta (solo se piden las sesiones al abrirlo) */
+function MixerDisclosure() {
+    const [open, setOpen] = useState(false);
+    return (
+        <div className="flex w-full flex-col gap-2">
+            <button
+                type="button"
+                aria-expanded={open}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    setOpen((v) => !v);
+                }}
+                className="flex items-center justify-center gap-1 self-center rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wide text-pill-fg/40 outline-none transition hover:bg-pill-fg/10 hover:text-pill-fg/70 focus-visible:ring-2 focus-visible:ring-pill-accent/60"
+            >
+                Volumen por app
+                <ChevronDown className={`size-3 transition-transform ${open ? "rotate-180" : ""}`} />
+            </button>
+            {open && <Mixer />}
+        </div>
     );
 }
 
@@ -158,6 +181,8 @@ export function PlayerWidget() {
                             <SkipForward className="size-4" fill="currentColor" />
                         </ControlButton>
                     </div>
+
+                    {window.dockApi?.onAudioSessions && <MixerDisclosure />}
                 </div>
             }
         />

@@ -1,10 +1,9 @@
-import { useEffect, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useMediaStore } from "@/stores/media.store";
 import type { MediaCommand, MediaVolume } from "@/types/media";
 
 const send = (command: MediaCommand) => window.dockApi?.mediaCommand(command);
-
 
 const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
 
@@ -35,6 +34,69 @@ export function VolumeHud() {
     );
 }
 
+/** Barra de nivel 0-100: clic para fijarlo, flechas de 5 en 5. `level` ya tiene en cuenta el silencio. */
+export function LevelBar({ level, muted, label, onChange }: {
+    level: number;
+    muted: boolean;
+    label: string;
+    onChange: (level: number) => void;
+}) {
+    const onClick = (e: MouseEvent<HTMLDivElement>) => {
+        e.stopPropagation();
+        const rect = e.currentTarget.getBoundingClientRect();
+        onChange(clamp(((e.clientX - rect.left) / rect.width) * 100));
+    };
+
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+        const step = e.key === "ArrowRight" || e.key === "ArrowUp" ? 5 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -5 : 0;
+        if (!step) return;
+        e.preventDefault();
+        onChange(clamp(level + step));
+    };
+
+    return (
+        <div
+            role="slider"
+            tabIndex={0}
+            aria-label={label}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={level}
+            aria-valuetext={muted ? "Silenciado" : `${level} %`}
+            onClick={onClick}
+            onKeyDown={onKeyDown}
+            className="group flex h-3 flex-1 cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pill-accent/60"
+        >
+            <div className="h-1 w-full overflow-hidden rounded-full bg-pill-fg/15 transition-[height] group-hover:h-1.5">
+                <div className="h-full origin-left rounded-full bg-pill-fg/70 transition-transform duration-150" style={{ transform: `scaleX(${level / 100})` }} />
+            </div>
+        </div>
+    );
+}
+
+/** Botón redondo de silencio con el icono del nivel */
+export function MuteButton({ volume, label, onPress, children }: {
+    volume: MediaVolume | null;
+    label?: string;
+    onPress: () => void;
+    children?: ReactNode;
+}) {
+    return (
+        <button
+            type="button"
+            aria-label={label ?? (volume?.muted ? "Quitar silencio" : "Silenciar")}
+            aria-pressed={volume?.muted ?? false}
+            onClick={(e) => {
+                e.stopPropagation();
+                onPress();
+            }}
+            className="flex size-7 shrink-0 items-center justify-center rounded-full text-pill-fg/70 outline-none transition hover:bg-pill-fg/10 hover:text-pill-fg focus-visible:ring-2 focus-visible:ring-pill-accent/60"
+        >
+            {children ?? <VolumeIcon volume={volume} className="size-4" />}
+        </button>
+    );
+}
+
 /** Volumen en la píldora abierta: botón de silencio y barra (clic, flechas o rueda). */
 export function VolumeControl() {
     const volume = useMediaStore((s) => s.volume);
@@ -43,56 +105,21 @@ export function VolumeControl() {
     // El volumen se puede haber cambiado desde Windows: se lee al abrir la píldora
     useEffect(() => send("volume-get"), []);
 
-    const setLevel = (value: number) => {
-        const target = clamp(value);
+    const setLevel = (target: number) => {
         useMediaStore.getState().setVolume({ level: target, muted: false });
         send(`volume-set ${target}`);
     };
 
-    const onClick = (e: MouseEvent<HTMLDivElement>) => {
-        e.stopPropagation();
-        const rect = e.currentTarget.getBoundingClientRect();
-        setLevel(((e.clientX - rect.left) / rect.width) * 100);
-    };
-
-    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-        const step = e.key === "ArrowRight" || e.key === "ArrowUp" ? 5 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -5 : 0;
-        if (!step) return;
-        e.preventDefault();
-        setLevel(level + step);
-    };
-
     return (
         <div className="flex w-full items-center gap-2">
-            <button
-                type="button"
-                aria-label={volume?.muted ? "Quitar silencio" : "Silenciar"}
-                aria-pressed={volume?.muted ?? false}
-                onClick={(e) => {
-                    e.stopPropagation();
+            <MuteButton
+                volume={volume}
+                onPress={() => {
                     if (volume) useMediaStore.getState().setVolume({ ...volume, muted: !volume.muted });
                     send("mute");
                 }}
-                className="flex size-7 shrink-0 items-center justify-center rounded-full text-pill-fg/70 outline-none transition hover:bg-pill-fg/10 hover:text-pill-fg focus-visible:ring-2 focus-visible:ring-pill-accent/60"
-            >
-                <VolumeIcon volume={volume} className="size-4" />
-            </button>
-            <div
-                role="slider"
-                tabIndex={0}
-                aria-label="Volumen"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={level}
-                aria-valuetext={volume?.muted ? "Silenciado" : `${level} %`}
-                onClick={onClick}
-                onKeyDown={onKeyDown}
-                className="group flex h-3 flex-1 cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pill-accent/60"
-            >
-                <div className="h-1 w-full overflow-hidden rounded-full bg-pill-fg/15 transition-[height] group-hover:h-1.5">
-                    <div className="h-full origin-left rounded-full bg-pill-fg/70 transition-transform duration-150" style={{ transform: `scaleX(${level / 100})` }} />
-                </div>
-            </div>
+            />
+            <LevelBar level={level} muted={volume?.muted ?? false} label="Volumen" onChange={setLevel} />
             <span className="w-8 shrink-0 text-right text-[10px] tabular-nums text-pill-fg/45">{volume ? `${level}%` : "--"}</span>
         </div>
     );

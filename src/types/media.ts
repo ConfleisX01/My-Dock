@@ -11,7 +11,19 @@ export interface MediaTrack {
 export type MediaCommand =
     | "toggle" | "next" | "previous" | `seek ${number}`
     | "volume-get" | "mute" | `volume ${"+" | "-"}${number}` | `volume-set ${number}`
-    | `stats ${number}`;
+    | `stats ${number}`
+    | "sessions-get" | `session-volume ${string} ${number}` | `session-mute ${string}`;
+
+/** Una app en el mezclador (helper/AudioSessions.cs): todas sus sesiones de audio juntas */
+export interface AudioSession {
+    id: string; // 8 hex, lo da el helper
+    name: string;
+    level: number; // 0-100
+    muted: boolean;
+    active: boolean; // está sonando ahora
+    system: boolean; // sonidos del sistema
+    iconUrl: string | null;
+}
 
 /** Una lectura del monitor del sistema (helper/SystemStats.cs) */
 export interface SystemStats {
