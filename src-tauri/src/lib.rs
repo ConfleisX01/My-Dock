@@ -11,8 +11,9 @@
 //! el historial del portapapeles (clipboard.rs). También una sola instancia con relevo en
 //! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
 //! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
-//! monitor del dock (display.rs), la capa de la ventana (window_layer.rs) y el lanzador de juegos
-//! (games.rs). Toda la API del dock que usa la UI está portada (src/lib/tauri-bridge.ts).
+//! monitor del dock (display.rs), la capa de la ventana (window_layer.rs), el lanzador de juegos
+//! (games.rs) y la luz Hue (hue.rs). Toda la API del dock que usa la UI está portada
+//! (src/lib/tauri-bridge.ts).
 
 mod accent;
 mod apps;
@@ -22,6 +23,7 @@ mod clipboard;
 mod display;
 mod games;
 mod helper;
+mod hue;
 mod media;
 mod notifications;
 mod paths;
@@ -38,6 +40,7 @@ use clipboard::Clipboard;
 use display::Display;
 use games::Games;
 use helper::Helper;
+use hue::Hue;
 use media::Media;
 use notifications::WindowsNotifications;
 use shortcuts::Shortcuts;
@@ -464,6 +467,37 @@ fn cover_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
     }
 }
 
+// --- Luz Hue ------------------------------------------------------------------------------------
+// La UI enciende el servicio si la píldora está activada y manda comandos (hue.rs los valida)
+
+/// hue/hue_service.py: en desarrollo, el del repo; compilado, el de los recursos
+fn hue_script(app: &AppHandle) -> Option<PathBuf> {
+    let dir = if cfg!(debug_assertions) { repo_root()?.join("hue") } else { app.path().resource_dir().ok()?.join("hue") };
+    let script = dir.join("hue_service.py");
+    if script.exists() {
+        Some(script)
+    } else {
+        eprintln!("[hue] no encontrado: {}", script.display());
+        None
+    }
+}
+
+#[tauri::command]
+fn hue_enable(hue: State<Arc<Hue>>, enabled: bool) {
+    hue.set_enabled(enabled);
+}
+
+#[tauri::command]
+fn hue_get(hue: State<Arc<Hue>>) -> Value {
+    hue.snapshot()
+}
+
+/// Asíncrono: escribe en el stdin del servicio y no debe bloquear el hilo principal
+#[tauri::command]
+async fn hue_command(app: AppHandle, command: Value) -> bool {
+    app.state::<Arc<Hue>>().command(&command)
+}
+
 // --- Capa de la ventana ---------------------------------------------------------------------------
 
 /// Islas de la UI (useIslandBounds): si la ventana activa las tapa, el dock se pone detrás
@@ -541,13 +575,13 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(Arc::new(HitRegions::default()))
         .manage(PreviousForeground::default())
-        // La UI lee los ajustes con un XHR síncrono a http://dockstore.localhost/ antes de arrancar
         // Leer la portada del disco fuera del hilo principal
         .register_asynchronous_uri_scheme_protocol(games::COVER_SCHEME, |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
             std::thread::spawn(move || responder.respond(cover_response(&app, &path)));
         })
+        // La UI lee los ajustes con un XHR síncrono a http://dockstore.localhost/ antes de arrancar
         .register_uri_scheme_protocol("dockstore", |ctx, _request| {
             let body = ctx
                 .app_handle()
@@ -600,7 +634,10 @@ pub fn run() {
             display_set,
             set_islands,
             games_list,
-            games_launch
+            games_launch,
+            hue_enable,
+            hue_get,
+            hue_command
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -622,6 +659,12 @@ pub fn run() {
             app.manage(apps);
             app.manage(clipboard);
             app.manage(accent::start(app.handle().clone()));
+
+            let handle = app.handle().clone();
+            let scenes = paths::data_file(&app_data, "hue-scenes.json");
+            app.manage(Hue::new(hue::python_candidates(), hue_script(app.handle()), scenes, move |event, payload| {
+                let _ = handle.emit_to(DOCK, event, payload);
+            }));
             single_instance::watch_takeover(app.handle().clone());
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
@@ -662,6 +705,10 @@ pub fn run() {
                 }
                 if let Some(helper) = app.try_state::<Arc<Helper>>() {
                     helper.stop();
+                }
+                // Cierra su stdin: el servicio se desconecta del foco y termina solo
+                if let Some(hue) = app.try_state::<Arc<Hue>>() {
+                    hue.stop();
                 }
             }
         });

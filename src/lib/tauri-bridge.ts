@@ -12,9 +12,8 @@ import { listen } from "@tauri-apps/api/event";
  * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper),
  * la barra de apps (instaladas, iconos, fijar archivos, lanzar y apps abiertas), el historial
  * del portapapeles, el color de acento, los calendarios .ics, la búsqueda web, el inicio con
- * Windows, los atajos globales, el monitor del dock, su capa (detrás de las ventanas que lo tapan)
- * y el lanzador de juegos.
- * Falta la luz Hue (`hue`): es opcional en el tipo, así que se omite y su píldora no aparece.
+ * Windows, los atajos globales, el monitor del dock, su capa (detrás de las ventanas que lo tapan),
+ * el lanzador de juegos y la luz Hue.
  */
 
 type DockApi = NonNullable<Window["dockApi"]>;
@@ -209,6 +208,17 @@ function install() {
             return [...games].sort((a, b) => b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name, "es"));
         },
         launchGame: (id) => invoke("games_launch", { id: String(id) }),
+
+        // Luz Philips Hue por Bluetooth (src-tauri/src/hue.rs): Rust valida cada comando
+        hue: {
+            setEnabled: (enabled) => void invoke("hue_enable", { enabled: Boolean(enabled) }),
+            get: () => invoke("hue_get"),
+            command: (command) => invoke("hue_command", { command }),
+            onStatus: (callback) => subscribe("hue:status", callback),
+            onState: (callback) => subscribe("hue:state", callback),
+            onCatalog: (callback) => subscribe("hue:catalog", callback),
+            onError: (callback) => subscribe("hue:error", callback),
+        },
     };
 
     window.dockApi = api;
