@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, FilePlus2, LoaderCircle, PanelBottom, Pin, RefreshCcw, Ruler, Search, X, ZoomIn } from "lucide-react";
+import { ChevronLeft, ChevronRight, FilePlus2, LoaderCircle, Pin, RefreshCcw, Search, X } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { pinFromFile, pinInstalledApp } from "@/lib/apps";
 import { useTrimmedIcon } from "@/lib/icon-trim";
 import { isPinned, useAppsStore } from "@/stores/apps.store";
-import type { AppBarMagnify, AppBarSize, InstalledApp } from "@/types/apps";
+import type { InstalledApp } from "@/types/apps";
 import { SectionHeader } from "./SectionHeader";
-import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
+import { SettingsGroup } from "./SettingsControls";
 
 function AppTileIcon({ icon: raw, name, size }: { icon: string | null; name: string; size: number }) {
     const icon = useTrimmedIcon(raw);
@@ -158,15 +158,13 @@ function InstalledApps() {
 }
 
 export function AppsSection() {
-    const settings = useAppsStore((s) => s.settings);
-    const setSettings = useAppsStore((s) => s.setSettings);
     const count = useAppsStore((s) => s.pinned.length);
 
     return (
         <div className="flex flex-col gap-4">
             <SectionHeader
                 title="Barra de apps"
-                description="Acceso directo a tus aplicaciones desde la parte inferior del monitor del dock"
+                description="Las apps fijadas en la barra; su aspecto y su posición están en Barra de tareas"
                 action={
                     <Button variant="secondary" size="sm" onPress={() => void pinFromFile()} isDisabled={!window.dockApi} className="h-7 gap-1.5 px-3 text-xs">
                         <FilePlus2 className="size-3.5" />
@@ -177,56 +175,6 @@ export function AppsSection() {
 
             <SettingsGroup title="En la barra" action={<Chip size="sm" variant="soft">{count}</Chip>}>
                 <PinnedList />
-            </SettingsGroup>
-
-            <SettingsGroup title="Barra">
-                <SettingsRow label="Mostrar la barra" icon={PanelBottom}>
-                    <SettingsSwitch label="Mostrar la barra de apps" isSelected={settings.visible} onChange={(visible) => setSettings({ visible })} />
-                </SettingsRow>
-                <SettingsRow label="Tamaño de los iconos" icon={Ruler} isDisabled={!settings.visible}>
-                    <Segmented<AppBarSize>
-                        label="Tamaño de los iconos"
-                        value={settings.size}
-                        isDisabled={!settings.visible}
-                        onChange={(size) => setSettings({ size })}
-                        options={[
-                            { value: "sm", label: "Pequeño" },
-                            { value: "md", label: "Mediano" },
-                            { value: "lg", label: "Grande" },
-                        ]}
-                    />
-                </SettingsRow>
-                <SettingsRow
-                    label="Lupa"
-                    hint="Los iconos cercanos al puntero crecen y los demás se apartan"
-                    icon={ZoomIn}
-                    isDisabled={!settings.visible}
-                >
-                    <Segmented<AppBarMagnify>
-                        label="Lupa"
-                        value={settings.magnify}
-                        isDisabled={!settings.visible}
-                        onChange={(magnify) => setSettings({ magnify })}
-                        options={[
-                            { value: "off", label: "Sin lupa" },
-                            { value: "soft", label: "Suave" },
-                            { value: "strong", label: "Intensa" },
-                        ]}
-                    />
-                </SettingsRow>
-                <SettingsRow
-                    label="Ocultar automáticamente"
-                    hint="Queda una pestaña fina; pasa el puntero por ella para mostrarla"
-                    icon={Eye}
-                    isDisabled={!settings.visible}
-                >
-                    <SettingsSwitch
-                        label="Ocultar la barra automáticamente"
-                        isSelected={settings.autoHide}
-                        isDisabled={!settings.visible}
-                        onChange={(autoHide) => setSettings({ autoHide })}
-                    />
-                </SettingsRow>
             </SettingsGroup>
 
             <InstalledApps />

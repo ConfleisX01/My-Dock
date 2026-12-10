@@ -32,6 +32,7 @@ mod remote;
 mod shortcuts;
 mod single_instance;
 mod store;
+mod taskbar;
 mod tray;
 mod window_layer;
 
@@ -52,12 +53,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use store::Store;
+use taskbar::Taskbar;
 use window_layer::WindowLayer;
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri::http::{Response, header};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
@@ -70,13 +72,28 @@ struct PreviousForeground(Mutex<Option<isize>>);
 // --- Store -----------------------------------------------------------------------------------
 
 #[tauri::command]
-fn store_set(store: State<Arc<Store>>, key: String, value: String) {
-    store.set(key, value);
+fn store_set(app: AppHandle, window: WebviewWindow, store: State<Arc<Store>>, key: String, value: String) {
+    store.set(key.clone(), value.clone());
+    store_changed(&app, &window, json!({ "key": key, "value": value }));
 }
 
 #[tauri::command]
-fn store_remove(store: State<Arc<Store>>, key: String) {
+fn store_remove(app: AppHandle, window: WebviewWindow, store: State<Arc<Store>>, key: String) {
     store.remove(&key);
+    store_changed(&app, &window, json!({ "key": key, "value": null }));
+}
+
+/// Cada ventana (dock y barra de tareas) tiene sus propios stores: lo que guarda una se avisa a
+/// las demás para que lo vuelvan a leer (apps fijadas, aspecto, notificaciones...)
+fn store_changed(app: &AppHandle, from: &WebviewWindow, payload: Value) {
+    if app.webview_windows().len() < 2 {
+        return;
+    }
+    let from = from.label().to_string();
+    let _ = app.emit_filter("store:changed", payload, |target| match target {
+        EventTarget::WebviewWindow { label } | EventTarget::Webview { label } | EventTarget::Window { label } => *label != from,
+        _ => false,
+    });
 }
 
 // --- Helper y multimedia -----------------------------------------------------------------------
@@ -285,6 +302,24 @@ async fn apps_activate(app: AppHandle, item: Value) -> Value {
     apps_module(&app).activate(&item).await
 }
 
+/// Barra de tareas propia: lista de ventanas abiertas ("apps:windows") mientras está activa
+#[tauri::command]
+fn apps_windows(apps: State<Arc<Apps>>, on: bool) -> Value {
+    apps.list_windows(on);
+    apps.windows()
+}
+
+#[tauri::command]
+async fn apps_window(app: AppHandle, action: String, hwnd: String) -> Value {
+    apps_module(&app).window_action(&action, &hwnd).await
+}
+
+/// Fija la app de una ventana: lo hace el dock, que recibe "dock:pin"
+#[tauri::command]
+async fn apps_pin_window(app: AppHandle, hwnd: String) -> bool {
+    apps_module(&app).pin_window(&hwnd).await
+}
+
 // --- Portapapeles --------------------------------------------------------------------------------
 
 fn clipboard_module(app: &AppHandle) -> Arc<Clipboard> {
@@ -387,8 +422,8 @@ fn web_search(query: String) {
 // --- Click-through ---------------------------------------------------------------------------
 
 #[tauri::command]
-fn set_hit_regions(regions: State<Arc<HitRegions>>, rects: Vec<Rect>) {
-    regions.set(rects);
+fn set_hit_regions(window: WebviewWindow, regions: State<Arc<HitRegions>>, rects: Vec<Rect>) {
+    regions.set(window.label(), rects);
 }
 
 // --- Foco ------------------------------------------------------------------------------------
@@ -515,8 +550,54 @@ async fn hue_command(app: AppHandle, command: Value) -> bool {
 
 /// Islas de la UI (useIslandBounds): si la ventana activa las tapa, el dock se pone detrás
 #[tauri::command]
-fn set_islands(layer: State<Arc<WindowLayer>>, rects: Value) {
-    layer.set_islands(&rects);
+fn set_islands(window: WebviewWindow, layer: State<Arc<WindowLayer>>, rects: Value) {
+    // La barra de tareas tiene su propia capa (taskbar.rs)
+    if window.label() == DOCK {
+        layer.set_islands(&rects);
+    }
+}
+
+// --- Barra de tareas propia ----------------------------------------------------------------------
+
+/// Asíncronos todos: el hilo principal nunca espera al candado de la barra (ver taskbar.rs)
+#[tauri::command]
+async fn taskbar_get(app: AppHandle) -> Value {
+    app.state::<Arc<Taskbar>>().state()
+}
+
+/// Asíncrono: puede crear o cerrar la ventana de la barra, y eso no se hace desde el hilo principal
+#[tauri::command]
+async fn taskbar_set(app: AppHandle, patch: Value) -> Value {
+    app.state::<Arc<Taskbar>>().update(&patch)
+}
+
+/// Grosor de la barra en píxeles CSS (lo que se reserva para que no la tapen las ventanas)
+#[tauri::command]
+async fn taskbar_reserve(app: AppHandle, thickness: f64) {
+    app.state::<Arc<Taskbar>>().set_reserve(thickness);
+}
+
+/// Botón de Inicio de la barra de tareas
+#[tauri::command]
+async fn taskbar_start(app: AppHandle) {
+    app.state::<Arc<Taskbar>>().open_start();
+}
+
+/// Botón de la bandeja: la barra de Windows asoma con el foco en sus iconos
+#[tauri::command]
+async fn taskbar_tray(app: AppHandle) {
+    app.state::<Arc<Taskbar>>().open_tray();
+}
+
+/// La barra de tareas abre la configuración del dock (en su ventana, que es donde vive el panel)
+#[tauri::command]
+fn dock_open_panel(app: AppHandle, section: Option<String>) {
+    let section = section.filter(|s| s.len() <= 32 && s.chars().all(|c| c.is_ascii_lowercase()));
+    set_dock_hidden(&app, false);
+    if let Some(window) = app.get_webview_window(DOCK) {
+        take_focus(&window, &app.state::<PreviousForeground>());
+    }
+    let _ = app.emit_to(DOCK, "dock:open-panel", section);
 }
 
 // --- Atajos globales ---------------------------------------------------------------------------
@@ -681,6 +762,9 @@ pub fn run() {
             apps_launch,
             apps_watch,
             apps_activate,
+            apps_windows,
+            apps_window,
+            apps_pin_window,
             clipboard_list,
             clipboard_enable,
             clipboard_copy,
@@ -698,6 +782,12 @@ pub fn run() {
             display_get,
             display_set,
             set_islands,
+            taskbar_get,
+            taskbar_set,
+            taskbar_reserve,
+            taskbar_start,
+            taskbar_tray,
+            dock_open_panel,
             games_list,
             games_launch,
             game_mode_get,
@@ -717,8 +807,12 @@ pub fn run() {
             let media = media::start(app.handle().clone(), &helper, Arc::clone(&apps));
             let notifications = notifications::start(app.handle().clone(), &helper, &app_data);
             let clipboard = clipboard::start(app.handle().clone(), &helper);
-            let layer = window_layer::start(&helper);
+            let layer = window_layer::start(&helper, window_layer::Mode::Islands);
             let games = games::start(Arc::clone(&apps));
+            let handle = app.handle().clone();
+            let taskbar = taskbar::start(app.handle().clone(), &helper, &app_data, move |state| {
+                let _ = handle.emit("dock:taskbar", state);
+            });
             let handle = app.handle().clone();
             let game_mode = game_mode::start(&helper, Arc::clone(&games), move |state| {
                 let _ = handle.emit_to(DOCK, "dock:game-mode", state);
@@ -767,6 +861,9 @@ pub fn run() {
             });
 
             click_through::start(window, app.state::<Arc<HitRegions>>().inner().clone());
+            // Después del dock: si está activada, crea su ventana y oculta la barra de Windows
+            taskbar.attach();
+            app.manage(taskbar);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -776,6 +873,10 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 if let Some(store) = app.try_state::<Arc<Store>>() {
                     store.flush();
+                }
+                // Antes que el helper: avisa a su guardián de que ya se ha devuelto
+                if let Some(taskbar) = app.try_state::<Arc<Taskbar>>() {
+                    taskbar.shutdown();
                 }
                 if let Some(helper) = app.try_state::<Arc<Helper>>() {
                     helper.stop();

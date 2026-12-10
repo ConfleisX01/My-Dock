@@ -131,6 +131,7 @@ La rama `tauri-spike` lleva el dock a [Tauri 2](https://v2.tauri.app/): la misma
 | `shortcuts.cjs`, `display.cjs` | [shortcuts.rs](src-tauri/src/shortcuts.rs), [display.rs](src-tauri/src/display.rs) | Atajos globales y monitor del dock |
 | `window-layer.cjs` | [window_layer.rs](src-tauri/src/window_layer.rs) | Ponerse detrás de la ventana que tapa las islas |
 | `games.cjs`, `steam.cjs` | [games.rs](src-tauri/src/games.rs) | Juegos de Steam, Epic y GOG |
+| (solo Tauri) | [taskbar.rs](src-tauri/src/taskbar.rs) | Barra de tareas propia, en lugar de la de Windows (3.9) |
 | `hue.cjs` | [hue.rs](src-tauri/src/hue.rs) | Servicio de la luz Hue |
 | `store.cjs`, `requestSingleInstanceLock` | [store.rs](src-tauri/src/store.rs), [single_instance.rs](src-tauri/src/single_instance.rs) | Ajustes y una sola instancia |
 
@@ -296,6 +297,20 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 - [ ] OCR de imágenes copiadas (`Windows.Media.Ocr` en [ClipboardMode.cs](helper/ClipboardMode.cs)).
 - [ ] "Pegar como texto sin formato".
 
+#### 3.9 Barra de tareas propia (solo Tauri)
+
+La barra de apps hace de barra de tareas en su propia ventana ([taskbar.rs](src-tauri/src/taskbar.rs), [TaskbarApp.tsx](src/taskbar/TaskbarApp.tsx)); se configura en *Configuración › Barra de tareas* ([TaskbarSection.tsx](src/components/sections/TaskbarSection.tsx)).
+
+- [x] Cualquier monitor y borde (abajo, arriba, izquierda, derecha) y alineación de los iconos; el aspecto (tamaño, lupa, ocultación) pasa de *Apps* a esta sección.
+- [x] Ocultar la barra de Windows de ese monitor. Pone la ocultación automática de Windows (es global) y la devuelve al cerrar el dock, al arrancar si quedó oculta (`taskbar-restore.json`) y, si el dock muere, desde el helper ([TaskbarGuard.cs](helper/TaskbarGuard.cs)).
+- [x] Reservar espacio (appbar con `SHAppBarMessage`) para que las ventanas maximizadas no queden debajo. Solo se aparta de una ventana en pantalla completa en su monitor.
+- [x] Ventanas abiertas de las apps sin fijar ([RunningApps.cs](helper/RunningApps.cs)): clic para traerla o minimizarla, lista de ventanas si tiene varias, y fijar, minimizar o cerrar con clic derecho.
+- [x] Botón de Inicio (tecla Windows) y de la bandeja: la barra de Windows asoma con el foco en sus iconos (Win+B) y se oculta sola al dejar de usarla.
+- [ ] Vistas previas de las ventanas (miniaturas de DWM) y listas de accesos (jump lists).
+- [ ] Barra en varios monitores a la vez.
+
+La ventana de la barra no guarda ajustes: refleja lo que guarda el dock (evento `store:changed`) y le pide a él abrir la configuración o fijar una app.
+
 ---
 
 ### Registro de avances
@@ -308,3 +323,4 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 | 2026-12-09 | 2.1 | Bandeja del sistema en la versión con Tauri. "Configuración…" abre el panel sin cerrarlo si ya estaba abierto (`openSettings` en [keyboard-mode.ts](src/lib/keyboard-mode.ts)). |
 | 2026-12-09 | 3.3 | Modo juego en la versión con Tauri. La duración cuenta desde que se abrió el juego si fue hace menos de 3 min (la carga también es jugar) y, si termina por inactividad, hasta que dejó de ser la ventana activa. |
 | 2026-12-09 | 3.2 | Mezclador de volumen por app en la versión con Tauri. La lista se pide al abrirlo y cada 2 s mientras está abierto; tras mover una barra, durante 1,5 s manda el valor puesto a mano sobre el que llegue. |
+| 2026-12-09 | 3.9 | Barra de tareas propia en la versión con Tauri, en tres pasos: ventana propia con monitor, borde y alineación (y la barra de Windows oculta), ventanas abiertas y botones de Inicio y bandeja. Corregido de paso: una ventana maximizada ya no cuenta como pantalla completa (con la barra de Windows en ocultación automática cubre todo el monitor). |

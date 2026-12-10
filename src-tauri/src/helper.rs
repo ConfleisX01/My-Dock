@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const MODULES: [&str; 5] = ["notifications", "media", "window", "apps", "clipboard"];
+const MODULES: [&str; 6] = ["notifications", "media", "window", "apps", "clipboard", "taskbar"];
 const MAX_RESTARTS: u32 = 5;
 const RESTART_DELAY: Duration = Duration::from_secs(3);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;

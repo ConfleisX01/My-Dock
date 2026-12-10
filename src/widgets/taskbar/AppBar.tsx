@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
 import * as motion from "motion/react-client";
-import { Plus, Settings } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Minus, Pin, Plus, Settings, X, type LucideIcon } from "lucide-react";
 import { Button } from "@heroui/react";
 import { useAccent } from "@/components/notification/accent";
 import { belongsToApp } from "@/lib/app-badges";
@@ -15,10 +15,120 @@ import { useAppsStore } from "@/stores/apps.store";
 import { useScreenPanelStore } from "@/stores/screen-panel.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import { useRunningApps } from "@/hooks/useRunningApps";
-import type { AppBarMagnify, AppBarSize, PinnedApp, RunningInfo } from "@/types/apps";
+import type { AppBarMagnify, OpenWindow, PinnedApp, RunningInfo, WindowAction } from "@/types/apps";
+import { SIZES } from "./bar-size";
 import type { DockNotification } from "@/types/notification";
+import type { ScreenSection } from "@/stores/screen-panel.store";
+import type { TaskbarAlign, TaskbarEdge } from "@/types/taskbar";
 
-const SIZES: Record<AppBarSize, number> = { sm: 38, md: 46, lg: 56 };
+
+/**
+ * Clases de cada borde (literales: Tailwind solo genera las que ve escritas). La barra crece y
+ * se anima hacia dentro de la pantalla; el nombre de la app sale por el lado de dentro.
+ */
+const EDGES = {
+    bottom: {
+        vertical: false,
+        wrap: "flex-row items-end pb-3",
+        bar: "flex-row items-end",
+        slot: "items-end justify-center",
+        tip: "-top-8",
+        indicator: "-bottom-1.5 h-1 flex-row",
+        activeLine: "h-1",
+        activeOn: "w-4",
+        activeOff: "w-0",
+        lift: "hover:-translate-y-1.5 hover:scale-110",
+        separator: "mx-1 self-stretch border-l",
+        handle: "h-5 w-44 items-end justify-center pb-0.5",
+        handleBar: "h-1.5 w-24",
+        enter: { y: 24 },
+        bounce: { y: [0, -12, 0, -5, 0] },
+        popover: "bottom-full mb-3",
+        trayIcon: ChevronUp as LucideIcon, // la bandeja asoma por el lado de dentro
+    },
+    top: {
+        vertical: false,
+        wrap: "flex-row items-start pt-3",
+        bar: "flex-row items-start",
+        slot: "items-start justify-center",
+        tip: "top-full mt-2",
+        indicator: "-top-1.5 h-1 flex-row",
+        activeLine: "h-1",
+        activeOn: "w-4",
+        activeOff: "w-0",
+        lift: "hover:translate-y-1.5 hover:scale-110",
+        separator: "mx-1 self-stretch border-l",
+        handle: "h-5 w-44 items-start justify-center pt-0.5",
+        handleBar: "h-1.5 w-24",
+        enter: { y: -24 },
+        bounce: { y: [0, 12, 0, 5, 0] },
+        popover: "top-full mt-3",
+        trayIcon: ChevronDown as LucideIcon,
+    },
+    left: {
+        vertical: true,
+        wrap: "flex-col items-start pl-3",
+        bar: "flex-col items-start",
+        slot: "items-center justify-start",
+        tip: "left-full top-1/2 ml-3 -translate-y-1/2",
+        indicator: "-left-1.5 top-1/2 w-1 -translate-y-1/2 flex-col",
+        activeLine: "w-1",
+        activeOn: "h-4",
+        activeOff: "h-0",
+        lift: "hover:translate-x-1.5 hover:scale-110",
+        separator: "my-1 self-stretch border-t",
+        handle: "h-44 w-5 items-center justify-start pl-0.5",
+        handleBar: "h-24 w-1.5",
+        enter: { x: -24 },
+        bounce: { x: [0, 12, 0, 5, 0] },
+        popover: "left-full ml-3",
+        trayIcon: ChevronRight as LucideIcon,
+    },
+    right: {
+        vertical: true,
+        wrap: "flex-col items-end pr-3",
+        bar: "flex-col items-end",
+        slot: "items-center justify-end",
+        tip: "right-full top-1/2 mr-3 -translate-y-1/2",
+        indicator: "-right-1.5 top-1/2 w-1 -translate-y-1/2 flex-col",
+        activeLine: "w-1",
+        activeOn: "h-4",
+        activeOff: "h-0",
+        lift: "hover:-translate-x-1.5 hover:scale-110",
+        separator: "my-1 self-stretch border-t",
+        handle: "h-44 w-5 items-center justify-end pr-0.5",
+        handleBar: "h-24 w-1.5",
+        enter: { x: 24 },
+        bounce: { x: [0, -12, 0, -5, 0] },
+        popover: "right-full mr-3",
+        trayIcon: ChevronLeft as LucideIcon,
+    },
+} satisfies Record<TaskbarEdge, unknown>;
+
+type EdgeLayout = (typeof EDGES)[TaskbarEdge];
+
+const ALIGN: Record<TaskbarAlign, string> = { start: "justify-start", center: "justify-center", end: "justify-end" };
+
+// Menús de los iconos a lo largo de la barra: centrados en el icono, salvo con los iconos
+// pegados a un extremo (no cabrían)
+const POPOVER_ALONG: Record<"horizontal" | "vertical", Record<TaskbarAlign, string>> = {
+    horizontal: { start: "left-0", center: "left-1/2 -translate-x-1/2", end: "right-0" },
+    vertical: { start: "top-0", center: "top-1/2 -translate-y-1/2", end: "bottom-0" },
+};
+
+interface BarContext {
+    layout: EdgeLayout;
+    align: TaskbarAlign;
+    openPanel: (section?: ScreenSection) => void;
+}
+
+/** El dock abre su panel directamente; la barra de tareas (otra ventana) se lo pide a Rust */
+const openInDock = (section?: ScreenSection) => {
+    useWidgetsStore.getState().close(); // cierra la píldora que estuviera abierta
+    useScreenPanelStore.getState().open(section);
+};
+
+const Bar = createContext<BarContext>({ layout: EDGES.bottom, align: "center", openPanel: openInDock });
 
 // Lupa: tamaño máximo (bajo el cursor) respecto al normal y alcance, en iconos a cada lado
 const MAGNIFY: Record<AppBarMagnify, number> = { off: 1, soft: 1.35, strong: 1.7 };
@@ -26,8 +136,9 @@ const MAGNIFY_REACH = 2.5;
 const magnifySpring = { mass: 0.1, stiffness: 200, damping: 15 };
 
 /**
- * Hueco de un icono que crece según lo cerca que esté el cursor (`mouseX`, Infinity = fuera de
- * la barra). Cambia de ancho y alto de verdad, no solo de escala: así los vecinos se apartan.
+ * Hueco de un icono que crece según lo cerca que esté el cursor (`mouseX`: su posición a lo largo
+ * de la barra, Infinity = fuera). Cambia de ancho y alto de verdad, no solo de escala: así los
+ * vecinos se apartan.
  */
 function Magnified({ mouseX, size, scale, children }: {
     mouseX: MotionValue<number>;
@@ -35,18 +146,20 @@ function Magnified({ mouseX, size, scale, children }: {
     scale: number;
     children: ReactNode;
 }) {
+    const { layout } = useContext(Bar);
     const ref = useRef<HTMLDivElement>(null);
     const reach = size * MAGNIFY_REACH;
     // Distancia del cursor al centro de este icono (se mide en cada movimiento: el icono se mueve)
-    const distance = useTransform(mouseX, (x) => {
+    const distance = useTransform(mouseX, (pos) => {
         const box = ref.current?.getBoundingClientRect();
-        return box && Number.isFinite(x) ? x - (box.left + box.width / 2) : Infinity;
+        if (!box || !Number.isFinite(pos)) return Infinity;
+        return layout.vertical ? pos - (box.top + box.height / 2) : pos - (box.left + box.width / 2);
     });
     const target = useTransform(distance, [-reach, 0, reach], [size, size * scale, size]); // fuera del alcance: size
     const animated = useSpring(target, magnifySpring);
 
     return (
-        <motion.div ref={ref} className="flex shrink-0 items-end justify-center" style={{ width: animated, height: animated }}>
+        <motion.div ref={ref} className={`flex shrink-0 ${layout.slot}`} style={{ width: animated, height: animated }}>
             {children}
         </motion.div>
     );
@@ -54,14 +167,15 @@ function Magnified({ mouseX, size, scale, children }: {
 
 // Sin lupa (o con "reducir movimiento"): un hueco fijo
 function Slot({ size, children }: { size: number; children: ReactNode }) {
-    return <div className="flex shrink-0 items-end justify-center" style={{ width: size, height: size }}>{children}</div>;
+    const { layout } = useContext(Bar);
+    return <div className={`flex shrink-0 ${layout.slot}`} style={{ width: size, height: size }}>{children}</div>;
 }
 const HIDE_DELAY_MS = 700; // margen para no esconderla al rozar el borde
 
 function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; mouseX: MotionValue<number>; scale: number }) {
     const [launches, setLaunches] = useState(0); // cambia en cada clic: reinicia el rebote
     const [failed, setFailed] = useState(0);
-    const openPanel = useScreenPanelStore((s) => s.open);
+    const { layout, openPanel } = useContext(Bar);
     const icon = useTrimmedIcon(app.icon);
     const running = useAppsStore((s) => s.running[app.target]);
     // Notificaciones de esta app que siguen en la lista (de nueva a vieja)
@@ -99,7 +213,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
             }}
         >
             {/* Nombre al pasar el puntero */}
-            <span className="pointer-events-none absolute -top-8 whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100">
+            <span className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
                 {app.name}
             </span>
 
@@ -115,7 +229,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
                     }
                     onPress={() => void activate()}
                     className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${
-                        scale > 1 ? "" : "transition-transform duration-200 ease-out hover:-translate-y-1.5 hover:scale-110"
+                        scale > 1 ? "" : `transition-transform duration-200 ease-out ${layout.lift}`
                     }`}
                 >
                     <motion.span
@@ -125,7 +239,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
                             failed && launches === failed
                                 ? { x: [0, -5, 5, -4, 4, 0] } // falló: tiembla
                                 : launches
-                                  ? { y: [0, -12, 0, -5, 0] } // lanzada: rebota
+                                  ? layout.bounce // lanzada: rebota
                                   : {}
                         }
                         transition={{ duration: 0.6, ease: "easeOut" }}
@@ -184,17 +298,256 @@ function AppBadge({ notifications }: { notifications: DockNotification[] }) {
     );
 }
 
+/** Ventanas abiertas de una app sin fijar (en el orden en que se abrió la primera) */
+interface OpenGroup {
+    group: string;
+    name: string;
+    iconUrl: string | null;
+    windows: OpenWindow[];
+}
+
+function groupWindows(windows: OpenWindow[]): OpenGroup[] {
+    const groups = new Map<string, OpenGroup>();
+    for (const w of windows) {
+        if (w.pinned) continue; // ya cuenta en el icono de su app fijada
+        const found = groups.get(w.group);
+        if (found) found.windows.push(w);
+        else groups.set(w.group, { group: w.group, name: w.name, iconUrl: w.iconUrl, windows: [w] });
+    }
+    return [...groups.values()];
+}
+
+const windowAction = (action: WindowAction, hwnd: string) => void window.dockApi?.windowAction?.(action, hwnd);
+
+const MENU_CLOSE_MS = 400; // margen para pasar del icono al menú sin que se cierre
+
+interface MenuItem {
+    key: string;
+    label: string;
+    icon?: ReactNode;
+    hint?: string;
+    active?: boolean;
+    danger?: boolean;
+    onPress: () => void;
+    /** Botón de cerrar al final de la fila (lista de ventanas) */
+    onClose?: () => void;
+}
+
+/** Menú que sale de un icono hacia dentro de la pantalla */
+function BarMenu({ title, items }: { title: string; items: MenuItem[] }) {
+    const { layout, align } = useContext(Bar);
+    const along = POPOVER_ALONG[layout.vertical ? "vertical" : "horizontal"][align];
+
+    return (
+        // El posicionado (con translate) fuera del motion.div: su animación de escala lo pisaría
+        <div className={`absolute z-30 ${layout.popover} ${along}`}>
+            <motion.div
+                data-interactive
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.15 }}
+                className="pill-scope flex w-64 flex-col gap-0.5 rounded-2xl border border-(--pill-border) pill-surface p-1.5 text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl"
+            >
+                <p className="truncate px-2 pb-1 pt-0.5 text-[10px] font-medium uppercase tracking-wide opacity-50">{title}</p>
+                <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto" onWheel={(e) => e.stopPropagation()}>
+                    {items.map((item) => (
+                        <div
+                            key={item.key}
+                            className={`group/item flex items-center rounded-lg transition-colors hover:bg-pill-fg/10 ${item.active ? "bg-pill-fg/10" : ""}`}
+                        >
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    item.onPress();
+                                }}
+                                className={`flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-xs ${item.danger ? "text-red-400" : ""}`}
+                            >
+                                {item.icon && <span className="flex size-4 shrink-0 items-center justify-center opacity-70">{item.icon}</span>}
+                                <span className="truncate">{item.label}</span>
+                                {item.hint && <span className="ml-auto shrink-0 text-[10px] opacity-40">{item.hint}</span>}
+                            </button>
+                            {item.onClose && (
+                                <button
+                                    type="button"
+                                    aria-label={`Cerrar ${item.label}`}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        item.onClose?.();
+                                    }}
+                                    className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md opacity-0 transition hover:bg-red-500/80 hover:text-white group-hover/item:opacity-70"
+                                >
+                                    <X className="size-3.5" />
+                                </button>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            </motion.div>
+        </div>
+    );
+}
+
+/**
+ * App abierta que no está fijada: como en la barra de tareas de Windows. Clic: con una ventana,
+ * al frente (o minimizarla si ya lo está); con varias, la lista para elegir. Clic derecho:
+ * fijarla o cerrar sus ventanas.
+ */
+function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: number; mouseX: MotionValue<number>; scale: number }) {
+    const { layout } = useContext(Bar);
+    const [requested, setMenu] = useState<"windows" | "actions" | null>(null);
+    const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const icon = useTrimmedIcon(group.iconUrl);
+    const { windows } = group;
+    const active = windows.some((w) => w.active);
+    const single = windows.length === 1;
+    const label = single ? windows[0].title || group.name : group.name;
+
+    // Si se cierran ventanas hasta quedar una, la lista ya no hace falta
+    const menu = single && requested === "windows" ? null : requested;
+
+    useEffect(() => () => clearTimeout(closeTimer.current), []);
+
+    const press = () => {
+        if (single) windowAction("activate", windows[0].hwnd);
+        else setMenu((m) => (m === "windows" ? null : "windows"));
+    };
+
+    const items: MenuItem[] =
+        menu === "windows"
+            ? windows.map((w) => ({
+                  key: w.hwnd,
+                  label: w.title || group.name,
+                  hint: w.minimized ? "minimizada" : undefined,
+                  active: w.active,
+                  onPress: () => {
+                      windowAction("activate", w.hwnd);
+                      setMenu(null);
+                  },
+                  onClose: () => windowAction("close", w.hwnd),
+              }))
+            : [
+                  {
+                      key: "pin",
+                      label: "Fijar en la barra",
+                      icon: <Pin className="size-3.5" />,
+                      onPress: () => {
+                          void window.dockApi?.pinWindow?.(windows[0].hwnd);
+                          setMenu(null);
+                      },
+                  },
+                  {
+                      key: "minimize",
+                      label: single ? "Minimizar" : "Minimizar todas",
+                      icon: <Minus className="size-3.5" />,
+                      onPress: () => {
+                          windows.forEach((w) => windowAction("minimize", w.hwnd));
+                          setMenu(null);
+                      },
+                  },
+                  {
+                      key: "close",
+                      label: single ? "Cerrar ventana" : `Cerrar las ${windows.length} ventanas`,
+                      icon: <X className="size-3.5" />,
+                      danger: true,
+                      onPress: () => {
+                          windows.forEach((w) => windowAction("close", w.hwnd));
+                          setMenu(null);
+                      },
+                  },
+              ];
+
+    return (
+        <div
+            className="group relative flex flex-col items-center"
+            onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu((m) => (m === "actions" ? null : "actions"));
+            }}
+            onPointerEnter={() => clearTimeout(closeTimer.current)}
+            onPointerLeave={() => {
+                clearTimeout(closeTimer.current);
+                closeTimer.current = setTimeout(() => setMenu(null), MENU_CLOSE_MS);
+            }}
+        >
+            {!menu && (
+                <span className={`pointer-events-none absolute z-20 ${layout.tip} max-w-72 truncate whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+                    {label}
+                </span>
+            )}
+
+            <IconSlot size={size} mouseX={mouseX} scale={scale}>
+                <Button
+                    variant="ghost"
+                    isIconOnly
+                    aria-label={`${group.name}, ${single ? "1 ventana" : `${windows.length} ventanas`}${active ? ", en primer plano" : ""}`}
+                    aria-haspopup={single ? undefined : "menu"}
+                    onPress={press}
+                    className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${
+                        scale > 1 ? "" : `transition-transform duration-200 ease-out ${layout.lift}`
+                    }`}
+                >
+                    <span className="flex size-full items-center justify-center">
+                        {icon ? (
+                            <img src={icon} alt="" draggable={false} className="size-[70%] object-contain drop-shadow-md" />
+                        ) : (
+                            <span className="flex size-[70%] items-center justify-center rounded-[28%] bg-pill-fg/15 text-sm font-semibold text-pill-fg">
+                                {group.name.slice(0, 1).toUpperCase()}
+                            </span>
+                        )}
+                    </span>
+                </Button>
+            </IconSlot>
+
+            <RunningIndicator running={{ windows: windows.length, active }} />
+            <AnimatePresence>{menu && <BarMenu key={menu} title={group.name} items={items} />}</AnimatePresence>
+        </div>
+    );
+}
+
+/** Botón de sistema de la barra de tareas (Inicio, bandeja) con su nombre al pasar el puntero */
+function SystemButton({ label, size, mouseX, scale, onPress, children }: {
+    label: string;
+    size: number;
+    mouseX: MotionValue<number>;
+    scale: number;
+    onPress: () => void;
+    children: ReactNode;
+}) {
+    const { layout } = useContext(Bar);
+    return (
+        <div className="group relative flex flex-col items-center">
+            <span className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+                {label}
+            </span>
+            <IconSlot size={size} mouseX={mouseX} scale={scale}>
+                <Button
+                    variant="ghost"
+                    isIconOnly
+                    aria-label={label}
+                    onPress={onPress}
+                    className="size-full min-w-0 rounded-[28%] text-(--pill-fg) opacity-80 hover:bg-pill-fg/10 hover:opacity-100"
+                >
+                    {children}
+                </Button>
+            </IconSlot>
+        </div>
+    );
+}
+
 /**
  * Debajo del icono, como en la barra de tareas: un punto por ventana abierta (hasta 3) y, si
  * tiene la ventana activa, una raya más larga con el color de acento.
  */
 function RunningIndicator({ running }: { running?: RunningInfo }) {
+    const { layout } = useContext(Bar);
     const dots = running && !running.active ? Math.min(running.windows, 3) : 0;
     return (
-        <span aria-hidden className="pointer-events-none absolute -bottom-1.5 flex h-1 items-center gap-0.5">
+        <span aria-hidden className={`pointer-events-none absolute flex items-center gap-0.5 ${layout.indicator}`}>
             <span
-                className={`h-1 rounded-full bg-pill-accent transition-all duration-300 ${
-                    running?.active ? "w-4 opacity-100" : "w-0 opacity-0"
+                className={`${layout.activeLine} rounded-full bg-pill-accent transition-all duration-300 ${
+                    running?.active ? `${layout.activeOn} opacity-100` : `${layout.activeOff} opacity-0`
                 }`}
             />
             {Array.from({ length: dots }, (_, i) => (
@@ -213,18 +566,31 @@ function IconSlot({ size, mouseX, scale, children }: { size: number; mouseX: Mot
 }
 
 /**
- * Barra de apps fijadas en la parte inferior del monitor del dock: acceso directo a las
- * aplicaciones de uso diario. Se gestiona en Configuración › Apps (o con clic derecho).
+ * Barra de apps fijadas: acceso directo a las aplicaciones de uso diario. Se gestiona en
+ * Configuración › Apps (o con clic derecho). Vive en la parte inferior del monitor del dock o,
+ * como barra de tareas, en su propia ventana en el borde que se elija (`edge` y `align`).
  */
-export function AppBar() {
+export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, onStart, onTray }: {
+    edge?: TaskbarEdge;
+    align?: TaskbarAlign;
+    className?: string;
+    openPanel?: (section?: ScreenSection) => void;
+    /** Ventanas abiertas (solo la barra de tareas): las apps sin fijar salen tras las fijadas */
+    windows?: OpenWindow[];
+    /** Botones de Inicio y de la bandeja (solo la barra de tareas) */
+    onStart?: () => void;
+    onTray?: () => void;
+}) {
+    const layout = EDGES[edge];
+    const context = useMemo(() => ({ layout, align, openPanel }), [layout, align, openPanel]);
+    const open = useMemo(() => groupWindows(windows ?? []), [windows]);
     const pinned = useAppsStore((s) => s.pinned);
     const { visible, size, autoHide, magnify } = useAppsStore((s) => s.settings);
     useRunningApps(visible);
     const reducedMotion = useReducedMotion();
     const scale = reducedMotion ? 1 : MAGNIFY[magnify ?? "soft"];
-    // Posición X del cursor sobre la barra (Infinity = fuera): la usan los iconos para la lupa
+    // Posición del cursor a lo largo de la barra (Infinity = fuera): la usan los iconos para la lupa
     const mouseX = useMotionValue(Infinity);
-    const openPanel = useScreenPanelStore((s) => s.open);
     const [revealed, setRevealed] = useState(false);
     const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -245,42 +611,56 @@ export function AppBar() {
     };
 
     return (
-        <div className="pointer-events-none flex w-full justify-center pb-3">
+        <Bar.Provider value={context}>
+        <div className={`pointer-events-none flex ${layout.wrap} ${ALIGN[align]} ${layout.vertical ? "py-3" : "px-3"} ${className}`}>
             <AnimatePresence mode="wait" initial={false}>
                 {expanded ? (
                     <motion.div
                         key="bar"
                         data-interactive
-                        initial={{ y: 24, opacity: 0, scale: 0.96 }}
-                        animate={{ y: 0, opacity: 1, scale: 1 }}
-                        exit={{ y: 24, opacity: 0, scale: 0.96 }}
+                        initial={{ ...layout.enter, opacity: 0, scale: 0.96 }}
+                        animate={{ x: 0, y: 0, opacity: 1, scale: 1 }}
+                        exit={{ ...layout.enter, opacity: 0, scale: 0.96 }}
                         transition={{ type: "spring", duration: 0.45, bounce: 0.25 }}
                         onPointerEnter={autoHide ? reveal : undefined}
-                        onPointerMove={scale > 1 ? (e) => mouseX.set(e.clientX) : undefined}
+                        onPointerMove={scale > 1 ? (e) => mouseX.set(layout.vertical ? e.clientY : e.clientX) : undefined}
                         onPointerLeave={() => {
                             mouseX.set(Infinity);
                             if (autoHide) scheduleHide();
                         }}
-                        className="pill-scope pointer-events-auto flex items-end gap-1.5 rounded-[24px] text-(--pill-fg) border border-(--pill-border) pill-surface p-2 shadow-2xl shadow-black/40 backdrop-blur-xl"
+                        className={`pill-scope pointer-events-auto flex ${layout.bar} gap-1.5 rounded-[24px] text-(--pill-fg) border border-(--pill-border) pill-surface p-2 shadow-2xl shadow-black/40 backdrop-blur-xl`}
                     >
-                        {pinned.length === 0 && (
+                        {onStart && (
+                            <>
+                                <SystemButton label="Inicio" size={px} mouseX={mouseX} scale={scale} onPress={onStart}>
+                                    <LayoutGrid className="size-5" />
+                                </SystemButton>
+                                <span aria-hidden className={`${layout.separator} border-pill-fg/10`} />
+                            </>
+                        )}
+                        {pinned.length === 0 && open.length === 0 && (
                             <span className="px-3 text-xs text-(--pill-fg) opacity-60">Añade tus apps a la barra</span>
                         )}
                         {pinned.map((app) => (
                             <AppIcon key={app.id} app={app} size={px} mouseX={mouseX} scale={scale} />
                         ))}
+                        {open.map((group) => (
+                            <OpenAppIcon key={group.group} group={group} size={px} mouseX={mouseX} scale={scale} />
+                        ))}
 
-                        {pinned.length > 0 && <span aria-hidden className="mx-1 self-stretch border-l border-pill-fg/10" />}
+                        {pinned.length + open.length > 0 && <span aria-hidden className={`${layout.separator} border-pill-fg/10`} />}
+                        {onTray && (
+                            <SystemButton label="Bandeja del sistema" size={px} mouseX={mouseX} scale={scale} onPress={onTray}>
+                                <layout.trayIcon className="size-5" />
+                            </SystemButton>
+                        )}
                         {/* Configuración aquí y no arriba: deja más sitio a las píldoras (ver SettingsWidget) */}
                         <IconSlot size={px} mouseX={mouseX} scale={scale}>
                             <Button
                                 variant="ghost"
                                 isIconOnly
                                 aria-label="Configuración"
-                                onPress={() => {
-                                    useWidgetsStore.getState().close(); // cierra la píldora que estuviera abierta
-                                    openPanel();
-                                }}
+                                onPress={() => openPanel()}
                                 className="size-full min-w-0 rounded-[28%] text-(--pill-fg) opacity-60 hover:bg-pill-fg/10 hover:opacity-100"
                             >
                                 <Settings className="size-5" />
@@ -307,12 +687,13 @@ export function AppBar() {
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onPointerEnter={reveal}
-                        className="pointer-events-auto flex h-5 w-44 items-end justify-center pb-0.5"
+                        className={`pointer-events-auto flex ${layout.handle}`}
                     >
-                        <span className="h-1.5 w-24 rounded-full border border-(--pill-border) pill-surface backdrop-blur-xl" />
+                        <span className={`${layout.handleBar} rounded-full border border-(--pill-border) pill-surface backdrop-blur-xl`} />
                     </motion.div>
                 )}
             </AnimatePresence>
         </div>
+        </Bar.Provider>
     );
 }

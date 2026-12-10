@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { LayoutGroup } from "motion/react";
 import { NotificationIsland } from "@/components/NotificationIsland";
 import { ActivityIsland } from "@/components/ActivityIsland";
@@ -23,6 +24,10 @@ import { useThemeVars } from "@/hooks/useThemeVars";
 import { PILL_COMPONENTS } from "@/widgets/registry";
 import type { PillZone } from "@/widgets/pill-layout";
 import { useSettingsStore } from "@/stores/settings.store";
+import { isScreenSection, useScreenPanelStore } from "@/stores/screen-panel.store";
+import { useWidgetsStore } from "@/stores/widgets.store";
+import { useTaskbar } from "@/hooks/useTaskbar";
+import { useAppsStore } from "@/stores/apps.store";
 import { ScreenPanel } from "./components/ScreenPanel";
 import { IslandBoundary } from "./components/IslandBoundary";
 import { AppBar } from "./widgets/taskbar/AppBar";
@@ -36,6 +41,39 @@ function PillZoneList({ zone }: { zone: PillZone }) {
       const Widget = PILL_COMPONENTS[id];
       return <IslandBoundary key={id} name={id}><Widget /></IslandBoundary>;
     });
+}
+
+/**
+ * Barra de apps: aquí abajo, salvo que haga de barra de tareas en su propia ventana
+ * (Configuración › Barra de tareas). Hasta saberlo no se pinta, para que no aparezca y se vaya.
+ */
+function DockAppBar() {
+  const { available, state } = useTaskbar();
+
+  // La barra de tareas abre la configuración aquí, que es donde vive el panel
+  useEffect(
+    () =>
+      window.dockApi?.taskbar?.onOpenPanel((section) => {
+        useWidgetsStore.getState().close();
+        useScreenPanelStore.getState().open(isScreenSection(section) ? section : undefined);
+      }),
+    []
+  );
+
+  // "Fijar en la barra" desde una ventana abierta de la barra de tareas: las apps fijadas se
+  // guardan aquí (la barra solo las refleja)
+  useEffect(
+    () =>
+      window.dockApi?.onPinRequest?.((item) => {
+        if ((item.kind === "app" || item.kind === "file") && typeof item.target === "string" && typeof item.name === "string") {
+          useAppsStore.getState().pin({ kind: item.kind, target: item.target, name: item.name, icon: typeof item.icon === "string" ? item.icon : null });
+        }
+      }),
+    []
+  );
+
+  if (available && (!state || state.settings.enabled)) return null;
+  return <IslandBoundary name="app-bar"><AppBar /></IslandBoundary>;
 }
 
 function App() {
@@ -74,7 +112,7 @@ function App() {
         </div>
 
         {/* Barra de apps fijadas, en la parte inferior */}
-        <IslandBoundary name="app-bar"><AppBar /></IslandBoundary>
+        <DockAppBar />
 
         {/* Actividades en vivo debajo en el orden: una notificación siempre queda por encima */}
         <IslandBoundary name="activity-island"><ActivityIsland /></IslandBoundary>

@@ -49,6 +49,8 @@ _ = Task.Run(async () =>
         }
     }
     catch { }
+    // El dock se cerró (o murió): si había ocultado la barra de tareas de Windows, vuelve
+    TaskbarGuard.Restore();
     exit.Cancel();
 });
 
@@ -101,6 +103,7 @@ static void Dispatch(string module, string command)
         case "window": WindowMode.HandleCommand(command); break;
         case "apps": AppsMode.HandleCommand(command); break;
         case "clipboard": ClipboardMode.HandleCommand(command); break;
+        case "taskbar": TaskbarGuard.HandleCommand(command); break;
     }
 }
 

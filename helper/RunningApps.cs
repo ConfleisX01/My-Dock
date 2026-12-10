@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -12,6 +13,12 @@ using System.Text.Json;
 /// las ventanas cada segundo (la información de cada ventana se guarda: solo se consulta la nueva)
 /// y solo se avisa si algo cambió:
 ///   {"type":"running","apps":{"<target>":{"windows":2,"active":true}}}
+///
+/// Con la barra de tareas propia del dock ("windows on") también se informa de todas las
+/// ventanas que saldrían en la barra de tareas de Windows, en el orden en que se abrieron:
+///   {"type":"windows","windows":[{hwnd,title,appId,exe,name,pinned,active,minimized}]}
+/// `pinned` es el target de la app fijada a la que pertenece (o null). Y se puede actuar sobre
+/// una ventana concreta (ver WindowAction).
 ///
 /// Se ejecuta en el hilo STA de AppsMode (las API del shell lo exigen).
 /// </summary>
@@ -34,7 +41,29 @@ internal static class RunningApps
     private static string? _lastKey;
     private static long _lastPoll;
 
-    public static bool Watching => _matchers.Count > 0;
+    // Lista de ventanas para la barra de tareas propia
+    private static bool _listWindows;
+    private static string? _lastWindowsKey;
+    // Orden de llegada de cada ventana: la barra no las reordena al cambiar de ventana activa
+    private static readonly Dictionary<IntPtr, long> Arrival = [];
+    private static long _arrivals;
+    // Nombre de cada ejecutable (descripción del archivo)
+    private static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxWindows = 80;
+    private const int MaxTitle = 260;
+
+    public static bool Watching => _matchers.Count > 0 || _listWindows;
+
+    /// windows on|off: informar de todas las ventanas (solo con la barra de tareas propia)
+    public static void ListWindows(bool on)
+    {
+        _listWindows = on;
+        _lastWindowsKey = null;
+        if (on) Poll(force: true);
+    }
+
+    /// Tras actuar sobre una ventana: la próxima vuelta revisa ya, sin esperar al segundo
+    public static void PollSoon() => _lastPoll = 0;
 
     /// watch ["target", ...]: sustituye la lista de apps a vigilar
     public static void Watch(string json)
@@ -68,10 +97,12 @@ internal static class RunningApps
         var foreground = GetForegroundWindow();
         var state = new SortedDictionary<string, (int Windows, bool Active)>(StringComparer.Ordinal);
         var alive = new HashSet<IntPtr>();
+        var pinnedOf = new Dictionary<IntPtr, string>();
 
         foreach (var hwnd in windows)
         {
             alive.Add(hwnd);
+            if (!Arrival.ContainsKey(hwnd)) Arrival[hwnd] = _arrivals++;
             var info = Describe(hwnd);
             foreach (var m in _matchers)
             {
@@ -80,12 +111,16 @@ internal static class RunningApps
                 if (!match) continue;
                 var (count, active) = state.GetValueOrDefault(m.Target);
                 state[m.Target] = (count + 1, active || hwnd == foreground);
+                pinnedOf[hwnd] = m.Target;
                 break; // una ventana cuenta para una sola app
             }
         }
 
         // Ventanas que ya no existen: fuera de la caché
         foreach (var gone in WindowCache.Keys.Where(h => !alive.Contains(h)).ToList()) WindowCache.Remove(gone);
+        foreach (var gone in Arrival.Keys.Where(h => !alive.Contains(h)).ToList()) Arrival.Remove(gone);
+
+        if (_listWindows) EmitWindows(windows, foreground, pinnedOf);
 
         var key = string.Join("|", state.Select(kv => $"{kv.Key}:{kv.Value.Windows}:{kv.Value.Active}"));
         if (key == _lastKey) return;
@@ -96,6 +131,99 @@ internal static class RunningApps
             type = "running",
             apps = state.ToDictionary(kv => kv.Key, kv => new { windows = kv.Value.Windows, active = kv.Value.Active }),
         });
+    }
+
+    private static void EmitWindows(List<IntPtr> windows, IntPtr foreground, Dictionary<IntPtr, string> pinnedOf)
+    {
+        var list = windows
+            .OrderBy(h => Arrival.GetValueOrDefault(h))
+            .Take(MaxWindows)
+            .Select(hwnd =>
+            {
+                var info = Describe(hwnd);
+                var title = WindowTitle(hwnd);
+                var minimized = IsIconic(hwnd);
+                return new
+                {
+                    hwnd = hwnd.ToInt64().ToString(),
+                    title,
+                    appId = info.AppId,
+                    exe = info.Exe,
+                    name = AppName(info, title),
+                    pinned = pinnedOf.GetValueOrDefault(hwnd),
+                    // Tras minimizar, Windows puede seguir dándola como activa: minimizada nunca lo está
+                    active = hwnd == foreground && !minimized,
+                    minimized,
+                };
+            })
+            .ToList();
+
+        var key = string.Join("\n", list.Select(w => $"{w.hwnd}|{w.title}|{w.pinned}|{w.active}|{w.minimized}"));
+        if (key == _lastWindowsKey) return;
+        _lastWindowsKey = key;
+        Output.Emit(Source, new { type = "windows", windows = list });
+    }
+
+    private static string WindowTitle(IntPtr hwnd)
+    {
+        var text = new StringBuilder(MaxTitle + 1);
+        GetWindowText(hwnd, text, text.Capacity);
+        return text.ToString();
+    }
+
+    /// Nombre de la app de una ventana: la descripción de su ejecutable (como el Administrador de
+    /// tareas). Las apps de la Store van dentro de ApplicationFrameHost: su título es su nombre
+    private static string AppName(WindowInfo info, string title)
+    {
+        if (info.Exe is null) return title;
+        if (Path.GetFileName(info.Exe).Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) return title;
+        if (Names.TryGetValue(info.Exe, out var cached)) return cached;
+
+        string name;
+        try
+        {
+            var version = FileVersionInfo.GetVersionInfo(info.Exe);
+            name = new[] { version.FileDescription, version.ProductName }
+                .Select(n => n?.Trim())
+                .FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? Path.GetFileNameWithoutExtension(info.Exe);
+        }
+        catch
+        {
+            name = Path.GetFileNameWithoutExtension(info.Exe);
+        }
+        Names[info.Exe] = name;
+        return name;
+    }
+
+    // ---- Una ventana concreta (barra de tareas propia) ----
+
+    /// <summary>
+    /// activate: como un clic en la barra de tareas de Windows (al frente, o minimizarla si ya lo
+    /// estaba) · minimize · close (le pide cerrarse, como la X: puede preguntar si guardar).
+    /// Solo ventanas que saldrían en la barra de tareas: nunca una cualquiera del sistema.
+    /// </summary>
+    public static string WindowAction(string action, IntPtr hwnd)
+    {
+        if (!IsWindow(hwnd) || !IsTaskbarWindow(hwnd)) return "gone";
+        PollSoon();
+        switch (action)
+        {
+            case "activate":
+                if (GetForegroundWindow() == hwnd && !IsIconic(hwnd))
+                {
+                    ShowWindow(hwnd, SW_MINIMIZE);
+                    return "minimized";
+                }
+                return BringToFront(hwnd) ? "focused" : "failed";
+            case "minimize":
+                ShowWindow(hwnd, SW_MINIMIZE);
+                return "minimized";
+            case "close":
+                PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                return "closed";
+            default:
+                return "unknown";
+        }
     }
 
     // ---- Llevar al frente (clic en la barra de apps) ----
@@ -371,6 +499,7 @@ internal static class RunningApps
     // ---- Win32 ----
 
     private const int GW_OWNER = 4;
+    private const uint WM_CLOSE = 0x0010;
     private const int SW_MINIMIZE = 6;
     private const int SW_RESTORE = 9;
     private const int GWL_EXSTYLE = -20;
@@ -385,6 +514,9 @@ internal static class RunningApps
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, int cmd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

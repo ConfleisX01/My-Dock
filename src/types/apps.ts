@@ -33,3 +33,17 @@ export interface AppBarSettings {
     autoHide: boolean; // se reduce a una pestaña hasta que pasas el puntero
     magnify: AppBarMagnify;
 }
+
+/** Ventana abierta (barra de tareas propia; ver src-tauri/src/apps.rs). Sin rutas: Rust las guarda */
+export interface OpenWindow {
+    hwnd: string;
+    title: string;
+    name: string; // nombre de la app
+    group: string; // ventanas de la misma app comparten grupo
+    pinned: string | null; // target de la app fijada a la que pertenece
+    active: boolean;
+    minimized: boolean;
+    iconUrl: string | null;
+}
+
+export type WindowAction = "activate" | "minimize" | "close";

@@ -11,6 +11,10 @@
 //!  - SetWindowPos se llama aquí, no en el helper ("below"): así va en el hilo principal justo
 //!    después de quitar el "siempre encima" y tao no pierde la cuenta de en qué estado está.
 //!
+//! La barra de tareas propia (taskbar.rs) usa otro criterio (`Mode::Fullscreen`): como la de
+//! Windows, se queda encima de las ventanas normales y solo se aparta de una ventana en pantalla
+//! completa que la tape (un juego o un vídeo en su monitor).
+//!
 //! electron/keep-visible.cjs no se porta: main.cjs no lo usa (el dock sobrevive a Win+D por ir
 //! siempre encima y fuera de la barra de tareas, y eso ya lo hace la ventana de Tauri).
 
@@ -98,6 +102,15 @@ enum Decision {
     Keep,
 }
 
+/// Cuándo se aparta la ventana
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// El dock: detrás de la ventana activa si está en pantalla completa o tapa una isla
+    Islands,
+    /// La barra de tareas: solo detrás de una ventana en pantalla completa que la tape
+    Fullscreen,
+}
+
 #[derive(Default)]
 struct State {
     islands: Vec<Rect>,
@@ -106,7 +119,7 @@ struct State {
     behind_of: Option<isize>,
 }
 
-fn decide(state: &State, own_pid: u32) -> Decision {
+fn decide(state: &State, own_pid: u32, mode: Mode) -> Decision {
     let go_behind = match &state.foreground {
         // Nada activo, el escritorio, la barra de tareas o el propio dock
         None => false,
@@ -114,7 +127,10 @@ fn decide(state: &State, own_pid: u32) -> Decision {
         Some(fg) if fg.minimized || fg.cloaked || TRANSIENT_CLASSES.contains(&fg.class_name.as_str()) => {
             return Decision::Keep;
         }
-        Some(fg) => fg.fullscreen || state.islands.iter().any(|island| intersects(&fg.rect, island)),
+        Some(fg) => match mode {
+            Mode::Islands => fg.fullscreen || state.islands.iter().any(|island| intersects(&fg.rect, island)),
+            Mode::Fullscreen => fg.fullscreen && state.islands.iter().any(|island| intersects(&fg.rect, island)),
+        },
     };
 
     match (go_behind, state.behind_of) {
@@ -127,13 +143,14 @@ fn decide(state: &State, own_pid: u32) -> Decision {
 
 pub struct WindowLayer {
     own_pid: u32,
+    mode: Mode,
     state: Mutex<State>,
     window: OnceLock<WebviewWindow>,
 }
 
 /// Se suscribe al módulo "window" del helper; hay que llamarlo antes de `helper.start()`
-pub fn start(helper: &Arc<Helper>) -> Arc<WindowLayer> {
-    let layer = Arc::new(WindowLayer { own_pid: std::process::id(), state: Mutex::default(), window: OnceLock::new() });
+pub fn start(helper: &Arc<Helper>, mode: Mode) -> Arc<WindowLayer> {
+    let layer = Arc::new(WindowLayer { own_pid: std::process::id(), mode, state: Mutex::default(), window: OnceLock::new() });
     let l = Arc::clone(&layer);
     helper.on("window", move |msg| {
         if msg["type"] != "foreground" {
@@ -165,9 +182,16 @@ impl WindowLayer {
         self.apply(&mut state);
     }
 
+    /// Zona a proteger ya en píxeles físicos de pantalla (la barra de tareas: su ventana)
+    pub fn set_area(&self, area: Rect) {
+        let mut state = self.state.lock().unwrap();
+        state.islands = vec![area];
+        self.apply(&mut state);
+    }
+
     fn apply(&self, state: &mut State) {
         let Some(window) = self.window.get() else { return };
-        match decide(state, self.own_pid) {
+        match decide(state, self.own_pid, self.mode) {
             Decision::Keep => {}
             Decision::Behind(other) => {
                 state.behind_of = Some(other);
@@ -244,32 +268,48 @@ mod tests {
         let over_island = rect(0, 0, 800, 600);
 
         // Ventana normal que no toca las islas: encima
-        assert_eq!(decide(&with(Some(fg(1, "App", below_islands)), vec![island], None), ME), Decision::Keep);
+        assert_eq!(decide(&with(Some(fg(1, "App", below_islands)), vec![island], None), ME, Mode::Islands), Decision::Keep);
         // Tapa una isla o está en pantalla completa: detrás de ella
-        assert_eq!(decide(&with(Some(fg(1, "App", over_island)), vec![island], None), ME), Decision::Behind(1));
+        assert_eq!(decide(&with(Some(fg(1, "App", over_island)), vec![island], None), ME, Mode::Islands), Decision::Behind(1));
         let mut full = fg(2, "Game", below_islands);
         full.fullscreen = true;
-        assert_eq!(decide(&with(Some(full.clone()), vec![], None), ME), Decision::Behind(2));
+        assert_eq!(decide(&with(Some(full.clone()), vec![], None), ME, Mode::Islands), Decision::Behind(2));
         // Ya está detrás de esa misma: nada; de otra: se recoloca
-        assert_eq!(decide(&with(Some(full.clone()), vec![], Some(2)), ME), Decision::Keep);
-        assert_eq!(decide(&with(Some(full), vec![], Some(1)), ME), Decision::Behind(2));
+        assert_eq!(decide(&with(Some(full.clone()), vec![], Some(2)), ME, Mode::Islands), Decision::Keep);
+        assert_eq!(decide(&with(Some(full), vec![], Some(1)), ME, Mode::Islands), Decision::Behind(2));
 
         // Se movió y ya no estorba, el escritorio, la barra de tareas, el propio dock o nada: encima
-        assert_eq!(decide(&with(Some(fg(1, "App", below_islands)), vec![island], Some(1)), ME), Decision::Front);
-        assert_eq!(decide(&with(Some(fg(3, "WorkerW", over_island)), vec![island], Some(1)), ME), Decision::Front);
-        assert_eq!(decide(&with(Some(fg(3, "Shell_TrayWnd", over_island)), vec![island], Some(1)), ME), Decision::Front);
+        assert_eq!(decide(&with(Some(fg(1, "App", below_islands)), vec![island], Some(1)), ME, Mode::Islands), Decision::Front);
+        assert_eq!(decide(&with(Some(fg(3, "WorkerW", over_island)), vec![island], Some(1)), ME, Mode::Islands), Decision::Front);
+        assert_eq!(decide(&with(Some(fg(3, "Shell_TrayWnd", over_island)), vec![island], Some(1)), ME, Mode::Islands), Decision::Front);
         let mut dock = fg(4, "Tauri Window", over_island);
         dock.pid = ME;
-        assert_eq!(decide(&with(Some(dock), vec![island], Some(1)), ME), Decision::Front);
-        assert_eq!(decide(&with(None, vec![island], Some(1)), ME), Decision::Front);
+        assert_eq!(decide(&with(Some(dock), vec![island], Some(1)), ME, Mode::Islands), Decision::Front);
+        assert_eq!(decide(&with(None, vec![island], Some(1)), ME, Mode::Islands), Decision::Front);
 
         // Estados de paso: Alt+Tab, minimizada u oculta (cloaked): no se toca nada
-        assert_eq!(decide(&with(Some(fg(5, "MultitaskingViewFrame", over_island)), vec![island], Some(1)), ME), Decision::Keep);
+        assert_eq!(decide(&with(Some(fg(5, "MultitaskingViewFrame", over_island)), vec![island], Some(1)), ME, Mode::Islands), Decision::Keep);
         let mut minimized = fg(1, "App", over_island);
         minimized.minimized = true;
-        assert_eq!(decide(&with(Some(minimized), vec![island], None), ME), Decision::Keep);
+        assert_eq!(decide(&with(Some(minimized), vec![island], None), ME, Mode::Islands), Decision::Keep);
         let mut cloaked = fg(1, "App", over_island);
         cloaked.cloaked = true;
-        assert_eq!(decide(&with(Some(cloaked), vec![island], Some(1)), ME), Decision::Keep);
+        assert_eq!(decide(&with(Some(cloaked), vec![island], Some(1)), ME, Mode::Islands), Decision::Keep);
+    }
+
+    #[test]
+    fn fullscreen_mode() {
+        let bar = rect(0, 1000, 1920, 80);
+        let other_monitor = rect(1920, 0, 1920, 1080);
+        // Una ventana normal (aunque la tape) no la aparta
+        assert_eq!(decide(&with(Some(fg(1, "App", rect(0, 0, 1920, 1080))), vec![bar], None), ME, Mode::Fullscreen), Decision::Keep);
+        // Pantalla completa en su monitor: detrás; en otro monitor: se queda encima
+        let mut game = fg(2, "Game", rect(0, 0, 1920, 1080));
+        game.fullscreen = true;
+        assert_eq!(decide(&with(Some(game.clone()), vec![bar], None), ME, Mode::Fullscreen), Decision::Behind(2));
+        game.rect = other_monitor;
+        assert_eq!(decide(&with(Some(game), vec![bar], None), ME, Mode::Fullscreen), Decision::Keep);
+        // Se cierra el juego: vuelve encima
+        assert_eq!(decide(&with(Some(fg(1, "App", rect(0, 0, 800, 600))), vec![bar], Some(2)), ME, Mode::Fullscreen), Decision::Front);
     }
 }

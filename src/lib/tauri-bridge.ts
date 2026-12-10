@@ -22,6 +22,16 @@ type Game = Awaited<ReturnType<DockApi["getGames"]>>[number];
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 
+/**
+ * Qué ventana es esta: el dock o la barra de tareas (src-tauri/src/taskbar.rs). Las dos cargan
+ * la misma página; main.tsx monta una cosa u otra.
+ */
+export function currentView(): "dock" | "taskbar" {
+    if (!isTauri) return "dock";
+    const internals = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__;
+    return internals?.metadata?.currentWindow?.label === "taskbar" ? "taskbar" : "dock";
+}
+
 // ---------------------------------------------------------------------------
 // Ajustes: lectura síncrona antes del primer render (sustituye a ipcRenderer.sendSync)
 // ---------------------------------------------------------------------------
@@ -112,8 +122,10 @@ function subscribe<T>(event: string, callback: (payload: T) => void, current?: (
 function install() {
     const stored = loadStore();
     const data = stored ?? new Map<string, string>();
-    // Si no se pudo leer, no se escribe: los valores por defecto pisarían los ajustes guardados
-    const writable = stored !== null;
+    // Si no se pudo leer, no se escribe: los valores por defecto pisarían los ajustes guardados.
+    // La barra de tareas tampoco: solo refleja lo que guarda el dock (si escribiera, una copia
+    // suya a destiempo podría pisar un cambio recién hecho en el dock, como una app fijada)
+    const writable = stored !== null && currentView() === "dock";
 
     const api: DockApi = {
         storage: {
@@ -126,6 +138,13 @@ function install() {
                 data.delete(String(key));
                 if (writable) void invoke("store_remove", { key: String(key) });
             },
+            // La otra ventana guardó algo: se actualiza la copia local antes de avisar
+            onChange: (callback) =>
+                subscribe<{ key: string; value: string | null }>("store:changed", ({ key, value }) => {
+                    if (value === null) data.delete(key);
+                    else data.set(key, value);
+                    callback(key, value);
+                }),
         },
 
         // Rust decide el click-through (ver src-tauri/src/click_through.rs)
@@ -171,6 +190,12 @@ function install() {
         watchApps: (targets) => void invoke("apps_watch", { targets }),
         activateApp: (item) => invoke("apps_activate", { item }),
         onAppsRunning: (callback) => subscribe("apps:running", callback),
+        // Barra de tareas propia: ventanas abiertas (src-tauri/src/apps.rs)
+        listWindows: (on) => invoke("apps_windows", { on }),
+        onWindows: (callback) => subscribe("apps:windows", callback),
+        windowAction: (action, hwnd) => invoke("apps_window", { action, hwnd }),
+        pinWindow: (hwnd) => invoke("apps_pin_window", { hwnd }),
+        onPinRequest: (callback) => subscribe("dock:pin", callback),
 
         // Historial del portapapeles (src-tauri/src/clipboard.rs), solo en memoria
         clipboard: {
@@ -214,6 +239,18 @@ function install() {
         launchGame: (id) => invoke("games_launch", { id: String(id) }),
         // Modo juego (src-tauri/src/game_mode.rs). Sin `current`: el estado inicial lo pide
         // useGameMode, que lo distingue de un evento (una partida que termina)
+        // Barra de tareas propia (src-tauri/src/taskbar.rs)
+        taskbar: {
+            get: () => invoke("taskbar_get"),
+            set: (patch) => invoke("taskbar_set", { patch }),
+            reserve: (thickness) => void invoke("taskbar_reserve", { thickness }),
+            onChange: (callback) => subscribe("dock:taskbar", callback),
+            openPanel: (section) => void invoke("dock_open_panel", { section: section ?? null }),
+            openStart: () => void invoke("taskbar_start"),
+            openTray: () => void invoke("taskbar_tray"),
+            onOpenPanel: (callback) => subscribe("dock:open-panel", callback),
+        },
+
         gameMode: {
             get: () => invoke("game_mode_get"),
             configure: (config) => invoke("game_mode_set", { config }),

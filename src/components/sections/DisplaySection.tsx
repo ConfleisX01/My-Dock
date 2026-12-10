@@ -2,18 +2,31 @@ import { Check, EyeOff, LayoutPanelTop, MonitorSmartphone, MoveRight, Power, Rot
 import { Button, Chip } from "@heroui/react";
 import { useDockDisplay } from "@/hooks/useDockDisplay";
 import type { DisplayFallback, DockDisplay } from "@/types/display";
+import type { TaskbarEdge } from "@/types/taskbar";
 import { SectionHeader } from "./SectionHeader";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
 const MAP_MAX_HEIGHT = 150;
 const MAP_MAX_WIDTH = 600;
 
+// Franja que marca dónde está la barra en el monitor que la tiene
+const MARKERS: Record<TaskbarEdge, string> = {
+    top: "inset-x-2 top-1.5 h-1",
+    bottom: "inset-x-2 bottom-1.5 h-1",
+    left: "inset-y-2 left-1.5 w-1",
+    right: "inset-y-2 right-1.5 w-1",
+};
+
 // Distribución de los monitores tal como la tiene Windows; se elige uno haciendo clic
-function DisplayMap({ displays, selectedId, currentId, onSelect }: {
+export function DisplayMap({ displays, selectedId, currentId, onSelect, marker = "top", subject = "Usar" }: {
     displays: DockDisplay[];
     selectedId: number | null;
     currentId: number | null;
     onSelect: (id: number) => void;
+    /** Borde donde se pinta la franja del monitor actual (la barra del dock va arriba) */
+    marker?: TaskbarEdge;
+    /** Verbo de la etiqueta de cada monitor ("Usar <monitor>") */
+    subject?: string;
 }) {
     const minX = Math.min(...displays.map((d) => d.bounds.x));
     const minY = Math.min(...displays.map((d) => d.bounds.y));
@@ -35,7 +48,7 @@ function DisplayMap({ displays, selectedId, currentId, onSelect }: {
                             key={d.id}
                             variant="ghost"
                             onPress={() => onSelect(d.id)}
-                            aria-label={`Usar ${d.label}`}
+                            aria-label={`${subject} ${d.label}`}
                             aria-pressed={selected}
                             className={`absolute h-auto min-w-0 flex-col justify-center gap-0.5 rounded-lg border-2 p-1 text-center transition-colors ${
                                 selected
@@ -49,8 +62,8 @@ function DisplayMap({ displays, selectedId, currentId, onSelect }: {
                                 height: d.bounds.height * scale - 6,
                             }}
                         >
-                            {/* Franja superior: dónde aparecería la barra del dock */}
-                            {here && <span className="absolute inset-x-2 top-1.5 h-1 rounded-full bg-pill-fg/70" />}
+                            {/* Franja: dónde aparecería la barra */}
+                            {here && <span className={`absolute ${MARKERS[marker]} rounded-full bg-pill-fg/70`} />}
                             <span className="text-xl font-semibold tabular-nums text-pill-fg/80">{i + 1}</span>
                             <span className="max-w-full truncate px-1 text-[10px] font-normal text-pill-fg/50">{d.label}</span>
                         </Button>

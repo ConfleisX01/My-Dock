@@ -10,7 +10,6 @@ use windows::Foundation::TypedEventHandler;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::core::{IInspectable, Ref};
 
-const DOCK: &str = "dock";
 
 fn read(settings: &UISettings) -> Option<String> {
     let c = settings.GetColorValue(UIColorType::Accent).ok()?;
@@ -44,7 +43,7 @@ pub fn start(app: AppHandle) -> Arc<Accent> {
             let mut last = last.lock().unwrap();
             if *last != color {
                 last.clone_from(&color);
-                let _ = app.emit_to(DOCK, "dock:accent", to_value(color));
+                let _ = app.emit("dock:accent", to_value(color));
             }
             Ok(())
         });

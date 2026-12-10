@@ -1,4 +1,4 @@
-import type { InstalledApp, PinnedApp, RunningInfo } from "@/types/apps";
+import type { InstalledApp, OpenWindow, PinnedApp, RunningInfo, WindowAction } from "@/types/apps";
 import type { DockDisplaySettings, DockDisplayState, DockLoginItem } from "@/types/display";
 import type { AudioSession, DockMediaState, MediaCommand, MediaTimeline, MediaVolume, PrivacyState, SystemStats } from "@/types/media";
 import type { DockNotification, NotificationsInfo, NotificationsStatus } from "@/types/notification";
@@ -7,6 +7,7 @@ import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
+import type { TaskbarSettings, TaskbarState } from "@/types/taskbar";
 
 /** API expuesta por electron/preload.cjs. */
 declare global {
@@ -16,6 +17,8 @@ declare global {
                 getItem: (key: string) => string | null;
                 setItem: (key: string, value: string) => void;
                 removeItem: (key: string) => void;
+                /** Otra ventana guardó `key` (value null = borrada). Solo Tauri: dock y barra de tareas */
+                onChange?: (callback: (key: string, value: string | null) => void) => () => void;
             };
             setIgnoreMouseEvents: (ignore: boolean) => void;
             requestFocus: (focus: boolean) => void;
@@ -71,6 +74,13 @@ declare global {
                 onError: (callback: (message: string) => void) => () => void;
             };
             onAppsRunning?: (callback: (running: Record<string, RunningInfo>) => void) => () => void;
+            /** Barra de tareas propia: ventanas abiertas (solo Tauri). Devuelve la lista actual */
+            listWindows?: (on: boolean) => Promise<OpenWindow[]>;
+            onWindows?: (callback: (windows: OpenWindow[]) => void) => () => void;
+            windowAction?: (action: WindowAction, hwnd: string) => Promise<{ ok: boolean; result: string }>;
+            /** Fija la app de una ventana: Rust se lo pide al dock (onPinRequest) */
+            pinWindow?: (hwnd: string) => Promise<boolean>;
+            onPinRequest?: (callback: (item: Omit<PinnedApp, "id">) => void) => () => void;
             getDisplay: () => Promise<DockDisplayState | null>;
             setDisplay: (patch: Partial<DockDisplaySettings>) => Promise<DockDisplayState | null>;
             onDisplay: (callback: (state: DockDisplayState) => void) => () => void;
@@ -87,6 +97,22 @@ declare global {
             setLoginItem: (openAtLogin: boolean) => Promise<DockLoginItem>;
             getGames: () => Promise<Game[]>;
             launchGame: (id: string) => Promise<void>; // id con la tienda delante ("steam:730")
+            /** Barra de tareas propia en su ventana (solo Tauri) */
+            taskbar?: {
+                get: () => Promise<TaskbarState>;
+                set: (patch: Partial<TaskbarSettings>) => Promise<TaskbarState>;
+                /** Grosor de la barra en píxeles CSS, para reservarlo (0 = nada) */
+                reserve: (thickness: number) => void;
+                onChange: (callback: (state: TaskbarState) => void) => () => void;
+                /** Desde la barra: abre la configuración en la ventana del dock */
+                openPanel: (section?: string) => void;
+                /** Botón de Inicio: abre o cierra el menú Inicio de Windows */
+                openStart: () => void;
+                /** Botón de la bandeja: la barra de Windows asoma con el foco en sus iconos */
+                openTray: () => void;
+                /** En el dock: la barra pidió abrir la configuración */
+                onOpenPanel: (callback: (section: string | null) => void) => () => void;
+            };
             /** Modo juego: detecta cuándo empiezas y terminas de jugar (solo Tauri) */
             gameMode?: {
                 get: () => Promise<GameModeState>;

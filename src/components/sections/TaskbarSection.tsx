@@ -1,0 +1,190 @@
+import { AlignCenter, Eye, EyeOff, LayoutPanelLeft, Maximize2, PanelBottom, Ruler, ZoomIn } from "lucide-react";
+import { Chip } from "@heroui/react";
+import { useDockDisplay } from "@/hooks/useDockDisplay";
+import { useTaskbar } from "@/hooks/useTaskbar";
+import { useAppsStore } from "@/stores/apps.store";
+import type { AppBarMagnify, AppBarSize } from "@/types/apps";
+import type { TaskbarAlign, TaskbarEdge } from "@/types/taskbar";
+import { DisplayMap } from "./DisplaySection";
+import { SectionHeader } from "./SectionHeader";
+import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
+
+/** Aspecto de la barra: vale tanto dentro del dock como de barra de tareas */
+function LookGroup() {
+    const settings = useAppsStore((s) => s.settings);
+    const setSettings = useAppsStore((s) => s.setSettings);
+
+    return (
+        <SettingsGroup title="Aspecto">
+            <SettingsRow label="Mostrar la barra" icon={PanelBottom}>
+                <SettingsSwitch label="Mostrar la barra de apps" isSelected={settings.visible} onChange={(visible) => setSettings({ visible })} />
+            </SettingsRow>
+            <SettingsRow label="Tamaño de los iconos" icon={Ruler} isDisabled={!settings.visible}>
+                <Segmented<AppBarSize>
+                    label="Tamaño de los iconos"
+                    value={settings.size}
+                    isDisabled={!settings.visible}
+                    onChange={(size) => setSettings({ size })}
+                    options={[
+                        { value: "sm", label: "Pequeño" },
+                        { value: "md", label: "Mediano" },
+                        { value: "lg", label: "Grande" },
+                    ]}
+                />
+            </SettingsRow>
+            <SettingsRow
+                label="Lupa"
+                hint="Los iconos cercanos al puntero crecen y los demás se apartan"
+                icon={ZoomIn}
+                isDisabled={!settings.visible}
+            >
+                <Segmented<AppBarMagnify>
+                    label="Lupa"
+                    value={settings.magnify}
+                    isDisabled={!settings.visible}
+                    onChange={(magnify) => setSettings({ magnify })}
+                    options={[
+                        { value: "off", label: "Sin lupa" },
+                        { value: "soft", label: "Suave" },
+                        { value: "strong", label: "Intensa" },
+                    ]}
+                />
+            </SettingsRow>
+            <SettingsRow
+                label="Ocultar automáticamente"
+                hint="Queda una pestaña fina; pasa el puntero por ella para mostrarla"
+                icon={Eye}
+                isDisabled={!settings.visible}
+            >
+                <SettingsSwitch
+                    label="Ocultar la barra automáticamente"
+                    isSelected={settings.autoHide}
+                    isDisabled={!settings.visible}
+                    onChange={(autoHide) => setSettings({ autoHide })}
+                />
+            </SettingsRow>
+        </SettingsGroup>
+    );
+}
+
+export function TaskbarSection() {
+    const { available, state, update } = useTaskbar();
+    const { state: display } = useDockDisplay();
+    const autoHide = useAppsStore((s) => s.settings.autoHide);
+
+    const header = (
+        <SectionHeader
+            title="Barra de tareas"
+            description="La barra de apps en cualquier monitor y borde, en lugar de la de Windows"
+            action={state?.windowsHidden ? <Chip size="sm" variant="soft">Barra de Windows oculta</Chip> : undefined}
+        />
+    );
+
+    if (!available) {
+        return (
+            <div className="flex flex-col gap-4">
+                {header}
+                <LookGroup />
+                <p className="text-center text-[10px] text-pill-fg/30">Usarla como barra de tareas solo está disponible en la versión con Tauri</p>
+            </div>
+        );
+    }
+    if (!state) return <p className="py-10 text-center text-xs text-pill-fg/40">Cargando…</p>;
+
+    const { settings, currentId } = state;
+    const off = !settings.enabled;
+    const vertical = settings.edge === "left" || settings.edge === "right";
+
+    return (
+        <div className="flex flex-col gap-4">
+            {header}
+
+            <SettingsGroup title="Barra de tareas">
+                <SettingsRow
+                    label="Usar como barra de tareas"
+                    hint="Saca la barra del dock a su propia ventana, en el monitor que elijas"
+                    icon={LayoutPanelLeft}
+                >
+                    <SettingsSwitch label="Usar la barra de apps como barra de tareas" isSelected={settings.enabled} onChange={(enabled) => void update({ enabled })} />
+                </SettingsRow>
+            </SettingsGroup>
+
+            {settings.enabled && display && display.displays.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-pill-fg/40">Monitor</p>
+                    <DisplayMap
+                        displays={display.displays}
+                        selectedId={settings.displayId ?? display.displays.find((d) => d.primary)?.id ?? null}
+                        currentId={currentId}
+                        marker={settings.edge}
+                        subject="Barra de tareas en"
+                        onSelect={(displayId) => void update({ displayId })}
+                    />
+                </div>
+            )}
+
+            <SettingsGroup title="Posición">
+                <SettingsRow label="Borde" icon={PanelBottom} isDisabled={off}>
+                    <Segmented<TaskbarEdge>
+                        label="Borde de la pantalla"
+                        value={settings.edge}
+                        isDisabled={off}
+                        onChange={(edge) => void update({ edge })}
+                        options={[
+                            { value: "bottom", label: "Abajo" },
+                            { value: "top", label: "Arriba" },
+                            { value: "left", label: "Izquierda" },
+                            { value: "right", label: "Derecha" },
+                        ]}
+                    />
+                </SettingsRow>
+                <SettingsRow label="Alineación" hint="Dónde se agrupan los iconos a lo largo del borde" icon={AlignCenter} isDisabled={off}>
+                    <Segmented<TaskbarAlign>
+                        label="Alineación de los iconos"
+                        value={settings.align}
+                        isDisabled={off}
+                        onChange={(align) => void update({ align })}
+                        options={[
+                            { value: "start", label: vertical ? "Arriba" : "Izquierda" },
+                            { value: "center", label: "Centro" },
+                            { value: "end", label: vertical ? "Abajo" : "Derecha" },
+                        ]}
+                    />
+                </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup title="Ventanas y barra de Windows">
+                <SettingsRow
+                    label="Ocultar la barra de Windows"
+                    hint="La de ese monitor; vuelve al cerrar el dock. Pone la de Windows en ocultación automática"
+                    icon={EyeOff}
+                    isDisabled={off}
+                >
+                    <SettingsSwitch
+                        label="Ocultar la barra de tareas de Windows"
+                        isSelected={settings.hideWindows}
+                        isDisabled={off}
+                        onChange={(hideWindows) => void update({ hideWindows })}
+                    />
+                </SettingsRow>
+                <SettingsRow
+                    label="Reservar espacio"
+                    hint={autoHide ? "No se reserva nada mientras la barra se oculta sola" : "Las ventanas maximizadas no se meten debajo de la barra"}
+                    icon={Maximize2}
+                    isDisabled={off || autoHide}
+                >
+                    <SettingsSwitch
+                        label="Reservar espacio para la barra"
+                        isSelected={settings.reserve}
+                        isDisabled={off || autoHide}
+                        onChange={(reserve) => void update({ reserve })}
+                    />
+                </SettingsRow>
+            </SettingsGroup>
+
+            <LookGroup />
+
+            <p className="text-center text-[10px] text-pill-fg/30">Las apps de la barra se eligen en Configuración › Apps</p>
+        </div>
+    );
+}

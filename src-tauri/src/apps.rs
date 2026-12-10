@@ -3,6 +3,10 @@
 //!
 //! Las peticiones al helper llevan un id (`req`) y la respuesta vuelve con el mismo id; cada una
 //! espera en un oneshot con un tiempo límite. Las apps abiertas llegan solas como "running".
+//!
+//! Para la barra de tareas propia (taskbar.rs) el helper informa además de todas las ventanas
+//! abiertas ("windows"): se reenvían a la UI como "apps:windows" con el icono de su app (se pide
+//! una vez por app) y sin la ruta del ejecutable, que solo usa Rust (para fijarla en la barra).
 
 use crate::helper::Helper;
 use serde_json::{Map, Value, json};
@@ -14,12 +18,15 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
-const DOCK: &str = "dock";
 const LIST_TTL: Duration = Duration::from_secs(10 * 60); // la lista de apps instaladas cambia poco
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const PINNED_ICON_SIZE: u32 = 96;
 pub const FILE_EXTENSIONS: [&str; 6] = ["exe", "lnk", "url", "appref-ms", "bat", "cmd"];
 const MAX_WATCHED: usize = 64;
+const MAX_WINDOWS: usize = 80;
+const WINDOW_ACTIONS: [&str; 3] = ["activate", "minimize", "close"];
+/// Las apps de la Store van dentro de este proceso: su icono sale de su AppUserModelID
+const FRAME_HOST: &str = "applicationframehost.exe";
 
 // --- Validación -----------------------------------------------------------------------------------
 
@@ -63,6 +70,109 @@ fn sanitize_running(apps: &Value) -> Value {
     Value::Object(out)
 }
 
+/// Texto que llega del helper, recortado y sin caracteres de control
+fn clean(text: &str, max: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// Ventana abierta según el helper (ya validada)
+#[derive(Clone, Debug, PartialEq)]
+struct OpenWindow {
+    hwnd: String,
+    title: String,
+    name: String,
+    app_id: Option<String>,
+    exe: Option<String>,
+    pinned: Option<String>,
+    active: bool,
+    minimized: bool,
+    /// Ventanas de la misma app (AppUserModelID o ejecutable) comparten grupo
+    group: String,
+}
+
+impl OpenWindow {
+    fn in_frame_host(&self) -> bool {
+        self.exe.as_deref().and_then(|e| Path::new(e).file_name()).is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(FRAME_HOST))
+    }
+
+    /// De dónde sacar el icono: el ejecutable o, en las apps de la Store, su AppUserModelID
+    fn icon_sources(&self) -> Vec<String> {
+        let by_id = self.app_id.as_ref().map(|id| format!("shell:AppsFolder\\{id}"));
+        let by_exe = self.exe.clone().filter(|_| !self.in_frame_host());
+        by_exe.into_iter().chain(by_id).collect()
+    }
+
+    /// Qué fijar en la barra para esta ventana
+    fn pin_item(&self) -> Option<Value> {
+        match (&self.app_id, &self.exe) {
+            (Some(id), _) if self.in_frame_host() || self.exe.is_none() => Some(json!({ "kind": "app", "target": id })),
+            (_, Some(exe)) => Some(json!({ "kind": "file", "target": exe })),
+            _ => None,
+        }
+    }
+}
+
+/// FNV-1a: id corto y estable del grupo (la UI no ve la ruta)
+fn group_id(key: &str) -> String {
+    let hash = key.to_lowercase().bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    format!("{hash:08x}")
+}
+
+fn sanitize_windows(list: &Value) -> Vec<OpenWindow> {
+    let Some(list) = list.as_array() else { return Vec::new() };
+    list.iter()
+        .take(MAX_WINDOWS)
+        .filter_map(|w| {
+            let hwnd = w["hwnd"].as_str().filter(|h| !h.is_empty() && h.len() <= 20 && h.bytes().all(|b| b.is_ascii_digit()))?;
+            let app_id = w["appId"].as_str().filter(|id| is_app_id(id)).map(str::to_owned);
+            let exe = w["exe"].as_str().filter(|e| e.len() <= 1024 && Path::new(e).is_absolute() && !has_forbidden(e, true)).map(str::to_owned);
+            let title = clean(w["title"].as_str().unwrap_or_default(), 260);
+            let name = clean(w["name"].as_str().unwrap_or_default(), 120);
+            let key = app_id.clone().or_else(|| exe.clone()).unwrap_or_else(|| format!("hwnd:{hwnd}"));
+            Some(OpenWindow {
+                hwnd: hwnd.to_owned(),
+                name: if name.is_empty() { title.clone() } else { name },
+                title,
+                app_id,
+                exe,
+                pinned: w["pinned"].as_str().filter(|t| is_watch_target(t)).map(str::to_owned),
+                active: w["active"].as_bool().unwrap_or(false),
+                minimized: w["minimized"].as_bool().unwrap_or(false),
+                group: group_id(&key),
+            })
+        })
+        .collect()
+}
+
+/// Lo que ve la UI (OpenWindow en src/types/apps.ts): sin rutas
+fn windows_json(list: &[OpenWindow], icons: &HashMap<String, Option<String>>) -> Value {
+    Value::Array(
+        list.iter()
+            .map(|w| {
+                json!({
+                    "hwnd": w.hwnd,
+                    "title": w.title,
+                    "name": w.name,
+                    "group": w.group,
+                    "pinned": w.pinned,
+                    "active": w.active,
+                    "minimized": w.minimized,
+                    "iconUrl": icons.get(&w.group).cloned().flatten(),
+                })
+            })
+            .collect(),
+    )
+}
+
+#[derive(Default)]
+struct Windows {
+    /// La barra de tareas pidió la lista (se repite si el helper se reinicia)
+    listing: bool,
+    list: Vec<OpenWindow>,
+    /// Icono de cada grupo (None = se está pidiendo o no tiene)
+    icons: HashMap<String, Option<String>>,
+}
+
 // --- Módulo ---------------------------------------------------------------------------------------
 
 pub struct Apps {
@@ -73,39 +183,51 @@ pub struct Apps {
     cache: tokio::sync::Mutex<Option<(Instant, Value)>>,
     /// Apps fijadas que se vigilan (se reenvían si el helper se reinicia)
     watched: Mutex<Vec<String>>,
+    windows: Mutex<Windows>,
+    /// Avisa a las ventanas de la app: (evento, datos)
+    emit: Box<dyn Fn(&'static str, Value) + Send + Sync>,
 }
 
 /// Se suscribe al módulo "apps" del helper; hay que llamarlo antes de `helper.start()`
 pub fn start(app: AppHandle, helper: &Arc<Helper>) -> Arc<Apps> {
-    start_with(helper, move |running| {
-        let _ = app.emit_to(DOCK, "apps:running", running);
+    start_with(helper, move |event, payload| {
+        let _ = app.emit(event, payload);
     })
 }
 
-/// Como `start`, pero `on_running` decide qué hacer con las apps abiertas (en los tests, sin app)
-fn start_with(helper: &Arc<Helper>, on_running: impl Fn(Value) + Send + Sync + 'static) -> Arc<Apps> {
+/// Como `start`, pero `emit` decide qué hacer con los avisos (en los tests, sin app)
+fn start_with(helper: &Arc<Helper>, emit: impl Fn(&'static str, Value) + Send + Sync + 'static) -> Arc<Apps> {
     let apps = Arc::new(Apps {
         helper: Arc::clone(helper),
         pending: Mutex::default(),
         cache: tokio::sync::Mutex::new(None),
         watched: Mutex::default(),
+        windows: Mutex::default(),
+        emit: Box::new(emit),
     });
     let a = Arc::clone(&apps);
-    helper.on("apps", move |msg| a.handle(&on_running, msg));
+    helper.on("apps", move |msg| a.handle(msg));
     apps
 }
 
 impl Apps {
-    fn handle(&self, on_running: &dyn Fn(Value), msg: &Value) {
+    fn handle(self: &Arc<Self>, msg: &Value) {
         if msg["type"] == "running" {
-            on_running(sanitize_running(&msg["apps"]));
+            (self.emit)("apps:running", sanitize_running(&msg["apps"]));
             return;
         }
-        // Helper (re)iniciado: vuelve a vigilar las apps fijadas
+        if msg["type"] == "windows" {
+            self.on_windows(sanitize_windows(&msg["windows"]));
+            return;
+        }
+        // Helper (re)iniciado: vuelve a vigilar las apps fijadas y, si la pedía, la lista de ventanas
         if msg["type"] == "status" && msg["status"] == "ready" {
             let watched = self.watched.lock().unwrap().clone();
             if !watched.is_empty() {
                 self.helper.send("apps", &format!("watch {}", json!(watched)));
+            }
+            if self.windows.lock().unwrap().listing {
+                self.helper.send("apps", "windows on");
             }
             return;
         }
@@ -208,6 +330,82 @@ impl Apps {
         json!({ "kind": "file", "target": target, "name": name, "icon": icon })
     }
 
+    // --- Ventanas abiertas (barra de tareas propia) ---
+
+    /// La barra de tareas empieza o deja de mostrar las ventanas abiertas
+    pub fn list_windows(&self, on: bool) {
+        let mut windows = self.windows.lock().unwrap();
+        windows.listing = on;
+        if !on {
+            windows.list.clear();
+        }
+        self.helper.send("apps", if on { "windows on" } else { "windows off" });
+    }
+
+    /// La lista actual (al abrir la barra, sin esperar al próximo cambio)
+    pub fn windows(&self) -> Value {
+        let windows = self.windows.lock().unwrap();
+        windows_json(&windows.list, &windows.icons)
+    }
+
+    fn on_windows(self: &Arc<Self>, list: Vec<OpenWindow>) {
+        let mut windows = self.windows.lock().unwrap();
+        let mut missing = Vec::new();
+        for w in &list {
+            if !windows.icons.contains_key(&w.group) {
+                windows.icons.insert(w.group.clone(), None);
+                missing.push((w.group.clone(), w.icon_sources()));
+            }
+        }
+        windows.list = list;
+        (self.emit)("apps:windows", windows_json(&windows.list, &windows.icons));
+        drop(windows);
+
+        // Iconos nuevos: uno por app, y al llegar se reenvía la lista
+        for (group, sources) in missing {
+            let apps = Arc::clone(self);
+            tauri::async_runtime::spawn(async move {
+                let mut icon = None;
+                for source in sources {
+                    if let Some(found) = apps.icon(&source).await.as_str() {
+                        icon = Some(found.to_owned());
+                        break;
+                    }
+                }
+                let Some(icon) = icon else { return };
+                let mut windows = apps.windows.lock().unwrap();
+                windows.icons.insert(group, Some(icon));
+                (apps.emit)("apps:windows", windows_json(&windows.list, &windows.icons));
+            });
+        }
+    }
+
+    fn find_window(&self, hwnd: &str) -> Option<OpenWindow> {
+        self.windows.lock().unwrap().list.iter().find(|w| w.hwnd == hwnd).cloned()
+    }
+
+    /// activate | minimize | close sobre una ventana de la lista (nunca otra cualquiera)
+    pub async fn window_action(&self, action: &str, hwnd: &str) -> Value {
+        if !WINDOW_ACTIONS.contains(&action) || self.find_window(hwnd).is_none() {
+            return json!({ "ok": false, "result": "invalid" });
+        }
+        let msg = self.request(&format!("window {{req}} {action} {hwnd}")).await;
+        let result = msg["result"].as_str().filter(|_| msg["type"] == "window").unwrap_or("failed");
+        json!({ "ok": matches!(result, "focused" | "minimized" | "closed"), "result": result })
+    }
+
+    /// Fijar en la barra la app de una ventana: se le pide al dock (es quien guarda las apps fijadas)
+    pub async fn pin_window(&self, hwnd: &str) -> bool {
+        let Some(window) = self.find_window(hwnd) else { return false };
+        let Some(mut item) = window.pin_item() else { return false };
+        let target = item["target"].as_str().unwrap_or_default().to_owned();
+        let parsing = if item["kind"] == "app" { format!("shell:AppsFolder\\{target}") } else { target };
+        item["name"] = json!(window.name);
+        item["icon"] = self.icon(&parsing).await;
+        (self.emit)("dock:pin", item);
+        true
+    }
+
     /// Clic en la barra: como la barra de tareas de Windows. Si ya está abierta, el helper la trae
     /// al frente (o la minimiza / pasa a su siguiente ventana); si no, se lanza.
     pub async fn activate(&self, item: &Value) -> Value {
@@ -284,6 +482,33 @@ mod tests {
         assert_eq!(sanitize_running(&json!("no")), json!({}));
     }
 
+    #[test]
+    fn open_windows() {
+        let list = json!([
+            { "hwnd": "1234", "title": "Documento\u{7}.txt - Bloc", "appId": null, "exe": "C:\\Windows\\notepad.exe", "name": "Bloc de notas", "pinned": null, "active": true, "minimized": false },
+            { "hwnd": "99", "title": "Calculadora", "appId": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "exe": "C:\\Windows\\System32\\ApplicationFrameHost.exe", "name": "Calculadora", "pinned": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "active": false, "minimized": true },
+            { "hwnd": "12a", "title": "hwnd no numérico" },
+            { "hwnd": "5", "title": "Otra libreta", "exe": "c:\\windows\\NOTEPAD.EXE", "name": "" },
+        ]);
+        let windows = sanitize_windows(&list);
+        assert_eq!(windows.len(), 3);
+        assert_eq!(windows[0].title, "Documento.txt - Bloc"); // sin caracteres de control
+        // Mismo ejecutable (sin distinguir mayúsculas): mismo grupo; sin nombre, el título
+        assert_eq!(windows[0].group, windows[2].group);
+        assert_eq!(windows[2].name, "Otra libreta");
+        // App de la Store: el icono y lo que se fija salen de su AppUserModelID, no del host
+        assert_eq!(windows[1].icon_sources(), ["shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"]);
+        assert_eq!(windows[1].pin_item().unwrap()["kind"], "app");
+        assert_eq!(windows[0].pin_item().unwrap(), json!({ "kind": "file", "target": "C:\\Windows\\notepad.exe" }));
+        // La UI no ve rutas ni ids de app; sí el icono si ya llegó
+        let icons = HashMap::from([(windows[0].group.clone(), Some("data:image/png;base64,x".to_string()))]);
+        let ui = windows_json(&windows, &icons);
+        assert!(ui[0].get("exe").is_none() && ui[0].get("appId").is_none());
+        assert_eq!(ui[0]["iconUrl"], "data:image/png;base64,x");
+        assert!(ui[1]["iconUrl"].is_null());
+        assert_eq!(ui[1]["pinned"], "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App");
+    }
+
     /// De punta a punta con el helper real (helper\bin, compilado con helper/build.ps1):
     ///   cargo test --lib -- --ignored --nocapture
     #[test]
@@ -295,7 +520,13 @@ mod tests {
         let helper = Helper::new(Some(exe));
         let running = Arc::new(Mutex::new(Vec::<Value>::new()));
         let sink = Arc::clone(&running);
-        let apps = start_with(&helper, move |r| sink.lock().unwrap().push(r));
+        let windows = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let windows_sink = Arc::clone(&windows);
+        let apps = start_with(&helper, move |event, payload| match event {
+            "apps:running" => sink.lock().unwrap().push(payload),
+            "apps:windows" => windows_sink.lock().unwrap().push(payload),
+            _ => {}
+        });
         helper.start();
 
         tauri::async_runtime::block_on(async {
@@ -326,6 +557,17 @@ mod tests {
         std::thread::sleep(Duration::from_secs(3));
         println!("running: {:?}", running.lock().unwrap().last());
         assert!(!running.lock().unwrap().is_empty(), "el helper no informó de las apps abiertas");
+
+        // Ventanas abiertas para la barra de tareas: alguna habrá (esta terminal, el editor...)
+        apps.list_windows(true);
+        std::thread::sleep(Duration::from_secs(3));
+        let last = windows.lock().unwrap().last().cloned().expect("el helper no informó de las ventanas");
+        for w in last.as_array().unwrap() {
+            println!("ventana: {} | {} | grupo {} | icono: {}", w["name"], w["title"], w["group"], w["iconUrl"].is_string());
+            assert!(w.get("exe").is_none(), "la ruta no debe llegar a la UI");
+        }
+        assert!(!last.as_array().unwrap().is_empty());
+        apps.list_windows(false);
 
         helper.stop();
     }

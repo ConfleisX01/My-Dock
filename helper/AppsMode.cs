@@ -12,6 +12,8 @@ using Windows.Storage.Streams;
 ///   list &lt;req&gt;                      -> todas las apps con un icono pequeño
 ///   icon &lt;req&gt; &lt;tamaño&gt; &lt;nombre&gt;   -> icono de un elemento del shell (shell:AppsFolder\id o ruta de archivo)
 ///   watch ["target", ...]              -> vigila qué apps fijadas están abiertas (ver RunningApps)
+///   windows on|off                     -> además, todas las ventanas de la barra de tareas
+///   window <req> <acción> <hwnd>       -> activate | minimize | close sobre una de ellas
 ///   focus &lt;req&gt; &lt;target&gt;           -> trae al frente la app (o minimiza / pasa a su siguiente ventana)
 /// Salida:
 ///   {"type":"list","req":"..","apps":[{"id":"..","name":"..","icon":"data:image/png;base64,.."}]}
@@ -88,6 +90,16 @@ internal static class AppsMode
             {
                 case "list":
                     Output.Emit(Source, new { type = "list", req, apps = ListApps() });
+                    break;
+
+                // windows on|off: lista de ventanas para la barra de tareas propia
+                case "windows" when parts.Length == 2:
+                    RunningApps.ListWindows(parts[1] == "on");
+                    break;
+
+                // window <req> <activate|minimize|close> <hwnd>
+                case "window" when parts.Length == 4 && long.TryParse(parts[3], out var hwnd):
+                    Output.Emit(Source, new { type = "window", req, result = RunningApps.WindowAction(parts[2], new IntPtr(hwnd)) });
                     break;
 
                 case "icon" when parts.Length == 4 && int.TryParse(parts[2], out var size):

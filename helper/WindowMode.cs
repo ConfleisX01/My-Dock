@@ -108,10 +108,13 @@ internal static class WindowMode
 
         DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int));
 
-        // Pantalla completa: la ventana cubre todo el monitor (no solo el área de trabajo, como al maximizar)
+        // Pantalla completa: la ventana cubre todo el monitor (no solo el área de trabajo, como al
+        // maximizar). Una ventana maximizada con barra de título no cuenta: con la barra de tareas
+        // en ocultación automática (o la del dock en su lugar) también cubre todo el monitor
         var fullscreen = false;
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-        if (GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref info))
+        var maximizedWindow = IsZoomed(hwnd) && (GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64() & WS_CAPTION) == WS_CAPTION;
+        if (!maximizedWindow && GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref info))
         {
             var m = info.rcMonitor;
             fullscreen = outer.Left <= m.Left && outer.Top <= m.Top && outer.Right >= m.Right && outer.Bottom >= m.Bottom;
@@ -161,6 +164,10 @@ internal static class WindowMode
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    private const int GWL_STYLE = -16;
+    private const long WS_CAPTION = 0x00C00000;
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);

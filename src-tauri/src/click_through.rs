@@ -10,6 +10,7 @@
 //! de ida y vuelta al hilo de la ventana en cada consulta.
 
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{Runtime, WebviewWindow};
@@ -36,12 +37,17 @@ impl Rect {
     }
 }
 
+/// Zonas interactivas de cada ventana (dock y barra de tareas), por su etiqueta
 #[derive(Default)]
-pub struct HitRegions(Mutex<Vec<Rect>>);
+pub struct HitRegions(Mutex<HashMap<String, Vec<Rect>>>);
 
 impl HitRegions {
-    pub fn set(&self, rects: Vec<Rect>) {
-        *self.0.lock().unwrap() = rects;
+    pub fn set(&self, label: &str, rects: Vec<Rect>) {
+        self.0.lock().unwrap().insert(label.to_string(), rects);
+    }
+
+    fn hit(&self, label: &str, x: f64, y: f64) -> bool {
+        self.0.lock().unwrap().get(label).is_some_and(|rects| rects.iter().any(|r| r.contains(x, y)))
     }
 }
 
@@ -73,6 +79,7 @@ pub fn start<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>) {
     };
     // HWND no es Send: se pasa como entero al hilo
     let raw = hwnd.0 as isize;
+    let label = window.label().to_string();
 
     std::thread::spawn(move || {
         let hwnd = HWND(raw as *mut _);
@@ -89,7 +96,7 @@ pub fn start<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>) {
             }
             let Some((x, y)) = cursor_in_window(hwnd) else { continue };
 
-            let inside = regions.0.lock().unwrap().iter().any(|r| r.contains(x, y));
+            let inside = regions.hit(&label, x, y);
             let ignore = !inside;
             if ignoring != Some(ignore) {
                 if window.set_ignore_cursor_events(ignore).is_ok() {
