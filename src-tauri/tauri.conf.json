@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "My Dock",
-  "version": "0.1.0",
-  "identifier": "com.mydock.app",
+  "productName": "My Dock Tauri",
+  "version": "../package.json",
+  "identifier": "com.mydock.tauri",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://127.0.0.1:5173",
@@ -20,12 +20,24 @@
     "targets": [
       "nsis"
     ],
+    "publisher": "ConfleisX01",
+    "shortDescription": "Dock de islas para Windows: notificaciones, multimedia y widgets",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Spanish"
+        ],
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
   }
 }
