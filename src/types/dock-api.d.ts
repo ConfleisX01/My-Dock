@@ -5,6 +5,7 @@ import type { DockNotification, NotificationsInfo, NotificationsStatus } from "@
 import type { ShortcutAction, ShortcutMap, ShortcutStatus } from "@/lib/shortcuts";
 import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
+import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 
 /** API expuesta por electron/preload.cjs. */
 declare global {
@@ -58,6 +59,15 @@ declare global {
                 remove: (id: string) => void;
                 clear: () => void;
                 onChange: (callback: (list: ClipItem[]) => void) => () => void;
+            };
+            hue?: {
+                setEnabled: (enabled: boolean) => void;
+                get: () => Promise<HueSnapshot | null>;
+                command: (command: HueCommand) => Promise<boolean>;
+                onStatus: (callback: (status: { status: HueStatus; message: string }) => void) => () => void;
+                onState: (callback: (state: HueState) => void) => () => void;
+                onCatalog: (callback: (catalog: HueCatalog) => void) => () => void;
+                onError: (callback: (message: string) => void) => () => void;
             };
             onAppsRunning?: (callback: (running: Record<string, RunningInfo>) => void) => () => void;
             getDisplay: () => Promise<DockDisplayState | null>;

@@ -8,6 +8,7 @@ import { useClickThrough } from "@/hooks/useClickThrough";
 import { useReminders } from "@/hooks/useReminders";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
 import { usePrivacy } from "@/hooks/usePrivacy";
+import { useHue } from "@/hooks/useHue";
 import { useTimer } from "@/hooks/useTimer";
 import { useDnd } from "@/hooks/useDnd";
 import { useIncomingNotifications } from "@/hooks/useIncomingNotifications";
@@ -55,6 +56,7 @@ function App() {
   useReminders();
   useCalendar();
   usePrivacy();
+  useHue();
   useClipboardHistory();
 
   return (

@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { CalendarWidget } from "./pill/CalendarWidget";
 import { ClipboardWidget } from "./pill/ClipboardWidget";
 import { ClockWidget } from "./pill/ClockWidget";
+import { HueWidget } from "./pill/HueWidget";
 import { LauncherWidget } from "./pill/LauncherWidget";
 import { NotificationsWidget } from "./pill/NotificationsWidget";
 import { PlayerWidget } from "./pill/PlayerWidget";
@@ -22,6 +23,7 @@ export const PILL_COMPONENTS: Record<string, ComponentType> = {
     system: SystemWidget,
     privacy: PrivacyWidget,
     player: PlayerWidget,
+    hue: HueWidget,
     launcher: LauncherWidget,
     productivity: ProductivityWidget,
     clipboard: ClipboardWidget,

@@ -68,6 +68,13 @@
     ],
     "extraResources": [
       {
+        "from": "hue",
+        "to": "hue",
+        "filter": [
+          "*.py"
+        ]
+      },
+      {
         "from": "helper/bin",
         "to": "helper",
         "filter": [

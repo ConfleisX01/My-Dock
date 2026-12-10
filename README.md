@@ -1,6 +1,6 @@
 # My Dock
 
-Dock de islas para Windows hecho con Electron + React: píldoras superiores (reloj, calendario, clima, sistema, música, juegos, productividad, portapapeles, notificaciones), barra de apps inferior, isla de actividad, isla de notificaciones y paleta de comandos (`Ctrl+Alt+Espacio`). Un helper nativo en .NET ([helper/](helper/)) lee notificaciones, multimedia, ventana activa, apps instaladas, portapapeles, privacidad y estadísticas del sistema.
+Dock de islas para Windows hecho con Electron + React: píldoras superiores (reloj, calendario, clima, sistema, música, luz Hue, juegos, productividad, portapapeles, notificaciones), barra de apps inferior, isla de actividad, isla de notificaciones y paleta de comandos (`Ctrl+Alt+Espacio`). Un helper nativo en .NET ([helper/](helper/)) lee notificaciones, multimedia, ventana activa, apps instaladas, portapapeles, privacidad y estadísticas del sistema.
 
 ![Barra superior con píldoras y barra de apps](docs/screenshots/dock.jpg)
 
@@ -97,6 +97,22 @@ Otras ayudas:
 - Cada módulo se puede ejecutar suelto para ver su salida: `helper\bin\NotificationHelper.exe --media` (también `--window`, `--apps`, `--clipboard`; sin argumentos, notificaciones). En modo suelto las órdenes van sin prefijo (`toggle`, `next`…) y el código de salida 2 significa permiso denegado.
 
 ---
+
+## Luz Philips Hue (Bluetooth)
+
+La píldora de la luz controla un foco Hue por Bluetooth, sin puente. **Solo aparece mientras el foco está conectado**: un servicio en Python lo busca, se reconecta solo si se corta (un corte breve no la oculta) y la píldora se esconde cuando deja de estar disponible. Abierta tiene encendido, brillo, colores y blancos, escenas (y guardar el color actual como escena propia), efectos del foco, animaciones, apagado programado, amanecer y modo dormir. Sobre la píldora, la rueda cambia el brillo y el clic central enciende o apaga.
+
+| Archivo | Qué hace |
+| --- | --- |
+| [hue/hue_controller.py](hue/hue_controller.py) | El controlador (`HueController`, escenas, efectos, animaciones); también se puede usar solo por consola (`python hue/hue_controller.py`) |
+| [hue/hue_service.py](hue/hue_service.py) | Envuelve el controlador y habla con el dock por líneas JSON (stdin/stdout); vigila la conexión |
+| [electron/hue.cjs](electron/hue.cjs) | Lanza el servicio, valida los comandos de la UI y lo reinicia si falla |
+
+- **Requisitos:** Python 3 en el `PATH` (o `py -3`; otro intérprete con la variable `MY_DOCK_PYTHON`) y `pip install HueBLE`. Sin ellos la píldora simplemente no aparece y la consola del dock dice qué falta.
+- **El foco** se elige con `ADDRESS` en [hue_controller.py](hue/hue_controller.py) (o `--address` al lanzar el servicio). Tiene que estar emparejado con Windows.
+- El servicio **solo corre con la píldora activada** en *Configuración › Widgets*; desactivarla libera el Bluetooth del foco (por ejemplo, para usar la app de Hue).
+- Las escenas propias se guardan en `%APPDATA%\my-dock\hue-scenes.json`.
+- Si la búsqueda no encuentra nunca el foco y la consola muestra `module 'winrt._winrt' has no attribute '_C_API'`, hay paquetes `winrt-*` de versiones mezcladas: actualiza el que falle (p. ej. `pip install -U winrt-Windows.Storage`).
 
 ## Hoja de ruta
 
