@@ -406,6 +406,26 @@ impl Apps {
         true
     }
 
+    /// Lo fijado en la barra de tareas de Windows, listo para fijar en la nuestra: los accesos
+    /// directos de su carpeta, por nombre. Las apps de la Store fijadas no dejan acceso directo
+    /// ahí (Windows las guarda en el registro) y no salen
+    pub async fn windows_pins(&self) -> Value {
+        let Some(appdata) = std::env::var_os("APPDATA") else { return json!([]) };
+        let folder = PathBuf::from(appdata).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+        let mut links: Vec<PathBuf> = std::fs::read_dir(&folder)
+            .map(|dir| dir.filter_map(Result::ok).map(|e| e.path()).filter(|p| is_launchable_file(p)).collect())
+            .unwrap_or_default();
+        links.sort();
+        let mut items = Vec::new();
+        for link in links.into_iter().take(MAX_WATCHED) {
+            let item = self.pinned_file(link).await;
+            if !item.is_null() {
+                items.push(item);
+            }
+        }
+        Value::Array(items)
+    }
+
     /// Clic en la barra: como la barra de tareas de Windows. Si ya está abierta, el helper la trae
     /// al frente (o la minimiza / pasa a su siguiente ventana); si no, se lanza.
     pub async fn activate(&self, item: &Value) -> Value {

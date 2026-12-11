@@ -39,8 +39,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::PtInRect;
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN, VK_MENU,
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromRect, MonitorFromWindow};
 use windows::Win32::UI::Shell::{
@@ -67,6 +68,8 @@ const PEEK_IDLE: Duration = Duration::from_millis(1500);
 /// Para que la barra de Windows se haya mostrado antes de pedirle el foco
 const PEEK_KEYS_DELAY: Duration = Duration::from_millis(120);
 const VK_B: VIRTUAL_KEY = VIRTUAL_KEY(0x42);
+const VK_D: VIRTUAL_KEY = VIRTUAL_KEY(0x44);
+const VK_S: VIRTUAL_KEY = VIRTUAL_KEY(0x53);
 /// Ventanas de la bandeja: con una de ellas activa se sigue usando
 const TRAY_CLASSES: [&str; 5] = [
     "Shell_TrayWnd",
@@ -350,6 +353,22 @@ fn press_keys(keys: &[VIRTUAL_KEY]) {
     unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
 }
 
+/// Batería del equipo: { present, percent, charging }. Sin batería (un sobremesa), present: false
+pub fn battery() -> Value {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut status) }.is_err() {
+        return json!({ "present": false });
+    }
+    // BatteryFlag 128 = sin batería; 255 = desconocido
+    let present = status.BatteryFlag != 128 && status.BatteryFlag != 255;
+    let percent = (status.BatteryLifePercent <= 100).then_some(status.BatteryLifePercent);
+    json!({
+        "present": present && percent.is_some(),
+        "percent": percent,
+        "charging": status.ACLineStatus == 1,
+    })
+}
+
 fn class_of(window: HWND) -> String {
     let mut buf = [0u16; 128];
     let len = unsafe { GetClassNameW(window, &mut buf) };
@@ -542,13 +561,28 @@ impl Taskbar {
     }
 
     /// Botón de Inicio: como pulsar la tecla Windows (abre o cierra el menú Inicio)
-    pub fn open_start(&self) {
-        press_keys(&[VK_LWIN]);
+    /// Botones de la barra que son atajos de Windows: Inicio (Win), búsqueda (Win+S) y mostrar
+    /// el escritorio (Win+D). false si la acción no existe
+    pub fn press(&self, action: &str) -> bool {
+        let keys: &[VIRTUAL_KEY] = match action {
+            "start" => &[VK_LWIN],
+            "search" => &[VK_LWIN, VK_S],
+            "desktop" => &[VK_LWIN, VK_D],
+            _ => return false,
+        };
+        press_keys(keys);
+        true
     }
 
-    /// Botón de la bandeja: la barra de Windows asoma con el foco en la bandeja (Win+B). La de
-    /// los iconos es siempre la del monitor principal. Si no estaba oculta, Win+B basta
-    pub fn open_tray(&self) {
+    /// Lo que solo está en la barra de Windows: la bandeja (Win+B pone el foco en sus iconos) y el
+    /// calendario del reloj (Win+Alt+D). La barra asoma con eso abierto y se oculta sola al dejar
+    /// de usarlo. Es siempre la del monitor principal. Si no estaba oculta, el atajo basta
+    pub fn peek(&self, what: &str) -> bool {
+        let keys: &'static [VIRTUAL_KEY] = match what {
+            "tray" => &[VK_LWIN, VK_B],
+            "clock" => &[VK_LWIN, VK_MENU, VK_D],
+            _ => return false,
+        };
         {
             let mut inner = self.inner.lock().unwrap();
             if inner.hidden_windows.is_some() {
@@ -557,13 +591,14 @@ impl Taskbar {
                 if let Ok(primary) = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) } {
                     let _ = unsafe { ShowWindow(primary, SW_SHOWNA) };
                 }
-                println!("[taskbar] la barra de Windows asoma para usar la bandeja");
+                println!("[taskbar] la barra de Windows asoma ({what})");
             }
         }
-        thread::spawn(|| {
+        thread::spawn(move || {
             thread::sleep(PEEK_KEYS_DELAY);
-            press_keys(&[VK_LWIN, VK_B]);
+            press_keys(keys);
         });
+        true
     }
 
     /// Al cerrar el dock (en el hilo principal): deja la barra de Windows y el área de trabajo

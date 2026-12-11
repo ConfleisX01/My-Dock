@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 
 /**
  * Prueba de concepto con Tauri (rama tauri-spike): implementa `window.dockApi` sobre Tauri.
@@ -196,6 +196,7 @@ function install() {
         windowAction: (action, hwnd) => invoke("apps_window", { action, hwnd }),
         pinWindow: (hwnd) => invoke("apps_pin_window", { hwnd }),
         onPinRequest: (callback) => subscribe("dock:pin", callback),
+        getWindowsPins: () => invoke("apps_windows_pins"),
 
         // Historial del portapapeles (src-tauri/src/clipboard.rs), solo en memoria
         clipboard: {
@@ -246,8 +247,12 @@ function install() {
             reserve: (thickness) => void invoke("taskbar_reserve", { thickness }),
             onChange: (callback) => subscribe("dock:taskbar", callback),
             openPanel: (section) => void invoke("dock_open_panel", { section: section ?? null }),
-            openStart: () => void invoke("taskbar_start"),
-            openTray: () => void invoke("taskbar_tray"),
+            press: (action) => void invoke("taskbar_press", { action }),
+            peek: (what) => void invoke("taskbar_peek", { what }),
+            battery: () => invoke("system_battery"),
+            // Directo de ventana a ventana: el orden no pasa por Rust
+            reorderPins: (ids) => void emitTo("dock", "dock:pins-order", ids),
+            onReorderPins: (callback) => subscribe("dock:pins-order", callback),
             onOpenPanel: (callback) => subscribe("dock:open-panel", callback),
         },
 

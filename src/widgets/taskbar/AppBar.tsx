@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
 import * as motion from "motion/react-client";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Minus, Pin, Plus, Settings, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Minus, Pin, Plus, Search, Settings, X, type LucideIcon } from "lucide-react";
 import { Button } from "@heroui/react";
 import { useAccent } from "@/components/notification/accent";
 import { belongsToApp } from "@/lib/app-badges";
@@ -17,9 +17,11 @@ import { useWidgetsStore } from "@/stores/widgets.store";
 import { useRunningApps } from "@/hooks/useRunningApps";
 import type { AppBarMagnify, OpenWindow, PinnedApp, RunningInfo, WindowAction } from "@/types/apps";
 import { SIZES } from "./bar-size";
+import { DesktopStrip, TaskbarBattery, TaskbarClock } from "./SystemItems";
+import { justDragged, useReorder } from "./useReorder";
 import type { DockNotification } from "@/types/notification";
 import type { ScreenSection } from "@/stores/screen-panel.store";
-import type { TaskbarAlign, TaskbarEdge } from "@/types/taskbar";
+import type { BatteryState, TaskbarAlign, TaskbarEdge } from "@/types/taskbar";
 
 
 /**
@@ -184,6 +186,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
 
     // Clic: al frente si ya está abierta (como la barra de tareas); el rebote, solo al lanzarla
     const activate = async () => {
+        if (justDragged()) return; // el clic de soltar tras arrastrarla
         const result = await activatePinned(app);
         if (!result.ok) setFailed((n) => n + 1);
         if (result.action === "launched") setLaunches((n) => n + 1);
@@ -340,7 +343,7 @@ function BarMenu({ title, items }: { title: string; items: MenuItem[] }) {
 
     return (
         // El posicionado (con translate) fuera del motion.div: su animación de escala lo pisaría
-        <div className={`absolute z-30 ${layout.popover} ${along}`}>
+        <div data-no-drag className={`absolute z-30 ${layout.popover} ${along}`}>
             <motion.div
                 data-interactive
                 initial={{ opacity: 0, scale: 0.95 }}
@@ -403,6 +406,9 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
     const active = windows.some((w) => w.active);
     const single = windows.length === 1;
     const label = single ? windows[0].title || group.name : group.name;
+    // Notificaciones de la app (por su nombre: sin fijar no hay destino con el que compararlas)
+    const all = useNotificationStore((s) => s.notifications);
+    const notifications = useMemo(() => all.filter((n) => belongsToApp(n, { target: "", name: group.name })), [all, group.name]);
 
     // Si se cierran ventanas hasta quedar una, la lista ya no hace falta
     const menu = single && requested === "windows" ? null : requested;
@@ -410,6 +416,7 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
     useEffect(() => () => clearTimeout(closeTimer.current), []);
 
     const press = () => {
+        if (justDragged()) return;
         if (single) windowAction("activate", windows[0].hwnd);
         else setMenu((m) => (m === "windows" ? null : "windows"));
     };
@@ -481,7 +488,10 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
                 <Button
                     variant="ghost"
                     isIconOnly
-                    aria-label={`${group.name}, ${single ? "1 ventana" : `${windows.length} ventanas`}${active ? ", en primer plano" : ""}`}
+                    aria-label={
+                        `${group.name}, ${single ? "1 ventana" : `${windows.length} ventanas`}${active ? ", en primer plano" : ""}` +
+                        (notifications.length ? `, ${notifications.length} ${notifications.length === 1 ? "notificación" : "notificaciones"}` : "")
+                    }
                     aria-haspopup={single ? undefined : "menu"}
                     onPress={press}
                     className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${
@@ -501,6 +511,9 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
             </IconSlot>
 
             <RunningIndicator running={{ windows: windows.length, active }} />
+            <AnimatePresence>
+                {notifications.length > 0 && !menu && <AppBadge key="badge" notifications={notifications} />}
+            </AnimatePresence>
             <AnimatePresence>{menu && <BarMenu key={menu} title={group.name} items={items} />}</AnimatePresence>
         </div>
     );
@@ -565,27 +578,55 @@ function IconSlot({ size, mouseX, scale, children }: { size: number; mouseX: Mot
     );
 }
 
+/** Lo que solo tiene la barra de tareas: botones de sistema y batería */
+export interface TaskbarSystem {
+    onStart: () => void;
+    onSearch: () => void;
+    onTray: () => void;
+    onClock: () => void;
+    onDesktop: () => void;
+    onBattery: () => void;
+    battery: BatteryState | null;
+}
+
+const reorderPinned = (ids: string[]) => useAppsStore.getState().reorder(ids);
+
+/** Envoltorio de un icono que se puede arrastrar para cambiarlo de sitio */
+function Draggable({ id, reorder, children }: { id: string; reorder: ReturnType<typeof useReorder>; children: ReactNode }) {
+    return (
+        <motion.div
+            ref={reorder.register(id)}
+            layout={reorder.dragging ? "position" : false} // los vecinos se apartan con suavidad
+            transition={{ type: "spring", duration: 0.3, bounce: 0.15 }}
+            onPointerDownCapture={reorder.start(id)}
+            className={`flex shrink-0 ${reorder.dragging === id ? "z-10 opacity-60" : ""}`}
+        >
+            {children}
+        </motion.div>
+    );
+}
+
 /**
  * Barra de apps fijadas: acceso directo a las aplicaciones de uso diario. Se gestiona en
  * Configuración › Apps (o con clic derecho). Vive en la parte inferior del monitor del dock o,
  * como barra de tareas, en su propia ventana en el borde que se elija (`edge` y `align`).
  */
-export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, onStart, onTray }: {
+export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, system, onReorder = reorderPinned }: {
     edge?: TaskbarEdge;
     align?: TaskbarAlign;
     className?: string;
     openPanel?: (section?: ScreenSection) => void;
     /** Ventanas abiertas (solo la barra de tareas): las apps sin fijar salen tras las fijadas */
     windows?: OpenWindow[];
-    /** Botones de Inicio y de la bandeja (solo la barra de tareas) */
-    onStart?: () => void;
-    onTray?: () => void;
+    /** Inicio, búsqueda, bandeja, reloj, batería y mostrar escritorio (solo la barra de tareas) */
+    system?: TaskbarSystem;
+    /** Nuevo orden de las apps fijadas tras arrastrar una (la barra de tareas se lo pasa al dock) */
+    onReorder?: (ids: string[]) => void;
 }) {
     const layout = EDGES[edge];
     const context = useMemo(() => ({ layout, align, openPanel }), [layout, align, openPanel]);
-    const open = useMemo(() => groupWindows(windows ?? []), [windows]);
     const pinned = useAppsStore((s) => s.pinned);
-    const { visible, size, autoHide, magnify } = useAppsStore((s) => s.settings);
+    const { visible, size, autoHide, magnify, search, clock, battery: showBattery, desktop } = useAppsStore((s) => s.settings);
     useRunningApps(visible);
     const reducedMotion = useReducedMotion();
     const scale = reducedMotion ? 1 : MAGNIFY[magnify ?? "soft"];
@@ -593,6 +634,19 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
     const mouseX = useMotionValue(Infinity);
     const [revealed, setRevealed] = useState(false);
     const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+    // Fijadas: el orden se guarda. Abiertas sin fijar: el que se les dé dura mientras sigan abiertas
+    const byId = useMemo(() => new Map(pinned.map((a) => [a.id, a])), [pinned]);
+    const pinnedKeys = useMemo(() => pinned.map((a) => a.id), [pinned]);
+    const pinnedDrag = useReorder(pinnedKeys, layout.vertical, onReorder);
+    const [openOrder, setOpenOrder] = useState<string[]>([]);
+    const open = useMemo(() => {
+        const rank = new Map(openOrder.map((k, i) => [k, i]));
+        return groupWindows(windows ?? []).sort((a, b) => (rank.get(a.group) ?? 1e9) - (rank.get(b.group) ?? 1e9));
+    }, [windows, openOrder]);
+    const byGroup = useMemo(() => new Map(open.map((g) => [g.group, g])), [open]);
+    const openKeys = useMemo(() => open.map((g) => g.group), [open]);
+    const openDrag = useReorder(openKeys, layout.vertical, setOpenOrder);
 
     useEffect(() => () => clearTimeout(hideTimer.current), []);
 
@@ -609,6 +663,9 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
         clearTimeout(hideTimer.current);
         hideTimer.current = setTimeout(() => setRevealed(false), HIDE_DELAY_MS);
     };
+
+    const separator = <span aria-hidden className={`${layout.separator} border-pill-fg/10`} />;
+    const battery = system?.battery?.present && showBattery ? system.battery : null;
 
     return (
         <Bar.Provider value={context}>
@@ -630,30 +687,40 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         }}
                         className={`pill-scope pointer-events-auto flex ${layout.bar} gap-1.5 rounded-[24px] text-(--pill-fg) border border-(--pill-border) pill-surface p-2 shadow-2xl shadow-black/40 backdrop-blur-xl`}
                     >
-                        {onStart && (
+                        {system && (
                             <>
-                                <SystemButton label="Inicio" size={px} mouseX={mouseX} scale={scale} onPress={onStart}>
+                                <SystemButton label="Inicio" size={px} mouseX={mouseX} scale={scale} onPress={system.onStart}>
                                     <LayoutGrid className="size-5" />
                                 </SystemButton>
-                                <span aria-hidden className={`${layout.separator} border-pill-fg/10`} />
+                                {search && (
+                                    <SystemButton label="Buscar" size={px} mouseX={mouseX} scale={scale} onPress={system.onSearch}>
+                                        <Search className="size-5" />
+                                    </SystemButton>
+                                )}
+                                {separator}
                             </>
                         )}
                         {pinned.length === 0 && open.length === 0 && (
                             <span className="px-3 text-xs text-(--pill-fg) opacity-60">Añade tus apps a la barra</span>
                         )}
-                        {pinned.map((app) => (
-                            <AppIcon key={app.id} app={app} size={px} mouseX={mouseX} scale={scale} />
-                        ))}
-                        {open.map((group) => (
-                            <OpenAppIcon key={group.group} group={group} size={px} mouseX={mouseX} scale={scale} />
-                        ))}
+                        {pinnedDrag.order.map((id) => {
+                            const app = byId.get(id);
+                            return app ? (
+                                <Draggable key={id} id={id} reorder={pinnedDrag}>
+                                    <AppIcon app={app} size={px} mouseX={mouseX} scale={scale} />
+                                </Draggable>
+                            ) : null;
+                        })}
+                        {openDrag.order.map((key) => {
+                            const group = byGroup.get(key);
+                            return group ? (
+                                <Draggable key={key} id={key} reorder={openDrag}>
+                                    <OpenAppIcon group={group} size={px} mouseX={mouseX} scale={scale} />
+                                </Draggable>
+                            ) : null;
+                        })}
 
-                        {pinned.length + open.length > 0 && <span aria-hidden className={`${layout.separator} border-pill-fg/10`} />}
-                        {onTray && (
-                            <SystemButton label="Bandeja del sistema" size={px} mouseX={mouseX} scale={scale} onPress={onTray}>
-                                <layout.trayIcon className="size-5" />
-                            </SystemButton>
-                        )}
+                        {pinned.length + open.length > 0 && separator}
                         {/* Configuración aquí y no arriba: deja más sitio a las píldoras (ver SettingsWidget) */}
                         <IconSlot size={px} mouseX={mouseX} scale={scale}>
                             <Button
@@ -677,6 +744,18 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                                 <Plus className="size-5" />
                             </Button>
                         </IconSlot>
+
+                        {system && (
+                            <>
+                                {separator}
+                                <SystemButton label="Bandeja del sistema" size={px} mouseX={mouseX} scale={scale} onPress={system.onTray}>
+                                    <layout.trayIcon className="size-5" />
+                                </SystemButton>
+                                {battery && <TaskbarBattery vertical={layout.vertical} tip={layout.tip} size={px} battery={battery} onPress={system.onBattery} />}
+                                {clock && <TaskbarClock vertical={layout.vertical} tip={layout.tip} size={px} onPress={system.onClock} />}
+                                {desktop && <DesktopStrip vertical={layout.vertical} tip={layout.tip} onPress={system.onDesktop} />}
+                            </>
+                        )}
                     </motion.div>
                 ) : (
                     // Oculta: una pestaña fina; pasar el puntero muestra la barra

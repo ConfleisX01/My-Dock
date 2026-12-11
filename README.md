@@ -306,6 +306,10 @@ La barra de apps hace de barra de tareas en su propia ventana ([taskbar.rs](src-
 - [x] Reservar espacio (appbar con `SHAppBarMessage`) para que las ventanas maximizadas no queden debajo. Solo se aparta de una ventana en pantalla completa en su monitor.
 - [x] Ventanas abiertas de las apps sin fijar ([RunningApps.cs](helper/RunningApps.cs)): clic para traerla o minimizarla, lista de ventanas si tiene varias, y fijar, minimizar o cerrar con clic derecho.
 - [x] Botón de Inicio (tecla Windows) y de la bandeja: la barra de Windows asoma con el foco en sus iconos (Win+B) y se oculta sola al dejar de usarla.
+- [x] Búsqueda (Win+S), reloj y fecha (clic: calendario y notificaciones de Windows, Win+Alt+D), batería si la hay y franja de *Mostrar escritorio* (Win+D) al final; cada uno se puede quitar en *Elementos* ([SystemItems.tsx](src/widgets/taskbar/SystemItems.tsx)).
+- [x] Arrastrar los iconos para reordenarlos ([useReorder.ts](src/widgets/taskbar/useReorder.ts)): el orden de las fijadas se guarda (también en el dock); el de las abiertas sin fijar dura mientras sigan abiertas.
+- [x] Contador de notificaciones también en las apps abiertas sin fijar (por el nombre de la app).
+- [x] Importar las apps fijadas en la barra de Windows (*Apps*): sus accesos directos de `User Pinned\TaskBar`. Las de la Store no dejan acceso directo ahí y no se importan.
 - [ ] Vistas previas de las ventanas (miniaturas de DWM) y listas de accesos (jump lists).
 - [ ] Barra en varios monitores a la vez.
 
@@ -324,3 +328,4 @@ La ventana de la barra no guarda ajustes: refleja lo que guarda el dock (evento 
 | 2026-12-09 | 3.3 | Modo juego en la versión con Tauri. La duración cuenta desde que se abrió el juego si fue hace menos de 3 min (la carga también es jugar) y, si termina por inactividad, hasta que dejó de ser la ventana activa. |
 | 2026-12-09 | 3.2 | Mezclador de volumen por app en la versión con Tauri. La lista se pide al abrirlo y cada 2 s mientras está abierto; tras mover una barra, durante 1,5 s manda el valor puesto a mano sobre el que llegue. |
 | 2026-12-09 | 3.9 | Barra de tareas propia en la versión con Tauri, en tres pasos: ventana propia con monitor, borde y alineación (y la barra de Windows oculta), ventanas abiertas y botones de Inicio y bandeja. Corregido de paso: una ventana maximizada ya no cuenta como pantalla completa (con la barra de Windows en ocultación automática cubre todo el monitor). |
+| 2026-12-10 | 3.9 | Barra de tareas: búsqueda, reloj y fecha, batería y mostrar escritorio; arrastrar para reordenar; contador de notificaciones en las apps sin fijar; importar las fijadas de la barra de Windows. Ideas tomadas de PixelPerch (MIT), sin copiar código. |

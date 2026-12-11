@@ -13,6 +13,17 @@ export interface TaskbarSettings {
     reserve: boolean; // las ventanas maximizadas no la tapan
 }
 
+/** Botones que son atajos de Windows */
+export type TaskbarPress = "start" | "search" | "desktop";
+/** Lo que está en la barra de Windows: asoma con ello abierto */
+export type TaskbarPeek = "tray" | "clock";
+
+export interface BatteryState {
+    present: boolean; // false en un equipo sin batería
+    percent?: number | null;
+    charging?: boolean;
+}
+
 export interface TaskbarState {
     settings: TaskbarSettings;
     currentId: number | null; // monitor donde está ahora (null = desactivada)

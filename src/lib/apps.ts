@@ -17,6 +17,17 @@ export async function pinFromFile() {
 }
 
 /**
+ * Fija lo que hay en la barra de tareas de Windows (sus accesos directos). Devuelve cuántas se
+ * añadieron (las que ya estaban no cuentan) o null si no se pudo leer.
+ */
+export async function importWindowsPins() {
+    const items = await window.dockApi?.getWindowsPins?.().catch(() => null);
+    if (!items) return null;
+    const { pin } = useAppsStore.getState();
+    return items.filter((item) => pin(item) !== null).length;
+}
+
+/**
  * Clic en una app de la barra: si ya está abierta, al frente (o se minimiza si ya lo estaba);
  * si no, se lanza. Con un preload antiguo, como antes: siempre lanzar.
  */

@@ -72,6 +72,15 @@ function DockAppBar() {
     []
   );
 
+  // La barra de tareas reordenó las apps fijadas arrastrándolas
+  useEffect(
+    () =>
+      window.dockApi?.taskbar?.onReorderPins((ids) => {
+        if (Array.isArray(ids)) useAppsStore.getState().reorder(ids.filter((id): id is string => typeof id === "string").slice(0, 64));
+      }),
+    []
+  );
+
   if (available && (!state || state.settings.enabled)) return null;
   return <IslandBoundary name="app-bar"><AppBar /></IslandBoundary>;
 }

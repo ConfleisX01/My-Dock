@@ -32,6 +32,11 @@ export interface AppBarSettings {
     size: AppBarSize;
     autoHide: boolean; // se reduce a una pestaña hasta que pasas el puntero
     magnify: AppBarMagnify;
+    // Solo como barra de tareas: botón de búsqueda, reloj, batería y franja de mostrar el escritorio
+    search: boolean;
+    clock: boolean;
+    battery: boolean;
+    desktop: boolean;
 }
 
 /** Ventana abierta (barra de tareas propia; ver src-tauri/src/apps.rs). Sin rutas: Rust las guarda */

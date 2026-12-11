@@ -1,9 +1,9 @@
-import { AlignCenter, Eye, EyeOff, LayoutPanelLeft, Maximize2, PanelBottom, Ruler, ZoomIn } from "lucide-react";
+import { AlignCenter, BatteryMedium, Clock, Eye, EyeOff, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, Ruler, Search, ZoomIn, type LucideIcon } from "lucide-react";
 import { Chip } from "@heroui/react";
 import { useDockDisplay } from "@/hooks/useDockDisplay";
 import { useTaskbar } from "@/hooks/useTaskbar";
 import { useAppsStore } from "@/stores/apps.store";
-import type { AppBarMagnify, AppBarSize } from "@/types/apps";
+import type { AppBarMagnify, AppBarSettings, AppBarSize } from "@/types/apps";
 import type { TaskbarAlign, TaskbarEdge } from "@/types/taskbar";
 import { DisplayMap } from "./DisplaySection";
 import { SectionHeader } from "./SectionHeader";
@@ -63,6 +63,35 @@ function LookGroup() {
                     onChange={(autoHide) => setSettings({ autoHide })}
                 />
             </SettingsRow>
+        </SettingsGroup>
+    );
+}
+
+type ItemKey = "search" | "clock" | "battery" | "desktop";
+
+const ITEMS: { key: ItemKey; label: string; hint: string; icon: LucideIcon }[] = [
+    { key: "search", label: "Buscar", hint: "Junto al botón de Inicio; abre la búsqueda de Windows", icon: Search },
+    { key: "clock", label: "Reloj y fecha", hint: "Clic: el calendario y las notificaciones de Windows", icon: Clock },
+    { key: "battery", label: "Batería", hint: "Solo si el equipo tiene. Clic: el ahorro de batería", icon: BatteryMedium },
+    { key: "desktop", label: "Mostrar escritorio", hint: "Una franja fina al final de la barra", icon: Monitor },
+];
+
+/** Qué lleva la barra de tareas además de las apps (se guarda con el resto de la barra de apps) */
+function ItemsGroup({ isDisabled }: { isDisabled: boolean }) {
+    const settings = useAppsStore((s) => s.settings);
+    const setSettings = useAppsStore((s) => s.setSettings);
+    return (
+        <SettingsGroup title="Elementos">
+            {ITEMS.map(({ key, label, hint, icon }) => (
+                <SettingsRow key={key} label={label} hint={hint} icon={icon} isDisabled={isDisabled}>
+                    <SettingsSwitch
+                        label={`Mostrar ${label.toLowerCase()} en la barra de tareas`}
+                        isSelected={settings[key]}
+                        isDisabled={isDisabled}
+                        onChange={(on) => setSettings({ [key]: on } as Partial<AppBarSettings>)}
+                    />
+                </SettingsRow>
+            ))}
         </SettingsGroup>
     );
 }
@@ -181,6 +210,8 @@ export function TaskbarSection() {
                     />
                 </SettingsRow>
             </SettingsGroup>
+
+            <ItemsGroup isDisabled={off} />
 
             <LookGroup />
 

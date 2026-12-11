@@ -7,7 +7,7 @@ import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
-import type { TaskbarSettings, TaskbarState } from "@/types/taskbar";
+import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState } from "@/types/taskbar";
 
 /** API expuesta por electron/preload.cjs. */
 declare global {
@@ -40,7 +40,7 @@ declare global {
             onAppIcon: (callback: (payload: { appId: string; icon: string }) => void) => () => void;
             onNotificationsStatus: (callback: (status: NotificationsStatus) => void) => () => void;
             openApp: (appId: string) => void;
-            openSettings: (page: "notifications" | "privacy" | "focus" | "microphone" | "camera") => void;
+            openSettings: (page: "notifications" | "privacy" | "focus" | "microphone" | "camera" | "battery") => void;
             registerHelperIdentity: () => Promise<{ ok: boolean; message: string }>;
             listApps: (refresh?: boolean) => Promise<{ ok: boolean; apps: InstalledApp[]; message?: string }>;
             getAppIcon: (id: string) => Promise<string | null>;
@@ -81,6 +81,8 @@ declare global {
             /** Fija la app de una ventana: Rust se lo pide al dock (onPinRequest) */
             pinWindow?: (hwnd: string) => Promise<boolean>;
             onPinRequest?: (callback: (item: Omit<PinnedApp, "id">) => void) => () => void;
+            /** Accesos directos fijados en la barra de Windows, listos para fijar (solo Tauri) */
+            getWindowsPins?: () => Promise<Omit<PinnedApp, "id">[]>;
             getDisplay: () => Promise<DockDisplayState | null>;
             setDisplay: (patch: Partial<DockDisplaySettings>) => Promise<DockDisplayState | null>;
             onDisplay: (callback: (state: DockDisplayState) => void) => () => void;
@@ -106,10 +108,15 @@ declare global {
                 onChange: (callback: (state: TaskbarState) => void) => () => void;
                 /** Desde la barra: abre la configuración en la ventana del dock */
                 openPanel: (section?: string) => void;
-                /** Botón de Inicio: abre o cierra el menú Inicio de Windows */
-                openStart: () => void;
-                /** Botón de la bandeja: la barra de Windows asoma con el foco en sus iconos */
-                openTray: () => void;
+                /** Botones que son atajos de Windows: Inicio, búsqueda, mostrar el escritorio */
+                press: (action: TaskbarPress) => void;
+                /** La barra de Windows asoma con la bandeja o el calendario del reloj */
+                peek: (what: TaskbarPeek) => void;
+                battery: () => Promise<BatteryState>;
+                /** Desde la barra: nuevo orden de las apps fijadas (lo guarda el dock) */
+                reorderPins: (ids: string[]) => void;
+                /** En el dock: la barra reordenó las apps fijadas */
+                onReorderPins: (callback: (ids: string[]) => void) => () => void;
                 /** En el dock: la barra pidió abrir la configuración */
                 onOpenPanel: (callback: (section: string | null) => void) => () => void;
             };

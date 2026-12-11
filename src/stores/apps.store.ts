@@ -10,6 +10,10 @@ export const DEFAULT_APP_BAR: AppBarSettings = {
     size: "md",
     autoHide: false,
     magnify: "soft",
+    search: true,
+    clock: true,
+    battery: true,
+    desktop: true,
 };
 
 interface AppsState {
@@ -19,6 +23,8 @@ interface AppsState {
     setIcon: (id: string, icon: string) => void;
     unpin: (id: string) => void;
     move: (id: string, dir: -1 | 1) => void;
+    /** Nuevo orden (ids); las que no estén en la lista se quedan al final */
+    reorder: (ids: string[]) => void;
     setSettings: (patch: Partial<AppBarSettings>) => void;
     // Apps fijadas abiertas, por target (no se guarda: lo informa el helper en vivo)
     running: Record<string, RunningInfo>;
@@ -54,6 +60,13 @@ export const useAppsStore = create<AppsState>()(
                     const pinned = [...s.pinned];
                     [pinned[i], pinned[j]] = [pinned[j], pinned[i]];
                     return { pinned };
+                }),
+
+            reorder: (ids) =>
+                set((s) => {
+                    const rank = new Map(ids.map((id, i) => [id, i]));
+                    const pinned = [...s.pinned].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+                    return pinned.every((p, i) => p === s.pinned[i]) ? s : { pinned };
                 }),
 
             setSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),

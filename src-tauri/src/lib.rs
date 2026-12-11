@@ -178,6 +178,7 @@ fn open_settings(page: String) {
         "focus" => "ms-settings:quiethours",
         "microphone" => "ms-settings:privacy-microphone",
         "camera" => "ms-settings:privacy-webcam",
+        "battery" => "ms-settings:batterysaver",
         _ => return,
     };
     let _ = Command::new("explorer.exe").arg(uri).spawn();
@@ -577,16 +578,28 @@ async fn taskbar_reserve(app: AppHandle, thickness: f64) {
     app.state::<Arc<Taskbar>>().set_reserve(thickness);
 }
 
-/// Botón de Inicio de la barra de tareas
+/// Botones de la barra de tareas que son atajos de Windows: start | search | desktop
 #[tauri::command]
-async fn taskbar_start(app: AppHandle) {
-    app.state::<Arc<Taskbar>>().open_start();
+async fn taskbar_press(app: AppHandle, action: String) -> bool {
+    app.state::<Arc<Taskbar>>().press(&action)
 }
 
-/// Botón de la bandeja: la barra de Windows asoma con el foco en sus iconos
+/// La barra de Windows asoma con la bandeja (tray) o el calendario del reloj (clock)
 #[tauri::command]
-async fn taskbar_tray(app: AppHandle) {
-    app.state::<Arc<Taskbar>>().open_tray();
+async fn taskbar_peek(app: AppHandle, what: String) -> bool {
+    app.state::<Arc<Taskbar>>().peek(&what)
+}
+
+/// Batería del equipo para la barra de tareas
+#[tauri::command]
+fn system_battery() -> Value {
+    taskbar::battery()
+}
+
+/// Apps fijadas en la barra de Windows, para importarlas (sus accesos directos)
+#[tauri::command]
+async fn apps_windows_pins(app: AppHandle) -> Value {
+    apps_module(&app).windows_pins().await
 }
 
 /// La barra de tareas abre la configuración del dock (en su ventana, que es donde vive el panel)
@@ -785,8 +798,10 @@ pub fn run() {
             taskbar_get,
             taskbar_set,
             taskbar_reserve,
-            taskbar_start,
-            taskbar_tray,
+            taskbar_press,
+            taskbar_peek,
+            system_battery,
+            apps_windows_pins,
             dock_open_panel,
             games_list,
             games_launch,

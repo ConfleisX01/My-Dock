@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, FilePlus2, LoaderCircle, Pin, RefreshCcw, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FilePlus2, LoaderCircle, Pin, RefreshCcw, Search, X } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
-import { pinFromFile, pinInstalledApp } from "@/lib/apps";
+import { importWindowsPins, pinFromFile, pinInstalledApp } from "@/lib/apps";
 import { useTrimmedIcon } from "@/lib/icon-trim";
 import { isPinned, useAppsStore } from "@/stores/apps.store";
 import type { InstalledApp } from "@/types/apps";
@@ -157,6 +157,41 @@ function InstalledApps() {
     );
 }
 
+/** Traer las apps fijadas en la barra de tareas de Windows (solo la versión con Tauri) */
+function ImportFromWindows() {
+    const [busy, setBusy] = useState(false);
+    const [result, setResult] = useState<string | null>(null);
+    if (!window.dockApi?.getWindowsPins) return null;
+
+    const run = async () => {
+        setBusy(true);
+        const added = await importWindowsPins();
+        setBusy(false);
+        setResult(
+            added === null
+                ? "No se pudo leer la barra de Windows"
+                : added === 0
+                  ? "No había nada nuevo que importar"
+                  : `${added} ${added === 1 ? "app importada" : "apps importadas"}`
+        );
+    };
+
+    return (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-pill-fg/5 px-3 py-2">
+            <div className="flex min-w-0 flex-col">
+                <span className="text-xs text-pill-fg/80">Importar de la barra de Windows</span>
+                <span className="text-[10px] text-pill-fg/40">
+                    {result ?? "Fija las mismas apps que tienes allí (las de la Store no se pueden leer)"}
+                </span>
+            </div>
+            <Button variant="secondary" size="sm" onPress={() => void run()} isDisabled={busy} className="h-7 shrink-0 gap-1.5 px-3 text-xs">
+                {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                Importar
+            </Button>
+        </div>
+    );
+}
+
 export function AppsSection() {
     const count = useAppsStore((s) => s.pinned.length);
 
@@ -176,6 +211,8 @@ export function AppsSection() {
             <SettingsGroup title="En la barra" action={<Chip size="sm" variant="soft">{count}</Chip>}>
                 <PinnedList />
             </SettingsGroup>
+
+            <ImportFromWindows />
 
             <InstalledApps />
 
