@@ -587,6 +587,8 @@ export interface TaskbarSystem {
     onDesktop: () => void;
     onBattery: () => void;
     battery: BatteryState | null;
+    /** Win+1…9 (solo la barra principal): posición desde 0 y si iba con Mayús */
+    onNumber?: (callback: (index: number, shift: boolean) => void) => () => void;
 }
 
 const reorderPinned = (ids: string[]) => useAppsStore.getState().reorder(ids);
@@ -611,7 +613,7 @@ function Draggable({ id, reorder, children }: { id: string; reorder: ReturnType<
  * Configuración › Apps (o con clic derecho). Vive en la parte inferior del monitor del dock o,
  * como barra de tareas, en su propia ventana en el borde que se elija (`edge` y `align`).
  */
-export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, system, onReorder = reorderPinned }: {
+export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, system, onReorder = reorderPinned, covered = false }: {
     edge?: TaskbarEdge;
     align?: TaskbarAlign;
     className?: string;
@@ -622,6 +624,8 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
     system?: TaskbarSystem;
     /** Nuevo orden de las apps fijadas tras arrastrar una (la barra de tareas se lo pasa al dock) */
     onReorder?: (ids: string[]) => void;
+    /** Una ventana la tapa (barra de tareas con "apartarse"): se esconde como con la ocultación automática */
+    covered?: boolean;
 }) {
     const layout = EDGES[edge];
     const context = useMemo(() => ({ layout, align, openPanel }), [layout, align, openPanel]);
@@ -648,12 +652,40 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
     const openKeys = useMemo(() => open.map((g) => g.group), [open]);
     const openDrag = useReorder(openKeys, layout.vertical, setOpenOrder);
 
+    // Win+1…9: la app en esa posición de la barra (fijadas y luego abiertas, en el orden que se ve)
+    const targets = useRef<{ pinned: PinnedApp[]; open: OpenGroup[] }>({ pinned: [], open: [] });
+    useEffect(() => {
+        targets.current = {
+            pinned: pinnedDrag.order.flatMap((id) => byId.get(id) ?? []),
+            open: openDrag.order.flatMap((key) => byGroup.get(key) ?? []),
+        };
+    });
+    const subscribeNumber = system?.onNumber;
+    useEffect(() => {
+        if (!subscribeNumber) return;
+        return subscribeNumber((index, shift) => {
+            const { pinned: apps, open: groups } = targets.current;
+            const app = apps[index];
+            if (app) {
+                void (shift ? launchPinned(app) : activatePinned(app));
+                return;
+            }
+            // Abierta sin fijar: con varias ventanas, cada pulsación pasa a la siguiente
+            const group = groups[index - apps.length];
+            if (!group || shift) return;
+            const at = group.windows.findIndex((w) => w.active);
+            windowAction("activate", group.windows[(at + 1) % group.windows.length].hwnd);
+        });
+    }, [subscribeNumber]);
+
     useEffect(() => () => clearTimeout(hideTimer.current), []);
 
     if (!visible) return null;
 
     const px = SIZES[size];
-    const expanded = !autoHide || revealed;
+    // Escondida (queda la pestaña) con la ocultación automática o mientras una ventana la tapa;
+    // con el puntero encima se queda a la vista
+    const expanded = !(autoHide || covered) || revealed;
 
     const reveal = () => {
         clearTimeout(hideTimer.current);
@@ -679,11 +711,11 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         animate={{ x: 0, y: 0, opacity: 1, scale: 1 }}
                         exit={{ ...layout.enter, opacity: 0, scale: 0.96 }}
                         transition={{ type: "spring", duration: 0.45, bounce: 0.25 }}
-                        onPointerEnter={autoHide ? reveal : undefined}
+                        onPointerEnter={reveal}
                         onPointerMove={scale > 1 ? (e) => mouseX.set(layout.vertical ? e.clientY : e.clientX) : undefined}
                         onPointerLeave={() => {
                             mouseX.set(Infinity);
-                            if (autoHide) scheduleHide();
+                            scheduleHide();
                         }}
                         className={`pill-scope pointer-events-auto flex ${layout.bar} gap-1.5 rounded-[24px] text-(--pill-fg) border border-(--pill-border) pill-surface p-2 shadow-2xl shadow-black/40 backdrop-blur-xl`}
                     >

@@ -21,7 +21,7 @@
 use crate::display::Rect;
 use crate::helper::Helper;
 use serde_json::Value;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos};
@@ -145,12 +145,13 @@ pub struct WindowLayer {
     own_pid: u32,
     mode: Mode,
     state: Mutex<State>,
-    window: OnceLock<WebviewWindow>,
+    /// La ventana a mover (la barra de tareas puede cerrarse y volver a crearse)
+    window: Mutex<Option<WebviewWindow>>,
 }
 
 /// Se suscribe al módulo "window" del helper; hay que llamarlo antes de `helper.start()`
 pub fn start(helper: &Arc<Helper>, mode: Mode) -> Arc<WindowLayer> {
-    let layer = Arc::new(WindowLayer { own_pid: std::process::id(), mode, state: Mutex::default(), window: OnceLock::new() });
+    let layer = Arc::new(WindowLayer { own_pid: std::process::id(), mode, state: Mutex::default(), window: Mutex::new(None) });
     let l = Arc::clone(&layer);
     helper.on("window", move |msg| {
         if msg["type"] != "foreground" {
@@ -164,17 +165,18 @@ pub fn start(helper: &Arc<Helper>, mode: Mode) -> Arc<WindowLayer> {
 }
 
 impl WindowLayer {
-    /// Con la ventana creada empieza a actuar (antes solo apunta la ventana activa)
+    /// Con la ventana creada empieza a actuar (antes solo apunta la ventana activa). Otra ventana
+    /// sustituye a la anterior: se empieza encima de todo
     pub fn attach(&self, window: WebviewWindow) {
-        if self.window.set(window).is_ok() {
-            let mut state = self.state.lock().unwrap();
-            self.apply(&mut state);
-        }
+        *self.window.lock().unwrap() = Some(window);
+        let mut state = self.state.lock().unwrap();
+        state.behind_of = None;
+        self.apply(&mut state);
     }
 
     /// Islas de la UI, en píxeles CSS relativos a la ventana
     pub fn set_islands(&self, rects: &Value) {
-        let Some(window) = self.window.get() else { return };
+        let Some(window) = self.window.lock().unwrap().clone() else { return };
         let (Ok(origin), Ok(scale)) = (window.inner_position(), window.scale_factor()) else { return };
         let islands = to_screen(rects, (origin.x, origin.y), scale);
         let mut state = self.state.lock().unwrap();
@@ -190,7 +192,7 @@ impl WindowLayer {
     }
 
     fn apply(&self, state: &mut State) {
-        let Some(window) = self.window.get() else { return };
+        let Some(window) = self.window.lock().unwrap().clone() else { return };
         match decide(state, self.own_pid, self.mode) {
             Decision::Keep => {}
             Decision::Behind(other) => {

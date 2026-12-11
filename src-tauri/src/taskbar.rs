@@ -14,6 +14,12 @@
 //!   <datos>/taskbar-restore.json) y el helper (TaskbarGuard.cs), que la devuelve si el dock
 //!   muere sin hacerlo. Si el Explorador se reinicia y la vuelve a mostrar, se oculta otra vez.
 //!
+//! - "En todos los monitores": una ventana más en cada uno de los demás monitores
+//!   ("taskbar-<id>"); la principal ("taskbar") sigue en el monitor elegido y es la de Win+1…9.
+//! - "Apartarse de las ventanas": la barra se esconde (queda la pestaña) mientras una ventana
+//!   maximizada o que la pise esté en su monitor; aquí solo se decide, la UI la esconde.
+//! - Win+1…9 (win_numbers.rs): abren las apps de la barra en su orden; los resuelve la UI.
+//!
 //! - Botones de Inicio y de la bandeja: Inicio pulsa la tecla Windows. La bandeja (los iconos
 //!   junto al reloj) solo existe en la barra de Windows, así que se la deja asomar un momento con
 //!   el foco en la bandeja (Win+B) y se vuelve a ocultar cuando ya no se usa.
@@ -32,12 +38,15 @@ use crate::paths;
 use crate::window_layer::{self, WindowLayer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use crate::win_numbers::WinNumbers;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::PtInRect;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -49,16 +58,18 @@ use windows::Win32::UI::Shell::{
     APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect, IsWindow, IsWindowVisible,
-    SW_HIDE, SW_SHOWNA, ShowWindow, WM_APP,
+    EnumWindows, FindWindowExW, FindWindowW, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SW_HIDE, SW_SHOWNA,
+    ShowWindow, WM_APP, WS_EX_TOOLWINDOW,
 };
-use windows::core::w;
+use windows::core::{BOOL, w};
 
 pub const LABEL: &str = "taskbar";
 
-const POLL: Duration = Duration::from_millis(500);
+/// Cada cuánto se revisa todo (pantallas, barra de Windows, ventanas que la tapan)
+const POLL: Duration = Duration::from_millis(250);
 /// Cada cuántas vueltas se le recuerda al helper que vigile (por si se reinició)
-const GUARD_EVERY: u32 = 10;
+const GUARD_EVERY: u32 = 20;
 const REAPPLY: Duration = Duration::from_millis(50);
 /// Al cerrar, lo más que se espera al candado (el helper la devuelve si no se consigue)
 const SHUTDOWN_WAIT: Duration = Duration::from_millis(1500);
@@ -86,6 +97,21 @@ const THICKNESS_SIDE: f64 = 400.0;
 /// Lo más que se deja reservar (píxeles CSS)
 const MAX_RESERVE: f64 = 160.0;
 const ABS_AUTOHIDE: u32 = 0x1;
+/// Ventanas que no cuentan para apartarse: el escritorio, las barras de Windows y la interfaz
+/// pasajera del sistema (menú Inicio, búsqueda, Alt+Tab...)
+const NOT_WINDOWS: [&str; 11] = [
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Windows.UI.Core.CoreWindow",
+    "XamlExplorerHostIslandWindow",
+    "MultitaskingViewFrame",
+    "ForegroundStaging",
+    "TaskListThumbnailWnd",
+    "NotifyIconOverflowWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+];
 /// Mensaje con el que el Explorador avisaría a la appbar (no se usa: la posición se revisa sola)
 const APPBAR_CALLBACK: u32 = WM_APP + 0x51;
 
@@ -114,6 +140,17 @@ pub enum Align {
     End,
 }
 
+/// Cuándo se aparta la barra de las ventanas
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Dodge {
+    Off,
+    /// Con una ventana maximizada en su monitor
+    Maximized,
+    /// Con una ventana encima de la franja de la barra
+    Overlap,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -128,6 +165,11 @@ pub struct Settings {
     pub hide_windows: bool,
     /// Que las ventanas maximizadas no la tapen
     pub reserve: bool,
+    /// Una barra en cada monitor (la principal, en el elegido)
+    pub all_monitors: bool,
+    pub dodge: Dodge,
+    /// Win+1…9 abren las apps de la barra
+    pub hotkeys: bool,
 }
 
 impl Default for Settings {
@@ -140,6 +182,9 @@ impl Default for Settings {
             align: Align::Center,
             hide_windows: true,
             reserve: true,
+            all_monitors: false,
+            dodge: Dodge::Off,
+            hotkeys: true,
         }
     }
 }
@@ -168,6 +213,15 @@ impl Settings {
         }
         if let Some(value) = patch.get("reserve").and_then(Value::as_bool) {
             next.reserve = value;
+        }
+        if let Some(value) = patch.get("allMonitors").and_then(Value::as_bool) {
+            next.all_monitors = value;
+        }
+        if let Some(dodge) = patch.get("dodge").and_then(|v| Dodge::deserialize(v).ok()) {
+            next.dodge = dodge;
+        }
+        if let Some(value) = patch.get("hotkeys").and_then(Value::as_bool) {
+            next.hotkeys = value;
         }
         next
     }
@@ -241,6 +295,112 @@ fn window_area(monitor: &Monitor, settings: &Settings, reserved: Option<&Reserve
     strip(base, settings.edge, css(thickness, monitor.scale))
 }
 
+/// ¿Es la ventana de una barra (la principal o la de otro monitor)?
+pub fn is_bar(label: &str) -> bool {
+    label == LABEL || label.starts_with("taskbar-")
+}
+
+/// Las barras que tocan, (etiqueta, monitor): la principal en el monitor elegido y, con "en todos
+/// los monitores", una en cada uno de los demás. Ninguna si está desactivada
+fn bars(monitors: &[Monitor], settings: &Settings) -> Vec<(String, Monitor)> {
+    if !settings.enabled {
+        return Vec::new();
+    }
+    let Some(main) = target(monitors, settings) else { return Vec::new() };
+    let mut list = vec![(LABEL.to_string(), main.clone())];
+    if settings.all_monitors {
+        list.extend(monitors.iter().filter(|m| m.id != main.id).map(|m| (format!("{LABEL}-{}", m.id), m.clone())));
+    }
+    list
+}
+
+/// Ventana a la vista, para saber si tapa la barra
+#[derive(Clone, Copy, Debug)]
+struct Seen {
+    rect: Rect,
+    maximized: bool,
+}
+
+fn intersects(a: &Rect, b: &Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+/// Franja que ocupa la barra sin lupa (`bar_css`: su grosor en píxeles CSS) a lo largo del borde
+fn bar_strip(monitor: &Monitor, settings: &Settings, bar_css: f64) -> Rect {
+    let base = if settings.hide_windows { monitor.bounds } else { monitor.work_area };
+    strip(base, settings.edge, css(bar_css, monitor.scale))
+}
+
+/// ¿Hay que apartar la barra de `monitor`? `bar`: la franja que ocupa
+fn is_covered(dodge: Dodge, monitor: &Monitor, bar: Rect, windows: &[Seen]) -> bool {
+    let on_monitor = |r: &Rect| {
+        let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
+        let b = monitor.bounds;
+        cx >= b.x && cx < b.x + b.width && cy >= b.y && cy < b.y + b.height
+    };
+    match dodge {
+        Dodge::Off => false,
+        Dodge::Maximized => windows.iter().any(|w| w.maximized && on_monitor(&w.rect)),
+        Dodge::Overlap => windows.iter().any(|w| intersects(&w.rect, &bar)),
+    }
+}
+
+/// Una ventana de app a la vista (como las de Alt+Tab): visible, sin minimizar ni esconder, sin
+/// dueña y que no sea del dock ni del sistema
+fn seen(h: HWND, own_pid: u32) -> Option<Seen> {
+    unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+            return None;
+        }
+        if GetWindow(h, GW_OWNER).is_ok_and(|owner| !owner.0.is_null()) {
+            return None;
+        }
+        if (GetWindowLongW(h, GWL_EXSTYLE) as u32) & WS_EX_TOOLWINDOW.0 != 0 {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == own_pid {
+            return None;
+        }
+        // Escondida por el sistema (otro escritorio virtual, apps de la Store suspendidas)
+        let mut cloaked = 0u32;
+        let ok = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), size_of::<u32>() as u32).is_ok();
+        if ok && cloaked != 0 {
+            return None;
+        }
+        if NOT_WINDOWS.contains(&class_of(h).as_str()) {
+            return None;
+        }
+        // Lo que se ve, sin los bordes invisibles (una maximizada en el monitor de al lado
+        // asomaría 8 px a este)
+        let mut r = RECT::default();
+        let framed = DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&mut r as *mut RECT).cast(), size_of::<RECT>() as u32).is_ok();
+        if !framed {
+            GetWindowRect(h, &mut r).ok()?;
+        }
+        if r.right <= r.left || r.bottom <= r.top {
+            return None;
+        }
+        let rect = Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top };
+        Some(Seen { rect, maximized: IsZoomed(h).as_bool() })
+    }
+}
+
+fn windows_on_screen(own_pid: u32) -> Vec<Seen> {
+    unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
+        // lp es el &mut Vec de abajo, vivo durante la llamada
+        let list = unsafe { &mut *(lp.0 as *mut Vec<isize>) };
+        list.push(raw(h));
+        BOOL(1)
+    }
+    let mut all: Vec<isize> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut Vec<isize> as isize));
+    }
+    all.into_iter().filter_map(|h| seen(hwnd(h), own_pid)).collect()
+}
+
 // --- Barra de tareas de Windows ----------------------------------------------------------------
 
 fn raw(hwnd: HWND) -> isize {
@@ -279,6 +439,17 @@ fn windows_taskbars() -> Vec<HWND> {
 fn windows_taskbar_on(monitor: &Monitor) -> Option<HWND> {
     let wanted = unsafe { MonitorFromRect(&win_rect(monitor.bounds), MONITOR_DEFAULTTONEAREST) };
     windows_taskbars().into_iter().find(|&h| unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) } == wanted)
+}
+
+/// Las barras de Windows de esos monitores, sin repetir
+fn windows_taskbars_on(monitors: &[&Monitor]) -> Vec<isize> {
+    let mut list = Vec::new();
+    for h in monitors.iter().filter_map(|m| windows_taskbar_on(m)).map(raw) {
+        if !list.contains(&h) {
+            list.push(h);
+        }
+    }
+    list
 }
 
 fn appbar_data(window: HWND) -> APPBARDATA {
@@ -412,23 +583,29 @@ struct Reserved {
 
 struct Inner {
     settings: Settings,
-    /// Monitor donde está la barra ahora
+    /// Monitor de la barra principal ahora
     current: Option<u32>,
-    /// Grosor a reservar en píxeles CSS, según la UI (0 = nada)
-    reserve_css: f64,
-    reserved: Option<Reserved>,
+    /// Grosor de la barra en píxeles CSS, según la UI (0 = nada que reservar ni que tapar)
+    bar_css: f64,
+    /// Franja reservada por cada barra (por su etiqueta)
+    reserved: HashMap<String, Reserved>,
     /// Some(ocultación automática de antes) mientras la barra de Windows está oculta por el dock
     hidden_windows: Option<bool>,
-    /// Barra de Windows que se ocultó (para volver a mostrarla si la barra cambia de monitor)
-    hidden_hwnd: Option<isize>,
+    /// Barras de Windows ocultas (para volver a mostrarlas si cambian los monitores)
+    hidden_hwnds: Vec<isize>,
     /// La barra de Windows asoma para usar la bandeja: (desde cuándo, último uso)
     peek: Option<(Instant, Instant)>,
+    /// Barras tapadas ahora por una ventana (se apartan)
+    covered: Vec<String>,
 }
 
 pub struct Taskbar {
     app: AppHandle,
     helper: Arc<Helper>,
-    layer: Arc<WindowLayer>,
+    own_pid: u32,
+    /// Capa de pantalla completa de cada barra (por su etiqueta)
+    layers: Mutex<HashMap<String, Arc<WindowLayer>>>,
+    numbers: WinNumbers,
     file: PathBuf,
     restore_file: PathBuf,
     inner: Mutex<Inner>,
@@ -440,7 +617,11 @@ pub fn start(app: AppHandle, helper: &Arc<Helper>, app_data: &Path, on_change: i
     let file = paths::data_file(app_data, "dock-taskbar.json");
     let restore_file = paths::data_file(app_data, "taskbar-restore.json");
     let settings = load(&file);
-    let layer = window_layer::start(helper, window_layer::Mode::Fullscreen);
+    let layers = HashMap::from([(LABEL.to_string(), window_layer::start(helper, window_layer::Mode::Fullscreen))]);
+    let handle = app.clone();
+    let numbers = WinNumbers::new(move |index, shift| {
+        let _ = handle.emit_to(LABEL, "taskbar:number", json!({ "index": index, "shift": shift }));
+    });
 
     // Quedó oculta de una vez anterior (el dock y el helper murieron a la vez). Si ahora toca
     // ocultarla otra vez, se hereda cómo estaba la ocultación automática antes de todo
@@ -456,17 +637,20 @@ pub fn start(app: AppHandle, helper: &Arc<Helper>, app_data: &Path, on_change: i
     Arc::new(Taskbar {
         app,
         helper: Arc::clone(helper),
-        layer,
+        own_pid: std::process::id(),
+        layers: Mutex::new(layers),
+        numbers,
         file,
         restore_file,
         inner: Mutex::new(Inner {
             settings,
             current: None,
-            reserve_css: 0.0,
-            reserved: None,
+            bar_css: 0.0,
+            reserved: HashMap::new(),
             hidden_windows: leftover,
-            hidden_hwnd: None,
+            hidden_hwnds: Vec::new(),
             peek: None,
+            covered: Vec::new(),
         }),
         on_change: Box::new(on_change),
     })
@@ -475,9 +659,7 @@ pub fn start(app: AppHandle, helper: &Arc<Helper>, app_data: &Path, on_change: i
 impl Taskbar {
     /// Con el resto de la app lista: crea la ventana si está activada y empieza a vigilar
     pub fn attach(self: &Arc<Self>) {
-        if self.inner.lock().unwrap().settings.enabled {
-            self.ensure_window();
-        }
+        self.ensure_windows();
         {
             let mut inner = self.inner.lock().unwrap();
             self.sync(&mut inner);
@@ -489,14 +671,21 @@ impl Taskbar {
             loop {
                 thread::sleep(POLL);
                 tick = tick.wrapping_add(1);
-                let now = signature(&display::monitors());
-                let mut inner = taskbar.inner.lock().unwrap();
+                let monitors = display::monitors();
+                let now = signature(&monitors);
                 if now != last {
                     last = now;
+                    // Un monitor nuevo puede necesitar su barra: se crea sin el candado
+                    taskbar.ensure_windows();
+                    let mut inner = taskbar.inner.lock().unwrap();
                     taskbar.sync(&mut inner);
                     (taskbar.on_change)(taskbar.state_of(&inner));
-                } else {
-                    taskbar.keep_windows_hidden(&mut inner, tick % GUARD_EVERY == 0);
+                    continue;
+                }
+                let mut inner = taskbar.inner.lock().unwrap();
+                taskbar.keep_windows_hidden(&mut inner, tick % GUARD_EVERY == 0);
+                if taskbar.update_covered(&mut inner, &monitors) {
+                    (taskbar.on_change)(taskbar.state_of(&inner));
                 }
             }
         });
@@ -511,16 +700,15 @@ impl Taskbar {
             "settings": inner.settings,
             "currentId": inner.current,
             "windowsHidden": inner.hidden_windows.is_some(),
+            "covered": inner.covered,
         })
     }
 
     /// Cambia los ajustes desde la UI, los guarda y recoloca la barra. No desde el hilo principal
     pub fn update(&self, patch: &Value) -> Value {
-        let enabled = self.apply_patch(patch);
-        // La ventana se crea sin el candado: crearla espera al hilo principal
-        if enabled {
-            self.ensure_window();
-        }
+        self.apply_patch(patch);
+        // Las ventanas se crean sin el candado: crearlas espera al hilo principal
+        self.ensure_windows();
         let mut inner = self.inner.lock().unwrap();
         self.sync(&mut inner);
         let state = self.state_of(&inner);
@@ -528,8 +716,8 @@ impl Taskbar {
         state
     }
 
-    /// Guarda los ajustes nuevos; devuelve si la barra queda activada
-    fn apply_patch(&self, patch: &Value) -> bool {
+    /// Guarda los ajustes nuevos
+    fn apply_patch(&self, patch: &Value) {
         let monitors = display::monitors();
         let mut inner = self.inner.lock().unwrap();
         let mut next = inner.settings.merged(patch);
@@ -546,17 +734,17 @@ impl Taskbar {
         }
         inner.settings = next;
         self.save(&inner.settings);
-        inner.settings.enabled
     }
 
-    /// Grosor que debe reservarse (píxeles CSS; 0 = nada, p. ej. con ocultación automática)
+    /// Grosor de la barra sin lupa (píxeles CSS; 0 = nada, p. ej. con ocultación automática): lo
+    /// que se reserva y lo que se mira para apartarse de las ventanas
     pub fn set_reserve(&self, thickness: f64) {
         let thickness = if thickness.is_finite() { thickness.clamp(0.0, MAX_RESERVE) } else { 0.0 };
         let mut inner = self.inner.lock().unwrap();
-        if (inner.reserve_css - thickness).abs() < 0.5 {
+        if (inner.bar_css - thickness).abs() < 0.5 {
             return;
         }
-        inner.reserve_css = thickness;
+        inner.bar_css = thickness;
         self.sync(&mut inner);
     }
 
@@ -608,12 +796,13 @@ impl Taskbar {
             eprintln!("[taskbar] sin acceso a la barra al cerrar: la restaura el helper");
             return;
         };
-        if inner.reserved.take().is_some() {
-            if let Some(own) = self.own_hwnd() {
+        for label in std::mem::take(&mut inner.reserved).into_keys() {
+            if let Some(own) = self.app.get_webview_window(&label).and_then(|w| w.hwnd().ok()).map(raw) {
                 appbar_remove(own); // ya en el hilo principal
             }
         }
         self.restore_windows(&mut inner);
+        self.numbers.set_active(false);
     }
 
     fn lock_for(&self, wait: Duration) -> Option<MutexGuard<'_, Inner>> {
@@ -627,10 +816,6 @@ impl Taskbar {
         }
     }
 
-    fn own_hwnd(&self) -> Option<isize> {
-        self.app.get_webview_window(LABEL).and_then(|w| w.hwnd().ok()).map(raw)
-    }
-
     fn save(&self, settings: &Settings) {
         let text = serde_json::to_string_pretty(settings).unwrap_or_default();
         if let Err(err) = paths::write_atomic(&self.file, &text) {
@@ -641,51 +826,71 @@ impl Taskbar {
     /// Pone todo como dicen los ajustes: ventana, sitio, reserva y barra de Windows
     fn sync(&self, inner: &mut Inner) {
         let monitors = display::monitors();
-        let monitor = target(&monitors, &inner.settings).cloned();
-        let (Some(monitor), true) = (monitor, inner.settings.enabled) else {
-            inner.current = None;
-            self.unreserve(inner);
-            self.restore_windows(inner);
-            if let Some(window) = self.app.get_webview_window(LABEL) {
+        let wanted = bars(&monitors, &inner.settings);
+        inner.current = wanted.first().map(|(_, m)| m.id);
+        inner.covered.retain(|label| wanted.iter().any(|(l, _)| l == label));
+
+        // Las que sobran (desactivada, sin "todos los monitores" o un monitor que ya no está)
+        for (label, window) in self.app.webview_windows() {
+            if is_bar(&label) && !wanted.iter().any(|(l, _)| *l == label) {
+                self.unreserve(inner, &label);
                 // Encolado detrás de quitar la reserva, que necesita la ventana
                 let w = window.clone();
                 let _ = window.run_on_main_thread(move || {
                     let _ = w.destroy();
                 });
             }
+        }
+        if wanted.is_empty() {
+            self.restore_windows(inner);
+            self.numbers.set_active(false);
             return;
-        };
-
-        // La crea update/attach (sin el candado); si aún no está, ya se colocará
-        let Some(window) = self.app.get_webview_window(LABEL) else { return };
-        inner.current = Some(monitor.id);
+        }
 
         // Primero la barra de Windows (cambia el área de trabajo), luego la reserva y la ventana
         if inner.settings.hide_windows {
-            self.hide_windows(inner, &monitor);
+            let monitors: Vec<&Monitor> = wanted.iter().map(|(_, m)| m).collect();
+            self.hide_windows(inner, &monitors);
         } else {
             self.restore_windows(inner);
         }
-        self.reserve(inner, &window, &monitor);
 
-        let area = window_area(&monitor, &inner.settings, inner.reserved.as_ref());
-        set_bounds(&window, area);
-        let w = window.clone();
-        thread::spawn(move || {
-            thread::sleep(REAPPLY);
-            set_bounds(&w, area);
-        });
-        self.layer.set_area(area);
-        println!("[taskbar] {} ({:?}): {}x{} en ({}, {})", monitor.label, inner.settings.edge, area.width, area.height, area.x, area.y);
+        let mut placed = false;
+        for (label, monitor) in &wanted {
+            // Las crea update/attach (sin el candado); si aún no está, ya se colocará
+            let Some(window) = self.app.get_webview_window(label) else { continue };
+            placed = true;
+            self.reserve(inner, label, &window, monitor);
+            let area = window_area(monitor, &inner.settings, inner.reserved.get(label));
+            set_bounds(&window, area);
+            let w = window.clone();
+            thread::spawn(move || {
+                thread::sleep(REAPPLY);
+                set_bounds(&w, area);
+            });
+            if let Some(layer) = self.layers.lock().unwrap().get(label) {
+                layer.set_area(area);
+            }
+            println!("[taskbar] {label} en {} ({:?}): {}x{} en ({}, {})", monitor.label, inner.settings.edge, area.width, area.height, area.x, area.y);
+        }
+        self.numbers.set_active(placed && inner.settings.hotkeys);
     }
 
-    /// Crea la ventana de la barra si no existe. Nunca con el candado cogido: espera al hilo
-    /// principal
-    fn ensure_window(&self) -> Option<WebviewWindow> {
-        if let Some(window) = self.app.get_webview_window(LABEL) {
+    /// Las barras que faltan según los ajustes y los monitores de ahora. Sin el candado: crear una
+    /// ventana espera al hilo principal
+    fn ensure_windows(&self) {
+        let settings = self.inner.lock().unwrap().settings.clone();
+        for (label, _) in bars(&display::monitors(), &settings) {
+            self.ensure_window(&label);
+        }
+    }
+
+    /// Crea la ventana de una barra si no existe. Nunca con el candado cogido
+    fn ensure_window(&self, label: &str) -> Option<WebviewWindow> {
+        if let Some(window) = self.app.get_webview_window(label) {
             return Some(window);
         }
-        let built = WebviewWindowBuilder::new(&self.app, LABEL, WebviewUrl::App("index.html".into()))
+        let built = WebviewWindowBuilder::new(&self.app, label, WebviewUrl::App("index.html".into()))
             .title("My Dock: barra de tareas")
             .transparent(true)
             .decorations(false)
@@ -702,12 +907,19 @@ impl Taskbar {
         match built {
             Ok(window) => {
                 let _ = window.set_ignore_cursor_events(true);
-                self.layer.attach(window.clone());
+                let layer = Arc::clone(
+                    self.layers
+                        .lock()
+                        .unwrap()
+                        .entry(label.to_string())
+                        .or_insert_with(|| window_layer::start(&self.helper, window_layer::Mode::Fullscreen)),
+                );
+                layer.attach(window.clone());
                 crate::click_through::start(window.clone(), self.app.state::<Arc<crate::click_through::HitRegions>>().inner().clone());
                 Some(window)
             }
             Err(err) => {
-                eprintln!("[taskbar] no se pudo crear la ventana: {err}");
+                eprintln!("[taskbar] no se pudo crear la ventana {label}: {err}");
                 None
             }
         }
@@ -715,35 +927,58 @@ impl Taskbar {
 
     // --- Reserva (appbar) ---
 
-    fn reserve(&self, inner: &mut Inner, window: &WebviewWindow, monitor: &Monitor) {
-        let thickness = css(inner.reserve_css, monitor.scale);
-        if !inner.settings.reserve || thickness <= 0 {
-            self.unreserve(inner);
+    /// Con "apartarse de las ventanas" no se reserva: las ventanas tienen que poder taparla
+    fn reserve(&self, inner: &mut Inner, label: &str, window: &WebviewWindow, monitor: &Monitor) {
+        let thickness = css(inner.bar_css, monitor.scale);
+        if !inner.settings.reserve || inner.settings.dodge != Dodge::Off || thickness <= 0 {
+            self.unreserve(inner, label);
             return;
         }
         let Ok(own) = window.hwnd().map(raw) else { return };
         let wanted = Reserved { monitor: monitor.bounds, edge: inner.settings.edge, thickness };
-        if inner.reserved.as_ref() == Some(&wanted) {
+        if inner.reserved.get(label) == Some(&wanted) {
             return;
         }
-        let new = inner.reserved.is_none();
-        inner.reserved = Some(wanted.clone());
+        let new = !inner.reserved.contains_key(label);
+        inner.reserved.insert(label.to_string(), wanted.clone());
         let _ = window.run_on_main_thread(move || appbar_set(own, new, &wanted));
     }
 
-    fn unreserve(&self, inner: &mut Inner) {
-        if inner.reserved.take().is_none() {
+    fn unreserve(&self, inner: &mut Inner, label: &str) {
+        if inner.reserved.remove(label).is_none() {
             return;
         }
-        let Some(window) = self.app.get_webview_window(LABEL) else { return };
+        let Some(window) = self.app.get_webview_window(label) else { return };
         if let Ok(own) = window.hwnd().map(raw) {
             let _ = window.run_on_main_thread(move || appbar_remove(own));
         }
     }
 
+    // --- Apartarse de las ventanas ---
+
+    /// Apunta qué barras tapa ahora una ventana; true si cambió
+    fn update_covered(&self, inner: &mut Inner, monitors: &[Monitor]) -> bool {
+        let settings = &inner.settings;
+        let now: Vec<String> = if settings.dodge == Dodge::Off || inner.bar_css <= 0.0 {
+            Vec::new()
+        } else {
+            let windows = windows_on_screen(self.own_pid);
+            bars(monitors, settings)
+                .into_iter()
+                .filter(|(_, m)| is_covered(settings.dodge, m, bar_strip(m, settings, inner.bar_css), &windows))
+                .map(|(label, _)| label)
+                .collect()
+        };
+        if now == inner.covered {
+            return false;
+        }
+        inner.covered = now;
+        true
+    }
+
     // --- Barra de Windows ---
 
-    fn hide_windows(&self, inner: &mut Inner, monitor: &Monitor) {
+    fn hide_windows(&self, inner: &mut Inner, monitors: &[&Monitor]) {
         if inner.hidden_windows.is_none() {
             let before = autohide_on();
             // Se apunta antes de tocar nada: si el dock muere ahora, al arrancar se restaura
@@ -752,23 +987,25 @@ impl Taskbar {
             println!("[taskbar] se oculta la barra de Windows (ocultación automática antes: {before})");
         }
         set_autohide(true);
-        // Si la barra cambió de monitor, la de antes vuelve a verse
-        let current = windows_taskbar_on(monitor).map(raw);
-        if let Some(old) = inner.hidden_hwnd.filter(|&old| Some(old) != current) {
+        // Si la barra cambió de monitor, la de Windows que ya no toca vuelve a verse
+        let current = windows_taskbars_on(monitors);
+        for &old in inner.hidden_hwnds.iter().filter(|old| !current.contains(old)) {
             let _ = unsafe { ShowWindow(hwnd(old), SW_SHOWNA) };
         }
-        inner.hidden_hwnd = current;
         // Mientras asoma para usar la bandeja no se toca
-        if let Some(h) = current.filter(|_| inner.peek.is_none()) {
-            let _ = unsafe { ShowWindow(hwnd(h), SW_HIDE) };
+        if inner.peek.is_none() {
+            for &h in &current {
+                let _ = unsafe { ShowWindow(hwnd(h), SW_HIDE) };
+            }
         }
+        inner.hidden_hwnds = current;
         self.guard(inner);
     }
 
     fn restore_windows(&self, inner: &mut Inner) {
         inner.peek = None;
         let Some(before) = inner.hidden_windows.take() else { return };
-        inner.hidden_hwnd = None;
+        inner.hidden_hwnds.clear();
         show_all_windows_taskbars();
         set_autohide(before);
         let _ = std::fs::remove_file(&self.restore_file);
@@ -800,15 +1037,16 @@ impl Taskbar {
             }
             inner.peek = None;
             println!("[taskbar] bandeja sin usar: la barra de Windows se oculta otra vez");
-            inner.hidden_hwnd = None; // fuerza a ocultarla ya
+            inner.hidden_hwnds.clear(); // fuerza a ocultarla ya
         }
-        let monitors = display::monitors();
-        let Some(monitor) = target(&monitors, &inner.settings).cloned() else { return };
-        let current = windows_taskbar_on(&monitor);
-        let changed = current.map(raw) != inner.hidden_hwnd;
-        let visible = current.is_some_and(|h| unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() });
+        let all = display::monitors();
+        let wanted = bars(&all, &inner.settings);
+        let monitors: Vec<&Monitor> = wanted.iter().map(|(_, m)| m).collect();
+        let current = windows_taskbars_on(&monitors);
+        let changed = current != inner.hidden_hwnds;
+        let visible = current.iter().any(|&h| unsafe { IsWindow(Some(hwnd(h))).as_bool() && IsWindowVisible(hwnd(h)).as_bool() });
         if changed || visible || !autohide_on() {
-            self.hide_windows(inner, &monitor);
+            self.hide_windows(inner, &monitors);
         } else if remind {
             self.guard(inner);
         }
@@ -866,6 +1104,51 @@ mod tests {
         // Ni id ni nombre: el principal
         settings.display_label = Some("Desconectado".into());
         assert_eq!(target(&monitors, &settings).unwrap().id, 2);
+    }
+
+    #[test]
+    fn merges_new_fields() {
+        let next = Settings::default().merged(&json!({ "allMonitors": true, "dodge": "overlap", "hotkeys": false }));
+        assert!(next.all_monitors);
+        assert_eq!(next.dodge, Dodge::Overlap);
+        assert!(!next.hotkeys);
+        assert_eq!(next.merged(&json!({ "dodge": "siempre" })).dodge, Dodge::Overlap);
+        // Por defecto: una sola barra, sin apartarse, con Win+1…9
+        let base = Settings::default();
+        assert!(!base.all_monitors && base.dodge == Dodge::Off && base.hotkeys);
+    }
+
+    #[test]
+    fn one_bar_per_monitor() {
+        let monitors = [monitor(1, "Izquierda", -1920, false, 1.0), monitor(2, "Principal", 0, true, 1.0), monitor(3, "Derecha", 1920, false, 1.0)];
+        let mut settings = Settings { enabled: true, ..Settings::default() };
+        let labels = |s: &Settings| bars(&monitors, s).into_iter().map(|(l, m)| (l, m.id)).collect::<Vec<_>>();
+        assert_eq!(labels(&settings), vec![("taskbar".to_string(), 2)]);
+        // En todos: la principal sigue en el elegido y es la primera
+        settings.all_monitors = true;
+        settings.display_id = Some(3);
+        assert_eq!(labels(&settings), vec![("taskbar".into(), 3), ("taskbar-1".into(), 1), ("taskbar-2".into(), 2)]);
+        settings.enabled = false;
+        assert!(labels(&settings).is_empty());
+        assert!(is_bar("taskbar") && is_bar("taskbar-2") && !is_bar("dock"));
+    }
+
+    #[test]
+    fn dodges_windows() {
+        let m = monitor(1, "M", 0, true, 1.0);
+        let settings = Settings::default();
+        let bar = bar_strip(&m, &settings, 80.0);
+        assert_eq!(bar, Rect { x: 0, y: 1000, width: 1920, height: 80 });
+        let seen = |x: i32, y: i32, w: i32, h: i32, maximized: bool| Seen { rect: Rect { x, y, width: w, height: h }, maximized };
+        let maximized = seen(0, 0, 1920, 1080, true);
+        let small = seen(100, 100, 800, 600, false);
+        let low = seen(100, 600, 800, 450, false); // baja hasta y = 1050: pisa la barra
+        let elsewhere = seen(1920, 0, 1920, 1080, true); // maximizada en el monitor de al lado
+        assert!(!is_covered(Dodge::Off, &m, bar, &[maximized]));
+        assert!(is_covered(Dodge::Maximized, &m, bar, &[small, maximized]));
+        assert!(!is_covered(Dodge::Maximized, &m, bar, &[small, low, elsewhere]));
+        assert!(is_covered(Dodge::Overlap, &m, bar, &[small, low]));
+        assert!(!is_covered(Dodge::Overlap, &m, bar, &[small, elsewhere]));
     }
 
     #[test]

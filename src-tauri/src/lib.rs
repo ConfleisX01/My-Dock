@@ -34,6 +34,7 @@ mod single_instance;
 mod store;
 mod taskbar;
 mod tray;
+mod win_numbers;
 mod window_layer;
 
 use accent::Accent;
@@ -49,6 +50,7 @@ use notifications::WindowsNotifications;
 use shortcuts::Shortcuts;
 use serde_json::{Value, json};
 use std::os::windows::process::CommandExt;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -303,10 +305,31 @@ async fn apps_activate(app: AppHandle, item: Value) -> Value {
     apps_module(&app).activate(&item).await
 }
 
+/// Ventanas (barras de tareas) que usan la lista de ventanas abiertas: con varias barras, la que
+/// se cierra no se la apaga a las demás
+#[derive(Default)]
+struct WindowListUsers(Mutex<HashSet<String>>);
+
+fn use_window_list(app: &AppHandle, label: &str, on: bool) {
+    let any = {
+        let Some(users) = app.try_state::<WindowListUsers>() else { return };
+        let mut users = users.0.lock().unwrap();
+        if on {
+            users.insert(label.to_string());
+        } else {
+            users.remove(label);
+        }
+        !users.is_empty()
+    };
+    if let Some(apps) = app.try_state::<Arc<Apps>>() {
+        apps.list_windows(any);
+    }
+}
+
 /// Barra de tareas propia: lista de ventanas abiertas ("apps:windows") mientras está activa
 #[tauri::command]
-fn apps_windows(apps: State<Arc<Apps>>, on: bool) -> Value {
-    apps.list_windows(on);
+fn apps_windows(app: AppHandle, window: WebviewWindow, apps: State<Arc<Apps>>, on: bool) -> Value {
+    use_window_list(&app, window.label(), on);
     apps.windows()
 }
 
@@ -854,6 +877,7 @@ pub fn run() {
             remote::start(&app_data, move |n| notifications::push(&handle, &n));
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
+            app.manage(WindowListUsers::default());
             register_test_shortcut(app.handle());
 
             let handle = app.handle().clone();
@@ -884,6 +908,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("no se pudo crear la app de Tauri")
         .run(|app, event| {
+            // Una barra cerrada no llega a avisar de que deja la lista de ventanas
+            if let RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } = &event {
+                if taskbar::is_bar(label) {
+                    use_window_list(app, label, false);
+                }
+            }
             // No perder la última escritura pendiente
             if let RunEvent::Exit = event {
                 if let Some(store) = app.try_state::<Arc<Store>>() {

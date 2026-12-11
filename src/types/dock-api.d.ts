@@ -113,6 +113,8 @@ declare global {
                 /** La barra de Windows asoma con la bandeja o el calendario del reloj */
                 peek: (what: TaskbarPeek) => void;
                 battery: () => Promise<BatteryState>;
+                /** Win+1…9 en la barra principal: posición (desde 0) y si iba con Mayús */
+                onNumber: (callback: (index: number, shift: boolean) => void) => () => void;
                 /** Desde la barra: nuevo orden de las apps fijadas (lo guarda el dock) */
                 reorderPins: (ids: string[]) => void;
                 /** En el dock: la barra reordenó las apps fijadas */

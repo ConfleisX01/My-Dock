@@ -2,6 +2,8 @@
 
 export type TaskbarEdge = "bottom" | "top" | "left" | "right";
 export type TaskbarAlign = "start" | "center" | "end";
+/** Cuándo se aparta (se esconde) la barra: nunca, con una ventana maximizada o si una la pisa */
+export type TaskbarDodge = "off" | "maximized" | "overlap";
 
 export interface TaskbarSettings {
     enabled: boolean; // la barra de apps sale del dock a su propia ventana
@@ -11,6 +13,9 @@ export interface TaskbarSettings {
     align: TaskbarAlign;
     hideWindows: boolean; // ocultar la barra de tareas de Windows de ese monitor
     reserve: boolean; // las ventanas maximizadas no la tapan
+    allMonitors: boolean; // una barra en cada monitor (la principal, en el elegido)
+    dodge: TaskbarDodge;
+    hotkeys: boolean; // Win+1…9 abren las apps de la barra
 }
 
 /** Botones que son atajos de Windows */
@@ -28,4 +33,5 @@ export interface TaskbarState {
     settings: TaskbarSettings;
     currentId: number | null; // monitor donde está ahora (null = desactivada)
     windowsHidden: boolean; // la barra de Windows está oculta ahora mismo
+    covered: string[]; // barras (etiqueta de su ventana) tapadas ahora por una ventana
 }

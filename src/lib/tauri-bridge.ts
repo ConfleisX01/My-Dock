@@ -27,9 +27,15 @@ const isTauri = "__TAURI_INTERNALS__" in window;
  * la misma página; main.tsx monta una cosa u otra.
  */
 export function currentView(): "dock" | "taskbar" {
+    const label = currentLabel();
+    return label === "taskbar" || label.startsWith("taskbar-") ? "taskbar" : "dock";
+}
+
+/** Etiqueta de esta ventana: "dock", "taskbar" (la barra principal) o "taskbar-<monitor>" */
+export function currentLabel(): string {
     if (!isTauri) return "dock";
     const internals = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__;
-    return internals?.metadata?.currentWindow?.label === "taskbar" ? "taskbar" : "dock";
+    return internals?.metadata?.currentWindow?.label ?? "dock";
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +256,7 @@ function install() {
             press: (action) => void invoke("taskbar_press", { action }),
             peek: (what) => void invoke("taskbar_peek", { what }),
             battery: () => invoke("system_battery"),
+            onNumber: (callback) => subscribe("taskbar:number", (p: { index: number; shift: boolean }) => callback(p.index, p.shift)),
             // Directo de ventana a ventana: el orden no pasa por Rust
             reorderPins: (ids) => void emitTo("dock", "dock:pins-order", ids),
             onReorderPins: (callback) => subscribe("dock:pins-order", callback),

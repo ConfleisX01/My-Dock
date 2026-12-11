@@ -1,10 +1,10 @@
-import { AlignCenter, BatteryMedium, Clock, Eye, EyeOff, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, Ruler, Search, ZoomIn, type LucideIcon } from "lucide-react";
+import { AlignCenter, ArrowDownToLine, BatteryMedium, Clock, Eye, EyeOff, Keyboard, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, PanelsTopLeft, Ruler, Search, ZoomIn, type LucideIcon } from "lucide-react";
 import { Chip } from "@heroui/react";
 import { useDockDisplay } from "@/hooks/useDockDisplay";
 import { useTaskbar } from "@/hooks/useTaskbar";
 import { useAppsStore } from "@/stores/apps.store";
 import type { AppBarMagnify, AppBarSettings, AppBarSize } from "@/types/apps";
-import type { TaskbarAlign, TaskbarEdge } from "@/types/taskbar";
+import type { TaskbarAlign, TaskbarDodge, TaskbarEdge } from "@/types/taskbar";
 import { DisplayMap } from "./DisplaySection";
 import { SectionHeader } from "./SectionHeader";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
@@ -123,6 +123,7 @@ export function TaskbarSection() {
     const { settings, currentId } = state;
     const off = !settings.enabled;
     const vertical = settings.edge === "left" || settings.edge === "right";
+    const dodging = settings.dodge !== "off";
 
     return (
         <div className="flex flex-col gap-4">
@@ -136,17 +137,30 @@ export function TaskbarSection() {
                 >
                     <SettingsSwitch label="Usar la barra de apps como barra de tareas" isSelected={settings.enabled} onChange={(enabled) => void update({ enabled })} />
                 </SettingsRow>
+                <SettingsRow
+                    label="En todos los monitores"
+                    hint="Una barra en cada monitor; la principal va en el que elijas abajo"
+                    icon={PanelsTopLeft}
+                    isDisabled={off}
+                >
+                    <SettingsSwitch
+                        label="Una barra de tareas en cada monitor"
+                        isSelected={settings.allMonitors}
+                        isDisabled={off}
+                        onChange={(allMonitors) => void update({ allMonitors })}
+                    />
+                </SettingsRow>
             </SettingsGroup>
 
             {settings.enabled && display && display.displays.length > 0 && (
                 <div className="flex flex-col gap-1.5">
-                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-pill-fg/40">Monitor</p>
+                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-pill-fg/40">{settings.allMonitors ? "Barra principal" : "Monitor"}</p>
                     <DisplayMap
                         displays={display.displays}
                         selectedId={settings.displayId ?? display.displays.find((d) => d.primary)?.id ?? null}
                         currentId={currentId}
                         marker={settings.edge}
-                        subject="Barra de tareas en"
+                        subject={settings.allMonitors ? "Barra principal en" : "Barra de tareas en"}
                         onSelect={(displayId) => void update({ displayId })}
                     />
                 </div>
@@ -184,6 +198,24 @@ export function TaskbarSection() {
 
             <SettingsGroup title="Ventanas y barra de Windows">
                 <SettingsRow
+                    label="Apartarse de las ventanas"
+                    hint="Se esconde (queda la pestaña) mientras una ventana maximizada o que la pise esté en su monitor"
+                    icon={ArrowDownToLine}
+                    isDisabled={off || autoHide}
+                >
+                    <Segmented<TaskbarDodge>
+                        label="Cuándo se aparta la barra"
+                        value={settings.dodge}
+                        isDisabled={off || autoHide}
+                        onChange={(dodge) => void update({ dodge })}
+                        options={[
+                            { value: "off", label: "Nunca" },
+                            { value: "maximized", label: "Maximizadas" },
+                            { value: "overlap", label: "Si la tapan" },
+                        ]}
+                    />
+                </SettingsRow>
+                <SettingsRow
                     label="Ocultar la barra de Windows"
                     hint="La de ese monitor; vuelve al cerrar el dock. Pone la de Windows en ocultación automática"
                     icon={EyeOff}
@@ -198,15 +230,34 @@ export function TaskbarSection() {
                 </SettingsRow>
                 <SettingsRow
                     label="Reservar espacio"
-                    hint={autoHide ? "No se reserva nada mientras la barra se oculta sola" : "Las ventanas maximizadas no se meten debajo de la barra"}
+                    hint={
+                        autoHide
+                            ? "No se reserva nada mientras la barra se oculta sola"
+                            : dodging
+                              ? "No se reserva nada mientras se aparta de las ventanas"
+                              : "Las ventanas maximizadas no se meten debajo de la barra"
+                    }
                     icon={Maximize2}
-                    isDisabled={off || autoHide}
+                    isDisabled={off || autoHide || dodging}
                 >
                     <SettingsSwitch
                         label="Reservar espacio para la barra"
                         isSelected={settings.reserve}
-                        isDisabled={off || autoHide}
+                        isDisabled={off || autoHide || dodging}
                         onChange={(reserve) => void update({ reserve })}
+                    />
+                </SettingsRow>
+                <SettingsRow
+                    label="Win+1…9"
+                    hint="Abren las apps de la barra en su orden (con Mayús, otra ventana). Sin esto, son de la barra de Windows"
+                    icon={Keyboard}
+                    isDisabled={off}
+                >
+                    <SettingsSwitch
+                        label="Win+1 a Win+9 abren las apps de la barra"
+                        isSelected={settings.hotkeys}
+                        isDisabled={off}
+                        onChange={(hotkeys) => void update({ hotkeys })}
                     />
                 </SettingsRow>
             </SettingsGroup>

@@ -5,6 +5,7 @@ import { useStoreSync } from "@/hooks/useStoreSync";
 import { useSystemAccent } from "@/hooks/useSystemAccent";
 import { useTaskbar } from "@/hooks/useTaskbar";
 import { useThemeVars } from "@/hooks/useThemeVars";
+import { currentLabel } from "@/lib/tauri-bridge";
 import { useAppsStore } from "@/stores/apps.store";
 import { useDndStore } from "@/stores/dnd.store";
 import { useNotificationStore } from "@/stores/notification.store";
@@ -21,6 +22,11 @@ const openPanel = (section?: string) => window.dockApi?.taskbar?.openPanel(secti
 const taskbar = () => window.dockApi?.taskbar;
 
 const BATTERY_POLL_MS = 30_000;
+
+// Esta ventana: la barra principal ("taskbar") o la de otro monitor
+const LABEL = currentLabel();
+// Win+1…9 los atiende solo la principal (si no, cada barra abriría la app)
+const onNumber = LABEL === "taskbar" ? (cb: (index: number, shift: boolean) => void) => taskbar()?.onNumber(cb) ?? (() => {}) : undefined;
 
 // Arrastrar una fijada: se ve al momento aquí y el dock (el que guarda) la cambia de verdad
 const reorderPins = (ids: string[]) => {
@@ -67,6 +73,7 @@ export function TaskbarApp() {
             onClock: () => taskbar()?.peek("clock"),
             onBattery: () => window.dockApi?.openSettings("battery"),
             battery,
+            onNumber,
         }),
         [battery]
     );
@@ -77,11 +84,12 @@ export function TaskbarApp() {
     }, [visible, size, autoHide]);
 
     if (!state) return null;
+    const covered = state.covered.includes(LABEL);
 
     return (
         <div className="flex h-screen w-screen">
             <IslandBoundary name="taskbar">
-                <AppBar edge={state.settings.edge} align={state.settings.align} className="size-full" openPanel={openPanel} windows={windows} system={system} onReorder={reorderPins} />
+                <AppBar edge={state.settings.edge} align={state.settings.align} className="size-full" openPanel={openPanel} windows={windows} system={system} onReorder={reorderPins} covered={covered} />
             </IslandBoundary>
         </div>
     );
