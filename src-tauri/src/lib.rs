@@ -33,6 +33,7 @@ mod shortcuts;
 mod single_instance;
 mod store;
 mod taskbar;
+mod thumbnails;
 mod tray;
 mod win_numbers;
 mod window_layer;
@@ -324,6 +325,16 @@ fn use_window_list(app: &AppHandle, label: &str, on: bool) {
     if let Some(apps) = app.try_state::<Arc<Apps>>() {
         apps.list_windows(any);
     }
+}
+
+/// Vistas previas de las ventanas (miniaturas de DWM) en los huecos que dice la barra. Síncrono:
+/// solo toca su propio candado
+#[tauri::command]
+fn thumbnails_set(window: WebviewWindow, thumbnails: State<thumbnails::Thumbnails>, slots: Vec<thumbnails::Slot>) -> Vec<String> {
+    if !taskbar::is_bar(window.label()) {
+        return Vec::new();
+    }
+    thumbnails.set(&window, &slots)
 }
 
 /// Barra de tareas propia: lista de ventanas abiertas ("apps:windows") mientras está activa
@@ -799,6 +810,7 @@ pub fn run() {
             apps_watch,
             apps_activate,
             apps_windows,
+            thumbnails_set,
             apps_window,
             apps_pin_window,
             clipboard_list,
@@ -878,6 +890,7 @@ pub fn run() {
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             app.manage(WindowListUsers::default());
+            app.manage(thumbnails::Thumbnails::default());
             register_test_shortcut(app.handle());
 
             let handle = app.handle().clone();
@@ -912,6 +925,9 @@ pub fn run() {
             if let RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } = &event {
                 if taskbar::is_bar(label) {
                     use_window_list(app, label, false);
+                    if let Some(thumbnails) = app.try_state::<thumbnails::Thumbnails>() {
+                        thumbnails.forget(label);
+                    }
                 }
             }
             // No perder la última escritura pendiente

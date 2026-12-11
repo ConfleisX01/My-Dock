@@ -23,6 +23,15 @@ export type TaskbarPress = "start" | "search" | "desktop";
 /** Lo que está en la barra de Windows: asoma con ello abierto */
 export type TaskbarPeek = "tray" | "clock";
 
+/** Hueco de una vista previa: la ventana y dónde va (píxeles CSS de la ventana de la barra) */
+export interface ThumbnailSlot {
+    hwnd: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
 export interface BatteryState {
     present: boolean; // false en un equipo sin batería
     percent?: number | null;

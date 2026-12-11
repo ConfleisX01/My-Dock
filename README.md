@@ -132,6 +132,7 @@ La rama `tauri-spike` lleva el dock a [Tauri 2](https://v2.tauri.app/): la misma
 | `window-layer.cjs` | [window_layer.rs](src-tauri/src/window_layer.rs) | Ponerse detrás de la ventana que tapa las islas |
 | `games.cjs`, `steam.cjs` | [games.rs](src-tauri/src/games.rs) | Juegos de Steam, Epic y GOG |
 | (solo Tauri) | [taskbar.rs](src-tauri/src/taskbar.rs) | Barra de tareas propia, en lugar de la de Windows (3.9) |
+| (solo Tauri) | [thumbnails.rs](src-tauri/src/thumbnails.rs) | Vistas previas de las ventanas en la barra de tareas propia (3.9) |
 | (solo Tauri) | [win_numbers.rs](src-tauri/src/win_numbers.rs) | Win+1…9 para las apps de la barra de tareas propia (3.9) |
 | `hue.cjs` | [hue.rs](src-tauri/src/hue.rs) | Servicio de la luz Hue |
 | `store.cjs`, `requestSingleInstanceLock` | [store.rs](src-tauri/src/store.rs), [single_instance.rs](src-tauri/src/single_instance.rs) | Ajustes y una sola instancia |
@@ -311,7 +312,8 @@ La barra de apps hace de barra de tareas en su propia ventana ([taskbar.rs](src-
 - [x] Arrastrar los iconos para reordenarlos ([useReorder.ts](src/widgets/taskbar/useReorder.ts)): el orden de las fijadas se guarda (también en el dock); el de las abiertas sin fijar dura mientras sigan abiertas.
 - [x] Contador de notificaciones también en las apps abiertas sin fijar (por el nombre de la app).
 - [x] Importar las apps fijadas en la barra de Windows (*Apps*): sus accesos directos de `User Pinned\TaskBar`. Las de la Store no dejan acceso directo ahí y no se importan.
-- [ ] Vistas previas de las ventanas (miniaturas de DWM) y listas de accesos (jump lists).
+- [x] Vistas previas de las ventanas al pasar el puntero por un icono (fijado o no) con alguna abierta ([WindowPreviews.tsx](src/widgets/taskbar/WindowPreviews.tsx), [thumbnails.rs](src-tauri/src/thumbnails.rs)): miniaturas en vivo de DWM pintadas en los huecos de cada tarjeta; clic para ir a ella y X para cerrarla. Las minimizadas enseñan el icono (DWM no tiene su imagen).
+- [ ] Listas de accesos (jump lists).
 - [x] Una barra en cada monitor (*En todos los monitores*): ventanas `taskbar-<monitor>` además de la principal (`taskbar`), que es la del monitor elegido. Oculta la barra de Windows de cada uno y reserva en cada uno. Todas muestran las mismas apps y ventanas.
 - [x] Apartarse de las ventanas: se esconde (queda la pestaña) con una ventana maximizada en su monitor o con una que pise su franja; con el puntero encima sigue a la vista. Mientras está puesto no se reserva espacio.
 - [x] Win+1…9 abren las apps de la barra en su orden (con Mayús, otra instancia) con un gancho de teclado de bajo nivel ([win_numbers.rs](src-tauri/src/win_numbers.rs)): la barra de Windows se queda esas teclas aunque esté oculta. Mismo enfoque que PixelPerch (MIT). Solo los atiende la barra principal.
@@ -333,3 +335,4 @@ La ventana de la barra no guarda ajustes: refleja lo que guarda el dock (evento 
 | 2026-12-09 | 3.9 | Barra de tareas propia en la versión con Tauri, en tres pasos: ventana propia con monitor, borde y alineación (y la barra de Windows oculta), ventanas abiertas y botones de Inicio y bandeja. Corregido de paso: una ventana maximizada ya no cuenta como pantalla completa (con la barra de Windows en ocultación automática cubre todo el monitor). |
 | 2026-12-10 | 3.9 | Barra de tareas: búsqueda, reloj y fecha, batería y mostrar escritorio; arrastrar para reordenar; contador de notificaciones en las apps sin fijar; importar las fijadas de la barra de Windows. Ideas tomadas de PixelPerch (MIT), sin copiar código. |
 | 2026-12-10 | 3.9 | Barra de tareas: una en cada monitor, apartarse de las ventanas (maximizadas o que la pisen) y Win+1…9. La lista de ventanas abiertas lleva la cuenta de qué barras la usan (cerrar una no se la apaga a las demás). |
+| 2026-12-10 | 3.9 | Barra de tareas: vistas previas de las ventanas con miniaturas en vivo de DWM. DWM las pinta encima de todo el HTML de la ventana, así que se piden con la tarjeta ya quieta y se recolocan si la lupa mueve el icono; sobre un menú o las vistas previas la lupa no se mueve. |

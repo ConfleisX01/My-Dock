@@ -256,6 +256,7 @@ function install() {
             press: (action) => void invoke("taskbar_press", { action }),
             peek: (what) => void invoke("taskbar_peek", { what }),
             battery: () => invoke("system_battery"),
+            thumbnails: (slots) => invoke("thumbnails_set", { slots }),
             onNumber: (callback) => subscribe("taskbar:number", (p: { index: number; shift: boolean }) => callback(p.index, p.shift)),
             // Directo de ventana a ventana: el orden no pasa por Rust
             reorderPins: (ids) => void emitTo("dock", "dock:pins-order", ids),

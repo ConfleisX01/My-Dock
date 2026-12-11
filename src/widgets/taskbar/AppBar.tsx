@@ -19,6 +19,8 @@ import type { AppBarMagnify, OpenWindow, PinnedApp, RunningInfo, WindowAction } 
 import { SIZES } from "./bar-size";
 import { DesktopStrip, TaskbarBattery, TaskbarClock } from "./SystemItems";
 import { justDragged, useReorder } from "./useReorder";
+import { usePreview } from "./usePreview";
+import { WindowPreviews } from "./WindowPreviews";
 import type { DockNotification } from "@/types/notification";
 import type { ScreenSection } from "@/stores/screen-panel.store";
 import type { BatteryState, TaskbarAlign, TaskbarEdge } from "@/types/taskbar";
@@ -46,6 +48,7 @@ const EDGES = {
         enter: { y: 24 },
         bounce: { y: [0, -12, 0, -5, 0] },
         popover: "bottom-full mb-3",
+        preview: "bottom-full pb-3", // relleno, no margen: el hueco hasta el icono también es suyo
         trayIcon: ChevronUp as LucideIcon, // la bandeja asoma por el lado de dentro
     },
     top: {
@@ -65,6 +68,7 @@ const EDGES = {
         enter: { y: -24 },
         bounce: { y: [0, 12, 0, 5, 0] },
         popover: "top-full mt-3",
+        preview: "top-full pt-3",
         trayIcon: ChevronDown as LucideIcon,
     },
     left: {
@@ -84,6 +88,7 @@ const EDGES = {
         enter: { x: -24 },
         bounce: { x: [0, 12, 0, 5, 0] },
         popover: "left-full ml-3",
+        preview: "left-full pl-3",
         trayIcon: ChevronRight as LucideIcon,
     },
     right: {
@@ -103,6 +108,7 @@ const EDGES = {
         enter: { x: 24 },
         bounce: { x: [0, -12, 0, -5, 0] },
         popover: "right-full mr-3",
+        preview: "right-full pr-3",
         trayIcon: ChevronLeft as LucideIcon,
     },
 } satisfies Record<TaskbarEdge, unknown>;
@@ -122,6 +128,10 @@ interface BarContext {
     layout: EdgeLayout;
     align: TaskbarAlign;
     openPanel: (section?: ScreenSection) => void;
+    /** Ventanas abiertas de cada app fijada (por su target en minúsculas; solo la barra de tareas) */
+    pinnedWindows: Map<string, OpenWindow[]>;
+    /** Se está arrastrando un icono: nada de vistas previas */
+    dragging: boolean;
 }
 
 /** El dock abre su panel directamente; la barra de tareas (otra ventana) se lo pide a Rust */
@@ -130,7 +140,15 @@ const openInDock = (section?: ScreenSection) => {
     useScreenPanelStore.getState().open(section);
 };
 
-const Bar = createContext<BarContext>({ layout: EDGES.bottom, align: "center", openPanel: openInDock });
+const NO_WINDOWS = new Map<string, OpenWindow[]>();
+const Bar = createContext<BarContext>({ layout: EDGES.bottom, align: "center", openPanel: openInDock, pinnedWindows: NO_WINDOWS, dragging: false });
+
+/** Vistas previas de las ventanas de un icono, hacia dentro de la pantalla */
+function Previews({ windows, name, icon, onDone }: { windows: OpenWindow[]; name: string; icon: string | null; onDone: () => void }) {
+    const { layout, align } = useContext(Bar);
+    const along = POPOVER_ALONG[layout.vertical ? "vertical" : "horizontal"][align];
+    return <WindowPreviews windows={windows} name={name} icon={icon} vertical={layout.vertical} position={`${layout.preview} ${along}`} onDone={onDone} />;
+}
 
 // Lupa: tamaño máximo (bajo el cursor) respecto al normal y alcance, en iconos a cada lado
 const MAGNIFY: Record<AppBarMagnify, number> = { off: 1, soft: 1.35, strong: 1.7 };
@@ -177,9 +195,11 @@ const HIDE_DELAY_MS = 700; // margen para no esconderla al rozar el borde
 function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; mouseX: MotionValue<number>; scale: number }) {
     const [launches, setLaunches] = useState(0); // cambia en cada clic: reinicia el rebote
     const [failed, setFailed] = useState(0);
-    const { layout, openPanel } = useContext(Bar);
+    const { layout, openPanel, pinnedWindows, dragging } = useContext(Bar);
     const icon = useTrimmedIcon(app.icon);
     const running = useAppsStore((s) => s.running[app.target]);
+    const windows = pinnedWindows.get(app.target.toLowerCase()) ?? [];
+    const preview = usePreview(windows.length > 0 && !dragging);
     // Notificaciones de esta app que siguen en la lista (de nueva a vieja)
     const all = useNotificationStore((s) => s.notifications);
     const notifications = useMemo(() => all.filter((n) => belongsToApp(n, app)), [all, app]);
@@ -187,6 +207,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
     // Clic: al frente si ya está abierta (como la barra de tareas); el rebote, solo al lanzarla
     const activate = async () => {
         if (justDragged()) return; // el clic de soltar tras arrastrarla
+        preview.close();
         const result = await activatePinned(app);
         if (!result.ok) setFailed((n) => n + 1);
         if (result.action === "launched") setLaunches((n) => n + 1);
@@ -202,6 +223,8 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
     return (
         <div
             className="group relative flex flex-col items-center"
+            onPointerEnter={preview.enter}
+            onPointerLeave={preview.leave}
             // Clic derecho: gestionar la barra (en el contenedor: el Button de HeroUI no reenvía onContextMenu)
             onContextMenu={(e) => {
                 e.preventDefault();
@@ -215,10 +238,13 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
                 void launchNew();
             }}
         >
-            {/* Nombre al pasar el puntero */}
-            <span className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
-                {app.name}
-            </span>
+            {/* Nombre al pasar el puntero (con ventanas abiertas, las vistas previas ya lo dicen) */}
+            {!preview.open && (
+                <span className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+                    {app.name}
+                </span>
+            )}
+            {preview.open && <Previews windows={windows} name={app.name} icon={icon} onDone={preview.close} />}
 
             <IconSlot size={size} mouseX={mouseX} scale={scale}>
                 <Button
@@ -343,7 +369,7 @@ function BarMenu({ title, items }: { title: string; items: MenuItem[] }) {
 
     return (
         // El posicionado (con translate) fuera del motion.div: su animación de escala lo pisaría
-        <div data-no-drag className={`absolute z-30 ${layout.popover} ${along}`}>
+        <div data-no-drag data-popover className={`absolute z-30 ${layout.popover} ${along}`}>
             <motion.div
                 data-interactive
                 initial={{ opacity: 0, scale: 0.95 }}
@@ -398,7 +424,7 @@ function BarMenu({ title, items }: { title: string; items: MenuItem[] }) {
  * fijarla o cerrar sus ventanas.
  */
 function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: number; mouseX: MotionValue<number>; scale: number }) {
-    const { layout } = useContext(Bar);
+    const { layout, dragging } = useContext(Bar);
     const [requested, setMenu] = useState<"windows" | "actions" | null>(null);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const icon = useTrimmedIcon(group.iconUrl);
@@ -412,11 +438,13 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
 
     // Si se cierran ventanas hasta quedar una, la lista ya no hace falta
     const menu = single && requested === "windows" ? null : requested;
+    const preview = usePreview(!menu && !dragging);
 
     useEffect(() => () => clearTimeout(closeTimer.current), []);
 
     const press = () => {
         if (justDragged()) return;
+        preview.close();
         if (single) windowAction("activate", windows[0].hwnd);
         else setMenu((m) => (m === "windows" ? null : "windows"));
     };
@@ -472,13 +500,18 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
                 e.preventDefault();
                 setMenu((m) => (m === "actions" ? null : "actions"));
             }}
-            onPointerEnter={() => clearTimeout(closeTimer.current)}
+            onPointerEnter={() => {
+                clearTimeout(closeTimer.current);
+                preview.enter();
+            }}
             onPointerLeave={() => {
                 clearTimeout(closeTimer.current);
                 closeTimer.current = setTimeout(() => setMenu(null), MENU_CLOSE_MS);
+                preview.leave();
             }}
         >
-            {!menu && (
+            {preview.open && <Previews windows={windows} name={group.name} icon={icon} onDone={preview.close} />}
+            {!menu && !preview.open && (
                 <span className={`pointer-events-none absolute z-20 ${layout.tip} max-w-72 truncate whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
                     {label}
                 </span>
@@ -628,7 +661,6 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
     covered?: boolean;
 }) {
     const layout = EDGES[edge];
-    const context = useMemo(() => ({ layout, align, openPanel }), [layout, align, openPanel]);
     const pinned = useAppsStore((s) => s.pinned);
     const { visible, size, autoHide, magnify, search, clock, battery: showBattery, desktop } = useAppsStore((s) => s.settings);
     useRunningApps(visible);
@@ -651,6 +683,19 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
     const byGroup = useMemo(() => new Map(open.map((g) => [g.group, g])), [open]);
     const openKeys = useMemo(() => open.map((g) => g.group), [open]);
     const openDrag = useReorder(openKeys, layout.vertical, setOpenOrder);
+
+    // Ventanas de las apps fijadas, para sus vistas previas
+    const pinnedWindows = useMemo(() => {
+        const map = new Map<string, OpenWindow[]>();
+        for (const w of windows ?? []) {
+            if (!w.pinned) continue;
+            const key = w.pinned.toLowerCase();
+            map.set(key, [...(map.get(key) ?? []), w]);
+        }
+        return map;
+    }, [windows]);
+    const dragging = !!(pinnedDrag.dragging || openDrag.dragging);
+    const context = useMemo(() => ({ layout, align, openPanel, pinnedWindows, dragging }), [layout, align, openPanel, pinnedWindows, dragging]);
 
     // Win+1…9: la app en esa posición de la barra (fijadas y luego abiertas, en el orden que se ve)
     const targets = useRef<{ pinned: PinnedApp[]; open: OpenGroup[] }>({ pinned: [], open: [] });
@@ -712,7 +757,15 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         exit={{ ...layout.enter, opacity: 0, scale: 0.96 }}
                         transition={{ type: "spring", duration: 0.45, bounce: 0.25 }}
                         onPointerEnter={reveal}
-                        onPointerMove={scale > 1 ? (e) => mouseX.set(layout.vertical ? e.clientY : e.clientX) : undefined}
+                        onPointerMove={
+                            scale > 1
+                                ? (e) => {
+                                      // Sobre un menú o las vistas previas la lupa se queda quieta (si no, se mueven)
+                                      if ((e.target as Element).closest("[data-popover]")) return;
+                                      mouseX.set(layout.vertical ? e.clientY : e.clientX);
+                                  }
+                                : undefined
+                        }
                         onPointerLeave={() => {
                             mouseX.set(Infinity);
                             scheduleHide();
