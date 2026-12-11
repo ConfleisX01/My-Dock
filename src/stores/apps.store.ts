@@ -10,6 +10,7 @@ export const DEFAULT_APP_BAR: AppBarSettings = {
     size: "md",
     autoHide: false,
     magnify: "soft",
+    shape: "floating",
     search: true,
     tray: true,
     clock: true,

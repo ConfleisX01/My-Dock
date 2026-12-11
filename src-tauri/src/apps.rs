@@ -9,6 +9,7 @@
 //! una vez por app) y sin la ruta del ejecutable, que solo usa Rust (para fijarla en la barra).
 
 use crate::helper::Helper;
+use crate::open_with::Opener;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -109,6 +110,17 @@ impl OpenWindow {
             (_, Some(exe)) => Some(json!({ "kind": "file", "target": exe })),
             _ => None,
         }
+    }
+}
+
+/// Con qué abrir archivos en una ventana abierta: su app de la Store o su programa
+fn opener_for(window: &OpenWindow) -> Option<Opener> {
+    match (&window.app_id, &window.exe) {
+        (Some(id), _) if window.in_frame_host() || window.exe.is_none() => {
+            Some(if id.contains('!') { Opener::Packaged(id.clone()) } else { Opener::DesktopApp(id.clone()) })
+        }
+        (_, Some(exe)) => Some(Opener::Program(exe.clone())),
+        _ => None,
     }
 }
 
@@ -404,6 +416,51 @@ impl Apps {
         item["icon"] = self.icon(&parsing).await;
         (self.emit)("dock:pin", item);
         true
+    }
+
+    /// Con qué abrir los archivos soltados sobre un icono de la barra: `{ "group": id }` (una app
+    /// abierta sin fijar) o `{ "kind", "target" }` (una fijada)
+    pub fn drop_opener(&self, target: &Value) -> Option<Opener> {
+        let windows = self.windows.lock().unwrap();
+        if let Some(group) = target["group"].as_str() {
+            return windows.list.iter().find(|w| w.group == group).and_then(opener_for);
+        }
+        let item = target["target"].as_str()?;
+        match target["kind"].as_str()? {
+            "file" => {
+                let program = Path::new(item);
+                let ext = program.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+                (is_launchable_file(program) && matches!(ext.as_deref(), Some("exe" | "lnk"))).then(|| Opener::Program(item.to_owned()))
+            }
+            "app" if is_app_id(item) => {
+                if item.contains('!') {
+                    return Some(Opener::Packaged(item.to_owned()));
+                }
+                // Si está abierta, su programa ya se sabe
+                let running = windows.list.iter().find(|w| w.pinned.as_deref() == Some(item)).and_then(|w| w.exe.clone());
+                Some(running.map_or_else(|| Opener::DesktopApp(item.to_owned()), Opener::Program))
+            }
+            _ => None,
+        }
+    }
+
+    /// Programas o accesos directos soltados en la barra fuera de un icono: se fijan (los fija el
+    /// dock, que es quien guarda). Devuelve cuántos
+    pub async fn pin_files(&self, files: &[String]) -> usize {
+        let mut pinned = 0;
+        for file in files.iter().take(MAX_WATCHED) {
+            let path = Path::new(file);
+            let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+            if !matches!(ext.as_deref(), Some("exe" | "lnk")) {
+                continue;
+            }
+            let item = self.pinned_file(path.to_path_buf()).await;
+            if !item.is_null() {
+                (self.emit)("dock:pin", item);
+                pinned += 1;
+            }
+        }
+        pinned
     }
 
     /// Lo fijado en la barra de tareas de Windows, listo para fijar en la nuestra: los accesos

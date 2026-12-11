@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import type { FileDragEvent } from "@/types/taskbar";
 
 /**
  * Prueba de concepto con Tauri (rama tauri-spike): implementa `window.dockApi` sobre Tauri.
@@ -259,6 +261,25 @@ function install() {
             thumbnails: (slots) => invoke("thumbnails_set", { slots }),
             trayIcons: () => invoke("tray_icons_list"),
             trayClick: (key, click) => invoke("tray_icons_click", { key, click }),
+            openFiles: (target, files) => invoke("apps_open_files", { target, files }),
+            pinFiles: (files) => invoke("apps_pin_files", { files }),
+            onFileDrag: (callback) => {
+                // Tauri da la posición en píxeles físicos de la ventana
+                let off: (() => void) | null = null;
+                let cancelled = false;
+                void getCurrentWebview()
+                    .onDragDropEvent(({ payload }) => {
+                        const ratio = window.devicePixelRatio || 1;
+                        const at = "position" in payload ? payload.position : { x: -1, y: -1 };
+                        const paths = "paths" in payload ? payload.paths : [];
+                        callback({ type: payload.type, x: at.x / ratio, y: at.y / ratio, paths } as FileDragEvent);
+                    })
+                    .then((unlisten) => (cancelled ? unlisten() : (off = unlisten)));
+                return () => {
+                    cancelled = true;
+                    off?.();
+                };
+            },
             onNumber: (callback) => subscribe("taskbar:number", (p: { index: number; shift: boolean }) => callback(p.index, p.shift)),
             // Directo de ventana a ventana: el orden no pasa por Rust
             reorderPins: (ids) => void emitTo("dock", "dock:pins-order", ids),

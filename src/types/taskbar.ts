@@ -33,6 +33,17 @@ export interface TrayIconInfo {
 
 export type TrayClick = "left" | "right" | "double";
 
+/** Archivos que se arrastran sobre la barra (posición en píxeles CSS de su ventana) */
+export interface FileDragEvent {
+    type: "enter" | "over" | "drop" | "leave";
+    x: number;
+    y: number;
+    paths: string[]; // solo al entrar y al soltar
+}
+
+/** Dónde se sueltan: una app abierta sin fijar o una fijada */
+export type DropTarget = { group: string } | { kind: "app" | "file"; target: string };
+
 /** Hueco de una vista previa: la ventana y dónde va (píxeles CSS de la ventana de la barra) */
 export interface ThumbnailSlot {
     hwnd: string;

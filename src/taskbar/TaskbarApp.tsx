@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IslandBoundary } from "@/components/IslandBoundary";
 import { useOpenWindows } from "@/hooks/useOpenWindows";
 import { useStoreSync } from "@/hooks/useStoreSync";
@@ -13,7 +13,8 @@ import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
 import { AppBar, type TaskbarSystem } from "@/widgets/taskbar/AppBar";
 import { barThickness } from "@/widgets/taskbar/bar-size";
-import type { BatteryState, TrayClick, TrayIconInfo } from "@/types/taskbar";
+import type { BatteryState, DropTarget, TrayClick, TrayIconInfo } from "@/types/taskbar";
+import type { OpenWindow } from "@/types/apps";
 
 // Lo que la barra lee y cambia en el dock: apps fijadas y su aspecto, tema, avisos y No molestar
 const SYNCED = [useAppsStore, useSettingsStore, useThemeStore, useDndStore, useNotificationStore] as const;
@@ -67,6 +68,79 @@ function useTrayIcons(on: boolean) {
     return { icons: on ? icons : null, click };
 }
 
+const SPRING_MS = 600; // un arrastre quieto sobre una app abierta trae su ventana
+
+/** Lo que hay bajo el punto: "pin:<id>", "group:<id>", "bar" (la barra fuera de los iconos) o null */
+const dropAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]")?.dataset.drop ?? null;
+
+/** De "pin:<id>" / "group:<id>" a lo que entiende Rust */
+function dropTarget(key: string): DropTarget | null {
+    if (key.startsWith("group:")) return { group: key.slice(6) };
+    if (!key.startsWith("pin:")) return null;
+    const app = useAppsStore.getState().pinned.find((a) => a.id === key.slice(4));
+    return app ? { kind: app.kind, target: app.target } : null;
+}
+
+/** Ventanas de lo que hay bajo el arrastre */
+function windowsOf(key: string, windows: OpenWindow[]) {
+    if (key.startsWith("group:")) return windows.filter((w) => !w.pinned && w.group === key.slice(6));
+    const app = useAppsStore.getState().pinned.find((a) => a.id === key.slice(4));
+    return app ? windows.filter((w) => w.pinned?.toLowerCase() === app.target.toLowerCase()) : [];
+}
+
+/**
+ * Archivos arrastrados sobre la barra: sobre un icono se abren con esa app (si está abierta y el
+ * arrastre se queda quieto, su ventana viene al frente para soltarlos dentro); en la barra fuera
+ * de los iconos, los programas y accesos directos se fijan.
+ */
+function useFileDrop(windows: OpenWindow[]) {
+    const [over, setOver] = useState<string | null>(null);
+    const latest = useRef(windows);
+    useEffect(() => {
+        latest.current = windows;
+    });
+
+    useEffect(() => {
+        const api = taskbar();
+        if (!api?.onFileDrag) return;
+        let current: string | null = null;
+        let spring: ReturnType<typeof setTimeout> | undefined;
+        const set = (key: string | null) => {
+            if (key === current) return;
+            current = key;
+            setOver(key);
+            clearTimeout(spring);
+            if (!key || key === "bar") return;
+            spring = setTimeout(() => {
+                const win = windowsOf(key, latest.current);
+                // La activa ya está delante (activarla otra vez la minimizaría)
+                if (win.length && !win.some((w) => w.active)) void window.dockApi?.windowAction?.("activate", win[0].hwnd);
+            }, SPRING_MS);
+        };
+        const off = api.onFileDrag((e) => {
+            if (e.type === "enter" || e.type === "over") {
+                set(dropAt(e.x, e.y));
+                return;
+            }
+            const key = e.type === "drop" ? (dropAt(e.x, e.y) ?? current) : null;
+            set(null);
+            if (!key || !e.paths.length) return;
+            if (key === "bar") {
+                void api.pinFiles(e.paths);
+                return;
+            }
+            const target = dropTarget(key);
+            if (target) void api.openFiles(target, e.paths);
+        });
+        return () => {
+            clearTimeout(spring);
+            off();
+        };
+    }, []);
+
+    return over;
+}
+
 /** Carga de la batería, cada 30 s (null mientras no se sepa) */
 function useBattery(on: boolean) {
     const [battery, setBattery] = useState<BatteryState | null>(null);
@@ -94,7 +168,8 @@ export function TaskbarApp() {
     useStoreSync(SYNCED);
     const { state } = useTaskbar();
     const windows = useOpenWindows();
-    const { visible, size, autoHide, battery: showBattery, tray: showTray } = useAppsStore((s) => s.settings);
+    const { visible, size, autoHide, battery: showBattery, tray: showTray, shape } = useAppsStore((s) => s.settings);
+    const dropOver = useFileDrop(windows);
     const battery = useBattery(visible && showBattery);
     const tray = useTrayIcons(visible && showTray);
 
@@ -116,8 +191,8 @@ export function TaskbarApp() {
 
     // Lo que hay que reservar para que las ventanas maximizadas no se metan debajo
     useEffect(() => {
-        window.dockApi?.taskbar?.reserve(visible && !autoHide ? barThickness(size) : 0);
-    }, [visible, size, autoHide]);
+        window.dockApi?.taskbar?.reserve(visible && !autoHide ? barThickness(size, shape) : 0);
+    }, [visible, size, autoHide, shape]);
 
     if (!state) return null;
     const covered = state.covered.includes(LABEL);
@@ -125,7 +200,7 @@ export function TaskbarApp() {
     return (
         <div className="flex h-screen w-screen">
             <IslandBoundary name="taskbar">
-                <AppBar edge={state.settings.edge} align={state.settings.align} className="size-full" openPanel={openPanel} windows={windows} system={system} onReorder={reorderPins} covered={covered} />
+                <AppBar edge={state.settings.edge} align={state.settings.align} className="size-full" openPanel={openPanel} windows={windows} system={system} onReorder={reorderPins} covered={covered} dropOver={dropOver} />
             </IslandBoundary>
         </div>
     );

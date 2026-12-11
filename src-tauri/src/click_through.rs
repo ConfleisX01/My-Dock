@@ -72,7 +72,10 @@ fn cursor_in_window(hwnd: HWND) -> Option<(f64, f64)> {
     }
 }
 
-pub fn start<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>) {
+/// `accept_drags`: si se entra en una zona interactiva con el botón ya pulsado (un archivo que se
+/// arrastra desde fuera), la ventana deja de ignorar el ratón para poder recibirlo (la barra de
+/// tareas). Al dock no: un archivo soltado encima de una isla seguiría su camino hacia abajo
+pub fn start<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>, accept_drags: bool) {
     let Ok(hwnd) = window.hwnd() else {
         eprintln!("[click-through] sin HWND: el dock no dejará pasar los clics");
         return;
@@ -84,16 +87,30 @@ pub fn start<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>) {
     std::thread::spawn(move || {
         let hwnd = HWND(raw as *mut _);
         let mut ignoring: Option<bool> = None;
+        // Arrastre que vino de fuera (un archivo): sigue a las zonas en los dos sentidos, para que
+        // al salir de la barra se pueda soltar en lo que hay debajo
+        let mut outside_drag = false;
 
         loop {
             std::thread::sleep(POLL);
             if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
                 break;
             }
-            // Como useClickThrough: no se cambia de estado a mitad de un arrastre
+            // Como useClickThrough: no se cambia de estado a mitad de un arrastre, salvo para dejar
+            // entrar uno que viene de fuera
             if ignoring.is_some() && button_down() {
+                if accept_drags && (outside_drag || ignoring == Some(true)) {
+                    if let Some((x, y)) = cursor_in_window(hwnd) {
+                        let ignore = !regions.hit(&label, x, y);
+                        if ignoring != Some(ignore) && window.set_ignore_cursor_events(ignore).is_ok() {
+                            ignoring = Some(ignore);
+                            outside_drag = true;
+                        }
+                    }
+                }
                 continue;
             }
+            outside_drag = false;
             let Some((x, y)) = cursor_in_window(hwnd) else { continue };
 
             let inside = regions.hit(&label, x, y);

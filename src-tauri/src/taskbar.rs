@@ -915,7 +915,7 @@ impl Taskbar {
                         .or_insert_with(|| window_layer::start(&self.helper, window_layer::Mode::Fullscreen)),
                 );
                 layer.attach(window.clone());
-                crate::click_through::start(window.clone(), self.app.state::<Arc<crate::click_through::HitRegions>>().inner().clone());
+                crate::click_through::start(window.clone(), self.app.state::<Arc<crate::click_through::HitRegions>>().inner().clone(), true);
                 Some(window)
             }
             Err(err) => {

@@ -7,7 +7,7 @@ import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
-import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo } from "@/types/taskbar";
+import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
 
 /** API expuesta por electron/preload.cjs. */
 declare global {
@@ -119,6 +119,12 @@ declare global {
                 trayIcons: () => Promise<TrayIconInfo[]>;
                 /** Clic en un icono de la bandeja; false si ya no está */
                 trayClick: (key: string, click: TrayClick) => Promise<boolean>;
+                /** Archivos soltados sobre un icono: se abren con esa app */
+                openFiles: (target: DropTarget, files: string[]) => Promise<boolean>;
+                /** Programas o accesos directos soltados en la barra: se fijan; devuelve cuántos */
+                pinFiles: (files: string[]) => Promise<number>;
+                /** Archivos arrastrados sobre la barra */
+                onFileDrag: (callback: (event: FileDragEvent) => void) => () => void;
                 /** Win+1…9 en la barra principal: posición (desde 0) y si iba con Mayús */
                 onNumber: (callback: (index: number, shift: boolean) => void) => () => void;
                 /** Desde la barra: nuevo orden de las apps fijadas (lo guarda el dock) */

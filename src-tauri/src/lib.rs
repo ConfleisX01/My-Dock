@@ -27,6 +27,7 @@ mod helper;
 mod hue;
 mod media;
 mod notifications;
+mod open_with;
 mod paths;
 mod remote;
 mod shortcuts;
@@ -336,6 +337,21 @@ fn thumbnails_set(window: WebviewWindow, thumbnails: State<thumbnails::Thumbnail
         return Vec::new();
     }
     thumbnails.set(&window, &slots)
+}
+
+/// Archivos soltados sobre un icono de la barra: se abren con esa app. `target`: `{ group }` o
+/// `{ kind, target }`
+#[tauri::command]
+async fn apps_open_files(app: AppHandle, target: Value, files: Vec<String>) -> bool {
+    let files = open_with::usable(&files);
+    let Some(opener) = (!files.is_empty()).then(|| apps_module(&app).drop_opener(&target)).flatten() else { return false };
+    open_with::open(opener, files)
+}
+
+/// Programas o accesos directos soltados en la barra fuera de los iconos: se fijan
+#[tauri::command]
+async fn apps_pin_files(app: AppHandle, files: Vec<String>) -> usize {
+    apps_module(&app).pin_files(&open_with::usable(&files)).await
 }
 
 /// Iconos de la bandeja de Windows para la barra de tareas (asíncrono: se le pregunta al Explorador)
@@ -825,6 +841,8 @@ pub fn run() {
             apps_windows,
             thumbnails_set,
             tray_icons_list,
+            apps_open_files,
+            apps_pin_files,
             tray_icons_click,
             apps_window,
             apps_pin_window,
@@ -928,7 +946,7 @@ pub fn run() {
                 }
             });
 
-            click_through::start(window, app.state::<Arc<HitRegions>>().inner().clone());
+            click_through::start(window, app.state::<Arc<HitRegions>>().inner().clone(), false);
             // Después del dock: si está activada, crea su ventana y oculta la barra de Windows
             taskbar.attach();
             app.manage(taskbar);

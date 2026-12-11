@@ -27,6 +27,19 @@ import type { ScreenSection } from "@/stores/screen-panel.store";
 import type { BatteryState, TaskbarAlign, TaskbarEdge, TrayClick, TrayIconInfo } from "@/types/taskbar";
 
 
+/** Radio de los hombros del notch (px) */
+const NOTCH_R = 16;
+
+/** Hombro del notch: un cuadrado junto a la barra con un cuarto de círculo recortado */
+interface Shoulder {
+    top?: number;
+    bottom?: number;
+    left?: number;
+    right?: number;
+    /** Centro del recorte (posición CSS dentro del cuadrado) */
+    at: string;
+}
+
 /**
  * Clases de cada borde (literales: Tailwind solo genera las que ve escritas). La barra crece y
  * se anima hacia dentro de la pantalla; el nombre de la app sale por el lado de dentro.
@@ -51,6 +64,10 @@ const EDGES = {
         popover: "bottom-full mb-3",
         preview: "bottom-full pb-3", // relleno, no margen: el hueco hasta el icono también es suyo
         trayIcon: ChevronUp as LucideIcon, // la bandeja asoma por el lado de dentro
+        // Forma notch: pegada al borde, redondeada solo por dentro y con "hombros" curvos
+        flushWrap: "flex-row items-end",
+        notchBar: "rounded-t-[22px] rounded-b-none border border-b-0",
+        shoulders: [{ bottom: 0, left: -NOTCH_R, at: "0 0" }, { bottom: 0, right: -NOTCH_R, at: "100% 0" }] as Shoulder[],
     },
     top: {
         vertical: false,
@@ -71,6 +88,9 @@ const EDGES = {
         popover: "top-full mt-3",
         preview: "top-full pt-3",
         trayIcon: ChevronDown as LucideIcon,
+        flushWrap: "flex-row items-start",
+        notchBar: "rounded-b-[22px] rounded-t-none border border-t-0",
+        shoulders: [{ top: 0, left: -NOTCH_R, at: "0 100%" }, { top: 0, right: -NOTCH_R, at: "100% 100%" }] as Shoulder[],
     },
     left: {
         vertical: true,
@@ -91,6 +111,9 @@ const EDGES = {
         popover: "left-full ml-3",
         preview: "left-full pl-3",
         trayIcon: ChevronRight as LucideIcon,
+        flushWrap: "flex-col items-start",
+        notchBar: "rounded-r-[22px] rounded-l-none border border-l-0",
+        shoulders: [{ left: 0, top: -NOTCH_R, at: "100% 0" }, { left: 0, bottom: -NOTCH_R, at: "100% 100%" }] as Shoulder[],
     },
     right: {
         vertical: true,
@@ -111,6 +134,9 @@ const EDGES = {
         popover: "right-full mr-3",
         preview: "right-full pr-3",
         trayIcon: ChevronLeft as LucideIcon,
+        flushWrap: "flex-col items-end",
+        notchBar: "rounded-l-[22px] rounded-r-none border border-r-0",
+        shoulders: [{ right: 0, top: -NOTCH_R, at: "0 0" }, { right: 0, bottom: -NOTCH_R, at: "0 100%" }] as Shoulder[],
     },
 } satisfies Record<TaskbarEdge, unknown>;
 
@@ -133,6 +159,8 @@ interface BarContext {
     pinnedWindows: Map<string, OpenWindow[]>;
     /** Se está arrastrando un icono: nada de vistas previas */
     dragging: boolean;
+    /** Dónde caerían los archivos que se arrastran ("pin:<id>", "group:<id>", "bar" o null) */
+    dropOver: string | null;
 }
 
 /** El dock abre su panel directamente; la barra de tareas (otra ventana) se lo pide a Rust */
@@ -142,7 +170,7 @@ const openInDock = (section?: ScreenSection) => {
 };
 
 const NO_WINDOWS = new Map<string, OpenWindow[]>();
-const Bar = createContext<BarContext>({ layout: EDGES.bottom, align: "center", openPanel: openInDock, pinnedWindows: NO_WINDOWS, dragging: false });
+const Bar = createContext<BarContext>({ layout: EDGES.bottom, align: "center", openPanel: openInDock, pinnedWindows: NO_WINDOWS, dragging: false, dropOver: null });
 
 /** Vistas previas de las ventanas de un icono, hacia dentro de la pantalla */
 function Previews({ windows, name, icon, onDone }: { windows: OpenWindow[]; name: string; icon: string | null; onDone: () => void }) {
@@ -196,7 +224,8 @@ const HIDE_DELAY_MS = 700; // margen para no esconderla al rozar el borde
 function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; mouseX: MotionValue<number>; scale: number }) {
     const [launches, setLaunches] = useState(0); // cambia en cada clic: reinicia el rebote
     const [failed, setFailed] = useState(0);
-    const { layout, openPanel, pinnedWindows, dragging } = useContext(Bar);
+    const { layout, openPanel, pinnedWindows, dragging, dropOver } = useContext(Bar);
+    const dropping = dropOver === `pin:${app.id}`;
     const icon = useTrimmedIcon(app.icon);
     const running = useAppsStore((s) => s.running[app.target]);
     const windows = pinnedWindows.get(app.target.toLowerCase()) ?? [];
@@ -224,6 +253,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
     return (
         <div
             className="group relative flex flex-col items-center"
+            data-drop={`pin:${app.id}`}
             onPointerEnter={preview.enter}
             onPointerLeave={preview.leave}
             // Clic derecho: gestionar la barra (en el contenedor: el Button de HeroUI no reenvía onContextMenu)
@@ -258,7 +288,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
                         (notifications.length ? `, ${notifications.length} ${notifications.length === 1 ? "notificación" : "notificaciones"}` : "")
                     }
                     onPress={() => void activate()}
-                    className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${
+                    className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${dropping ? DROP_RING : ""} ${
                         scale > 1 ? "" : `transition-transform duration-200 ease-out ${layout.lift}`
                     }`}
                 >
@@ -349,7 +379,10 @@ function groupWindows(windows: OpenWindow[]): OpenGroup[] {
 
 const windowAction = (action: WindowAction, hwnd: string) => void window.dockApi?.windowAction?.(action, hwnd);
 
-const MENU_CLOSE_MS = 400; // margen para pasar del icono al menú sin que se cierre
+const MENU_CLOSE_MS = 400;
+
+/** Icono sobre el que se soltarían los archivos que se arrastran */
+const DROP_RING = "scale-110 bg-pill-fg/15 ring-2 ring-pill-accent"; // margen para pasar del icono al menú sin que se cierre
 
 interface MenuItem {
     key: string;
@@ -425,7 +458,8 @@ function BarMenu({ title, items }: { title: string; items: MenuItem[] }) {
  * fijarla o cerrar sus ventanas.
  */
 function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: number; mouseX: MotionValue<number>; scale: number }) {
-    const { layout, dragging } = useContext(Bar);
+    const { layout, dragging, dropOver } = useContext(Bar);
+    const dropping = dropOver === `group:${group.group}`;
     const [requested, setMenu] = useState<"windows" | "actions" | null>(null);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const icon = useTrimmedIcon(group.iconUrl);
@@ -497,6 +531,7 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
     return (
         <div
             className="group relative flex flex-col items-center"
+            data-drop={`group:${group.group}`}
             onContextMenu={(e) => {
                 e.preventDefault();
                 setMenu((m) => (m === "actions" ? null : "actions"));
@@ -528,7 +563,7 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
                     }
                     aria-haspopup={single ? undefined : "menu"}
                     onPress={press}
-                    className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${
+                    className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${dropping ? DROP_RING : ""} ${
                         scale > 1 ? "" : `transition-transform duration-200 ease-out ${layout.lift}`
                     }`}
                 >
@@ -707,7 +742,7 @@ function Draggable({ id, reorder, children }: { id: string; reorder: ReturnType<
  * Configuración › Apps (o con clic derecho). Vive en la parte inferior del monitor del dock o,
  * como barra de tareas, en su propia ventana en el borde que se elija (`edge` y `align`).
  */
-export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, system, onReorder = reorderPinned, covered = false }: {
+export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, system, onReorder = reorderPinned, covered = false, dropOver = null }: {
     edge?: TaskbarEdge;
     align?: TaskbarAlign;
     className?: string;
@@ -720,10 +755,13 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
     onReorder?: (ids: string[]) => void;
     /** Una ventana la tapa (barra de tareas con "apartarse"): se esconde como con la ocultación automática */
     covered?: boolean;
+    /** Archivos arrastrados encima: dónde caerían (ver BarContext) */
+    dropOver?: string | null;
 }) {
     const layout = EDGES[edge];
     const pinned = useAppsStore((s) => s.pinned);
-    const { visible, size, autoHide, magnify, search, clock, battery: showBattery, desktop } = useAppsStore((s) => s.settings);
+    const { visible, size, autoHide, magnify, search, clock, battery: showBattery, desktop, shape } = useAppsStore((s) => s.settings);
+    const notch = shape === "notch";
     useRunningApps(visible);
     const reducedMotion = useReducedMotion();
     const scale = reducedMotion ? 1 : MAGNIFY[magnify ?? "soft"];
@@ -756,7 +794,10 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
         return map;
     }, [windows]);
     const dragging = !!(pinnedDrag.dragging || openDrag.dragging);
-    const context = useMemo(() => ({ layout, align, openPanel, pinnedWindows, dragging }), [layout, align, openPanel, pinnedWindows, dragging]);
+    const context = useMemo(
+        () => ({ layout, align, openPanel, pinnedWindows, dragging, dropOver }),
+        [layout, align, openPanel, pinnedWindows, dragging, dropOver]
+    );
 
     // Win+1…9: la app en esa posición de la barra (fijadas y luego abiertas, en el orden que se ve)
     const targets = useRef<{ pinned: PinnedApp[]; open: OpenGroup[] }>({ pinned: [], open: [] });
@@ -791,7 +832,7 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
     const px = SIZES[size];
     // Escondida (queda la pestaña) con la ocultación automática o mientras una ventana la tapa;
     // con el puntero encima se queda a la vista
-    const expanded = !(autoHide || covered) || revealed;
+    const expanded = !(autoHide || covered) || revealed || dropOver !== null;
 
     const reveal = () => {
         clearTimeout(hideTimer.current);
@@ -807,12 +848,13 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
 
     return (
         <Bar.Provider value={context}>
-        <div className={`pointer-events-none flex ${layout.wrap} ${ALIGN[align]} ${layout.vertical ? "py-3" : "px-3"} ${className}`}>
+        <div className={`pointer-events-none flex ${notch ? layout.flushWrap : layout.wrap} ${ALIGN[align]} ${layout.vertical ? "py-3" : "px-3"} ${className}`}>
             <AnimatePresence mode="wait" initial={false}>
                 {expanded ? (
                     <motion.div
                         key="bar"
                         data-interactive
+                        data-drop="bar"
                         initial={{ ...layout.enter, opacity: 0, scale: 0.96 }}
                         animate={{ x: 0, y: 0, opacity: 1, scale: 1 }}
                         exit={{ ...layout.enter, opacity: 0, scale: 0.96 }}
@@ -831,8 +873,24 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                             mouseX.set(Infinity);
                             scheduleHide();
                         }}
-                        className={`pill-scope pointer-events-auto flex ${layout.bar} gap-1.5 rounded-[24px] text-(--pill-fg) border border-(--pill-border) pill-surface p-2 shadow-2xl shadow-black/40 backdrop-blur-xl`}
+                        className={`pill-scope pointer-events-auto relative flex ${layout.bar} gap-1.5 ${notch ? layout.notchBar : "rounded-[24px] border"} text-(--pill-fg) border-(--pill-border) pill-surface p-2 shadow-2xl shadow-black/40 backdrop-blur-xl ${
+                            dropOver === "bar" ? "ring-2 ring-pill-accent" : ""
+                        }`}
                     >
+                        {notch &&
+                            layout.shoulders.map(({ at, ...place }) => (
+                                <span
+                                    key={at}
+                                    aria-hidden
+                                    className="pointer-events-none absolute"
+                                    style={{
+                                        ...place,
+                                        width: NOTCH_R,
+                                        height: NOTCH_R,
+                                        background: `radial-gradient(circle at ${at}, transparent ${NOTCH_R - 0.5}px, var(--pill-bg) ${NOTCH_R}px)`,
+                                    }}
+                                />
+                            ))}
                         {system && (
                             <>
                                 <SystemButton label="Inicio" size={px} mouseX={mouseX} scale={scale} onPress={system.onStart}>
@@ -906,6 +964,7 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                     <motion.div
                         key="handle"
                         data-interactive
+                        data-drop="bar"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}

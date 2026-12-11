@@ -26,12 +26,15 @@ export type AppBarSize = "sm" | "md" | "lg";
 
 // Lupa al pasar el puntero: cuánto crecen los iconos cercanos al cursor
 export type AppBarMagnify = "off" | "soft" | "strong";
+/** Flotante (separada del borde) o notch (pegada al borde, como una pestaña que sale de él) */
+export type AppBarShape = "floating" | "notch";
 
 export interface AppBarSettings {
     visible: boolean;
     size: AppBarSize;
     autoHide: boolean; // se reduce a una pestaña hasta que pasas el puntero
     magnify: AppBarMagnify;
+    shape: AppBarShape;
     // Solo como barra de tareas: botón de búsqueda, reloj, batería y franja de mostrar el escritorio
     search: boolean;
     clock: boolean;

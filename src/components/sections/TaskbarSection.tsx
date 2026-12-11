@@ -1,9 +1,9 @@
-import { AlignCenter, ArrowDownToLine, ChevronsUp, BatteryMedium, Clock, Eye, EyeOff, Keyboard, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, PanelsTopLeft, Ruler, Search, ZoomIn, type LucideIcon } from "lucide-react";
+import { AlignCenter, ArrowDownToLine, ChevronsUp, RectangleHorizontal, BatteryMedium, Clock, Eye, EyeOff, Keyboard, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, PanelsTopLeft, Ruler, Search, ZoomIn, type LucideIcon } from "lucide-react";
 import { Chip } from "@heroui/react";
 import { useDockDisplay } from "@/hooks/useDockDisplay";
 import { useTaskbar } from "@/hooks/useTaskbar";
 import { useAppsStore } from "@/stores/apps.store";
-import type { AppBarMagnify, AppBarSettings, AppBarSize } from "@/types/apps";
+import type { AppBarMagnify, AppBarSettings, AppBarShape, AppBarSize } from "@/types/apps";
 import type { TaskbarAlign, TaskbarDodge, TaskbarEdge } from "@/types/taskbar";
 import { DisplayMap } from "./DisplaySection";
 import { SectionHeader } from "./SectionHeader";
@@ -18,6 +18,18 @@ function LookGroup() {
         <SettingsGroup title="Aspecto">
             <SettingsRow label="Mostrar la barra" icon={PanelBottom}>
                 <SettingsSwitch label="Mostrar la barra de apps" isSelected={settings.visible} onChange={(visible) => setSettings({ visible })} />
+            </SettingsRow>
+            <SettingsRow label="Forma" hint="Notch: pegada al borde, como una pestaña que sale de él" icon={RectangleHorizontal} isDisabled={!settings.visible}>
+                <Segmented<AppBarShape>
+                    label="Forma de la barra"
+                    value={settings.shape}
+                    isDisabled={!settings.visible}
+                    onChange={(shape) => setSettings({ shape })}
+                    options={[
+                        { value: "floating", label: "Flotante" },
+                        { value: "notch", label: "Notch" },
+                    ]}
+                />
             </SettingsRow>
             <SettingsRow label="Tamaño de los iconos" icon={Ruler} isDisabled={!settings.visible}>
                 <Segmented<AppBarSize>
