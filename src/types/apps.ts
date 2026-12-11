@@ -37,6 +37,7 @@ export interface AppBarSettings {
     clock: boolean;
     battery: boolean;
     desktop: boolean;
+    tray: boolean; // iconos de la bandeja dentro de la barra de tareas
 }
 
 /** Ventana abierta (barra de tareas propia; ver src-tauri/src/apps.rs). Sin rutas: Rust las guarda */

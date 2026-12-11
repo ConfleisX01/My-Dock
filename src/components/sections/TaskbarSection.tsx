@@ -1,4 +1,4 @@
-import { AlignCenter, ArrowDownToLine, BatteryMedium, Clock, Eye, EyeOff, Keyboard, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, PanelsTopLeft, Ruler, Search, ZoomIn, type LucideIcon } from "lucide-react";
+import { AlignCenter, ArrowDownToLine, ChevronsUp, BatteryMedium, Clock, Eye, EyeOff, Keyboard, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, PanelsTopLeft, Ruler, Search, ZoomIn, type LucideIcon } from "lucide-react";
 import { Chip } from "@heroui/react";
 import { useDockDisplay } from "@/hooks/useDockDisplay";
 import { useTaskbar } from "@/hooks/useTaskbar";
@@ -67,10 +67,11 @@ function LookGroup() {
     );
 }
 
-type ItemKey = "search" | "clock" | "battery" | "desktop";
+type ItemKey = "search" | "tray" | "clock" | "battery" | "desktop";
 
 const ITEMS: { key: ItemKey; label: string; hint: string; icon: LucideIcon }[] = [
     { key: "search", label: "Buscar", hint: "Junto al botón de Inicio; abre la búsqueda de Windows", icon: Search },
+    { key: "tray", label: "Iconos de la bandeja", hint: "Los de las apps, en la barra; los ocultos de Windows, en la flecha", icon: ChevronsUp },
     { key: "clock", label: "Reloj y fecha", hint: "Clic: el calendario y las notificaciones de Windows", icon: Clock },
     { key: "battery", label: "Batería", hint: "Solo si el equipo tiene. Clic: el ahorro de batería", icon: BatteryMedium },
     { key: "desktop", label: "Mostrar escritorio", hint: "Una franja fina al final de la barra", icon: Monitor },

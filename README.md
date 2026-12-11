@@ -133,6 +133,7 @@ La rama `tauri-spike` lleva el dock a [Tauri 2](https://v2.tauri.app/): la misma
 | `games.cjs`, `steam.cjs` | [games.rs](src-tauri/src/games.rs) | Juegos de Steam, Epic y GOG |
 | (solo Tauri) | [taskbar.rs](src-tauri/src/taskbar.rs) | Barra de tareas propia, en lugar de la de Windows (3.9) |
 | (solo Tauri) | [thumbnails.rs](src-tauri/src/thumbnails.rs) | Vistas previas de las ventanas en la barra de tareas propia (3.9) |
+| (solo Tauri) | [tray_icons.rs](src-tauri/src/tray_icons.rs) | Iconos de la bandeja de Windows en la barra de tareas propia (3.9) |
 | (solo Tauri) | [win_numbers.rs](src-tauri/src/win_numbers.rs) | Win+1…9 para las apps de la barra de tareas propia (3.9) |
 | `hue.cjs` | [hue.rs](src-tauri/src/hue.rs) | Servicio de la luz Hue |
 | `store.cjs`, `requestSingleInstanceLock` | [store.rs](src-tauri/src/store.rs), [single_instance.rs](src-tauri/src/single_instance.rs) | Ajustes y una sola instancia |
@@ -313,6 +314,7 @@ La barra de apps hace de barra de tareas en su propia ventana ([taskbar.rs](src-
 - [x] Contador de notificaciones también en las apps abiertas sin fijar (por el nombre de la app).
 - [x] Importar las apps fijadas en la barra de Windows (*Apps*): sus accesos directos de `User Pinned\TaskBar`. Las de la Store no dejan acceso directo ahí y no se importan.
 - [x] Vistas previas de las ventanas al pasar el puntero por un icono (fijado o no) con alguna abierta ([WindowPreviews.tsx](src/widgets/taskbar/WindowPreviews.tsx), [thumbnails.rs](src-tauri/src/thumbnails.rs)): miniaturas en vivo de DWM pintadas en los huecos de cada tarjeta; clic para ir a ella y X para cerrarla. Las minimizadas enseñan el icono (DWM no tiene su imagen).
+- [x] Bandeja dentro de la barra ([tray_icons.rs](src-tauri/src/tray_icons.rs), [TrayItems.tsx](src/widgets/taskbar/TrayItems.tsx)): los iconos que Windows tiene a la vista, en la barra; los ocultos, en la flecha. Se leen de la bandeja del Explorador (sus ToolbarWindow32, con un búfer en su proceso) sin sustituirla, y los clics le llegan a cada app con los mismos mensajes que manda Windows, según la versión con la que registró el icono (mismo protocolo que PixelPerch, MIT). Solo Windows 10: si no se pueden leer, la flecha hace asomar la bandeja de Windows, como antes.
 - [ ] Listas de accesos (jump lists).
 - [x] Una barra en cada monitor (*En todos los monitores*): ventanas `taskbar-<monitor>` además de la principal (`taskbar`), que es la del monitor elegido. Oculta la barra de Windows de cada uno y reserva en cada uno. Todas muestran las mismas apps y ventanas.
 - [x] Apartarse de las ventanas: se esconde (queda la pestaña) con una ventana maximizada en su monitor o con una que pise su franja; con el puntero encima sigue a la vista. Mientras está puesto no se reserva espacio.
@@ -336,3 +338,4 @@ La ventana de la barra no guarda ajustes: refleja lo que guarda el dock (evento 
 | 2026-12-10 | 3.9 | Barra de tareas: búsqueda, reloj y fecha, batería y mostrar escritorio; arrastrar para reordenar; contador de notificaciones en las apps sin fijar; importar las fijadas de la barra de Windows. Ideas tomadas de PixelPerch (MIT), sin copiar código. |
 | 2026-12-10 | 3.9 | Barra de tareas: una en cada monitor, apartarse de las ventanas (maximizadas o que la pisen) y Win+1…9. La lista de ventanas abiertas lleva la cuenta de qué barras la usan (cerrar una no se la apaga a las demás). |
 | 2026-12-10 | 3.9 | Barra de tareas: vistas previas de las ventanas con miniaturas en vivo de DWM. DWM las pinta encima de todo el HTML de la ventana, así que se piden con la tarjeta ya quieta y se recolocan si la lupa mueve el icono; sobre un menú o las vistas previas la lupa no se mueve. |
+| 2026-12-10 | 3.9 | Barra de tareas: bandeja dentro de la barra. La ficha de cada icono en el Explorador no está documentada: su versión (0 o 4) se dedujo leyéndola (Steam y otras con la API antigua dan 0). Si la app ya destruyó el HICON que le dio al Explorador, se usa el icono de su programa. |

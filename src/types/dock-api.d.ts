@@ -7,7 +7,7 @@ import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
-import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot } from "@/types/taskbar";
+import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo } from "@/types/taskbar";
 
 /** API expuesta por electron/preload.cjs. */
 declare global {
@@ -115,6 +115,10 @@ declare global {
                 battery: () => Promise<BatteryState>;
                 /** Vistas previas: miniaturas en vivo en esos huecos (vacío: ninguna). Devuelve las que se pintan */
                 thumbnails: (slots: ThumbnailSlot[]) => Promise<string[]>;
+                /** Iconos de la bandeja de Windows (vacío si no se pueden leer, p. ej. en Windows 11) */
+                trayIcons: () => Promise<TrayIconInfo[]>;
+                /** Clic en un icono de la bandeja; false si ya no está */
+                trayClick: (key: string, click: TrayClick) => Promise<boolean>;
                 /** Win+1…9 en la barra principal: posición (desde 0) y si iba con Mayús */
                 onNumber: (callback: (index: number, shift: boolean) => void) => () => void;
                 /** Desde la barra: nuevo orden de las apps fijadas (lo guarda el dock) */

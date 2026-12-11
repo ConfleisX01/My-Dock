@@ -21,9 +21,10 @@ import { DesktopStrip, TaskbarBattery, TaskbarClock } from "./SystemItems";
 import { justDragged, useReorder } from "./useReorder";
 import { usePreview } from "./usePreview";
 import { WindowPreviews } from "./WindowPreviews";
+import { TrayInline, TrayOverflow } from "./TrayItems";
 import type { DockNotification } from "@/types/notification";
 import type { ScreenSection } from "@/stores/screen-panel.store";
-import type { BatteryState, TaskbarAlign, TaskbarEdge } from "@/types/taskbar";
+import type { BatteryState, TaskbarAlign, TaskbarEdge, TrayClick, TrayIconInfo } from "@/types/taskbar";
 
 
 /**
@@ -620,11 +621,71 @@ export interface TaskbarSystem {
     onDesktop: () => void;
     onBattery: () => void;
     battery: BatteryState | null;
+    /** Iconos de la bandeja de Windows (null: no se pueden leer; la flecha hace asomar la de Windows) */
+    trayIcons: TrayIconInfo[] | null;
+    onTrayClick: (key: string, click: TrayClick) => void;
     /** Win+1…9 (solo la barra principal): posición desde 0 y si iba con Mayús */
     onNumber?: (callback: (index: number, shift: boolean) => void) => () => void;
 }
 
 const reorderPinned = (ids: string[]) => useAppsStore.getState().reorder(ids);
+
+/**
+ * La bandeja en la barra: los iconos que Windows tiene a la vista y, en la flecha, los ocultos.
+ * Si no se pueden leer (o está desactivado), la flecha hace asomar la bandeja de Windows.
+ */
+function TrayArea({ system, size, mouseX, scale }: { system: TaskbarSystem; size: number; mouseX: MotionValue<number>; scale: number }) {
+    const { layout, align } = useContext(Bar);
+    const show = useAppsStore((s) => s.settings.tray);
+    const [open, setOpen] = useState(false);
+    const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => () => clearTimeout(closeTimer.current), []);
+
+    const icons = show && system.trayIcons?.length ? system.trayIcons : null;
+    const along = POPOVER_ALONG[layout.vertical ? "vertical" : "horizontal"][align];
+    const click = (key: string, c: TrayClick) => {
+        setOpen(false);
+        system.onTrayClick(key, c);
+    };
+
+    return (
+        <>
+            <div
+                className="relative flex"
+                onPointerEnter={() => clearTimeout(closeTimer.current)}
+                onPointerLeave={() => {
+                    clearTimeout(closeTimer.current);
+                    closeTimer.current = setTimeout(() => setOpen(false), MENU_CLOSE_MS);
+                }}
+            >
+                <SystemButton
+                    label={icons ? "Iconos ocultos" : "Bandeja del sistema"}
+                    size={size}
+                    mouseX={mouseX}
+                    scale={scale}
+                    onPress={icons ? () => setOpen((o) => !o) : system.onTray}
+                >
+                    <layout.trayIcon className="size-5" />
+                </SystemButton>
+                <AnimatePresence>
+                    {open && icons && (
+                        <TrayOverflow
+                            key="tray"
+                            icons={icons.filter((i) => i.hidden)}
+                            position={`${layout.popover} ${along}`}
+                            onClick={click}
+                            onWindows={() => {
+                                setOpen(false);
+                                system.onTray();
+                            }}
+                        />
+                    )}
+                </AnimatePresence>
+            </div>
+            {icons && <TrayInline icons={icons.filter((i) => !i.hidden)} vertical={layout.vertical} tip={layout.tip} onClick={click} />}
+        </>
+    );
+}
 
 /** Envoltorio de un icono que se puede arrastrar para cambiarlo de sitio */
 function Draggable({ id, reorder, children }: { id: string; reorder: ReturnType<typeof useReorder>; children: ReactNode }) {
@@ -833,9 +894,7 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         {system && (
                             <>
                                 {separator}
-                                <SystemButton label="Bandeja del sistema" size={px} mouseX={mouseX} scale={scale} onPress={system.onTray}>
-                                    <layout.trayIcon className="size-5" />
-                                </SystemButton>
+                                <TrayArea system={system} size={px} mouseX={mouseX} scale={scale} />
                                 {battery && <TaskbarBattery vertical={layout.vertical} tip={layout.tip} size={px} battery={battery} onPress={system.onBattery} />}
                                 {clock && <TaskbarClock vertical={layout.vertical} tip={layout.tip} size={px} onPress={system.onClock} />}
                                 {desktop && <DesktopStrip vertical={layout.vertical} tip={layout.tip} onPress={system.onDesktop} />}

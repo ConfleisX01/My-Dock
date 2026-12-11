@@ -11,6 +11,7 @@ export const DEFAULT_APP_BAR: AppBarSettings = {
     autoHide: false,
     magnify: "soft",
     search: true,
+    tray: true,
     clock: true,
     battery: true,
     desktop: true,

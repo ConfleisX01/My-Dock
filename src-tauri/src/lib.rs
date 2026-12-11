@@ -34,6 +34,7 @@ mod single_instance;
 mod store;
 mod taskbar;
 mod thumbnails;
+mod tray_icons;
 mod tray;
 mod win_numbers;
 mod window_layer;
@@ -335,6 +336,18 @@ fn thumbnails_set(window: WebviewWindow, thumbnails: State<thumbnails::Thumbnail
         return Vec::new();
     }
     thumbnails.set(&window, &slots)
+}
+
+/// Iconos de la bandeja de Windows para la barra de tareas (asíncrono: se le pregunta al Explorador)
+#[tauri::command]
+async fn tray_icons_list(app: AppHandle) -> Vec<tray_icons::TrayIcon> {
+    app.state::<Arc<tray_icons::TrayIcons>>().list()
+}
+
+/// Clic en un icono de la bandeja: left | right | double
+#[tauri::command]
+async fn tray_icons_click(app: AppHandle, key: String, click: String) -> bool {
+    app.state::<Arc<tray_icons::TrayIcons>>().click(&key, &click)
 }
 
 /// Barra de tareas propia: lista de ventanas abiertas ("apps:windows") mientras está activa
@@ -811,6 +824,8 @@ pub fn run() {
             apps_activate,
             apps_windows,
             thumbnails_set,
+            tray_icons_list,
+            tray_icons_click,
             apps_window,
             apps_pin_window,
             clipboard_list,
@@ -891,6 +906,7 @@ pub fn run() {
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             app.manage(WindowListUsers::default());
             app.manage(thumbnails::Thumbnails::default());
+            app.manage(Arc::new(tray_icons::TrayIcons::default()));
             register_test_shortcut(app.handle());
 
             let handle = app.handle().clone();

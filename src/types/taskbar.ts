@@ -23,6 +23,16 @@ export type TaskbarPress = "start" | "search" | "desktop";
 /** Lo que está en la barra de Windows: asoma con ello abierto */
 export type TaskbarPeek = "tray" | "clock";
 
+/** Icono de la bandeja de Windows (leído del Explorador; solo Windows 10) */
+export interface TrayIconInfo {
+    key: string;
+    tip: string; // lo que dice al pasar el puntero (puede tener varias líneas)
+    icon: string | null; // PNG como data URL
+    hidden: boolean; // en los iconos ocultos de Windows (la flecha)
+}
+
+export type TrayClick = "left" | "right" | "double";
+
 /** Hueco de una vista previa: la ventana y dónde va (píxeles CSS de la ventana de la barra) */
 export interface ThumbnailSlot {
     hwnd: string;
