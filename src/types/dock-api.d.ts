@@ -1,0 +1,147 @@
+import type { InstalledApp, OpenWindow, PinnedApp, RunningInfo, WindowAction } from "@/types/apps";
+import type { DockDisplaySettings, DockDisplayState, DockLoginItem } from "@/types/display";
+import type { AudioSession, DockMediaState, MediaCommand, MediaTimeline, MediaVolume, PrivacyState, SystemStats } from "@/types/media";
+import type { DockNotification, NotificationsInfo, NotificationsStatus } from "@/types/notification";
+import type { ShortcutAction, ShortcutMap, ShortcutStatus } from "@/lib/shortcuts";
+import type { ClipItem } from "@/types/clipboard";
+import type { Game } from "@/types/games";
+import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@/types/hue";
+import type { GameModeConfig, GameModeState } from "@/types/game-mode";
+import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
+
+/** API expuesta por electron/preload.cjs. */
+declare global {
+    interface Window {
+        dockApi?: {
+            storage: {
+                getItem: (key: string) => string | null;
+                setItem: (key: string, value: string) => void;
+                removeItem: (key: string) => void;
+                /** Otra ventana guardó `key` (value null = borrada). Solo Tauri: dock y barra de tareas */
+                onChange?: (callback: (key: string, value: string | null) => void) => () => void;
+            };
+            setIgnoreMouseEvents: (ignore: boolean) => void;
+            requestFocus: (focus: boolean) => void;
+            setIslands: (rects: { x: number; y: number; width: number; height: number }[]) => void;
+            onNotification: (callback: (notification: DockNotification) => void) => () => void;
+            onMedia: (callback: (state: DockMediaState | null) => void) => () => void;
+            mediaCommand: (command: MediaCommand) => void;
+            getMedia: () => Promise<DockMediaState | null>;
+            onMediaTimeline: (callback: (timeline: MediaTimeline | null) => void) => () => void;
+            getMediaTimeline: () => Promise<MediaTimeline | null>;
+            onMediaVolume?: (callback: (volume: MediaVolume | null) => void) => () => void;
+            onAudioDevice?: (callback: (device: { name: string } | null) => void) => () => void;
+            onPrivacy?: (callback: (privacy: PrivacyState | null) => void) => () => void;
+            onSystemStats?: (callback: (stats: SystemStats) => void) => () => void;
+            getNotificationsInfo: () => Promise<NotificationsInfo>;
+            removeWindowsNotifications: (ids: string[]) => void;
+            onNotificationRemoved: (callback: (windowsId: string) => void) => () => void;
+            onNotificationIds: (callback: (ids: string[]) => void) => () => void;
+            onAppIcon: (callback: (payload: { appId: string; icon: string }) => void) => () => void;
+            onNotificationsStatus: (callback: (status: NotificationsStatus) => void) => () => void;
+            openApp: (appId: string) => void;
+            openSettings: (page: "notifications" | "privacy" | "focus" | "microphone" | "camera" | "battery") => void;
+            registerHelperIdentity: () => Promise<{ ok: boolean; message: string }>;
+            listApps: (refresh?: boolean) => Promise<{ ok: boolean; apps: InstalledApp[]; message?: string }>;
+            getAppIcon: (id: string) => Promise<string | null>;
+            pickAppFile: () => Promise<Omit<PinnedApp, "id"> | null>;
+            launchApp: (item: Pick<PinnedApp, "kind" | "target">) => Promise<{ ok: boolean; message?: string }>;
+            watchApps?: (targets: string[]) => void;
+            activateApp?: (item: Pick<PinnedApp, "kind" | "target">) => Promise<{
+                ok: boolean;
+                action?: "focused" | "minimized" | "cycled" | "launched";
+                message?: string;
+            }>;
+            webSearch?: (query: string) => void;
+            fetchCalendar?: (url: string) => Promise<{ ok: true; text: string } | { ok: false; message: string }>;
+            clipboard?: {
+                list: () => Promise<ClipItem[]>;
+                setEnabled: (enabled: boolean) => void;
+                copy: (id: string) => Promise<boolean>;
+                paste: (id: string, delayMs?: number) => Promise<boolean>;
+                pin: (id: string, pinned: boolean) => void;
+                remove: (id: string) => void;
+                clear: () => void;
+                onChange: (callback: (list: ClipItem[]) => void) => () => void;
+            };
+            hue?: {
+                setEnabled: (enabled: boolean) => void;
+                get: () => Promise<HueSnapshot | null>;
+                command: (command: HueCommand) => Promise<boolean>;
+                onStatus: (callback: (status: { status: HueStatus; message: string }) => void) => () => void;
+                onState: (callback: (state: HueState) => void) => () => void;
+                onCatalog: (callback: (catalog: HueCatalog) => void) => () => void;
+                onError: (callback: (message: string) => void) => () => void;
+            };
+            onAppsRunning?: (callback: (running: Record<string, RunningInfo>) => void) => () => void;
+            /** Barra de tareas propia: ventanas abiertas (solo Tauri). Devuelve la lista actual */
+            listWindows?: (on: boolean) => Promise<OpenWindow[]>;
+            onWindows?: (callback: (windows: OpenWindow[]) => void) => () => void;
+            windowAction?: (action: WindowAction, hwnd: string) => Promise<{ ok: boolean; result: string }>;
+            /** Fija la app de una ventana: Rust se lo pide al dock (onPinRequest) */
+            pinWindow?: (hwnd: string) => Promise<boolean>;
+            onPinRequest?: (callback: (item: Omit<PinnedApp, "id">) => void) => () => void;
+            /** Accesos directos fijados en la barra de Windows, listos para fijar (solo Tauri) */
+            getWindowsPins?: () => Promise<Omit<PinnedApp, "id">[]>;
+            getDisplay: () => Promise<DockDisplayState | null>;
+            setDisplay: (patch: Partial<DockDisplaySettings>) => Promise<DockDisplayState | null>;
+            onDisplay: (callback: (state: DockDisplayState) => void) => () => void;
+            getLoginItem: () => Promise<DockLoginItem>;
+            getSystemAccent?: () => Promise<string | null>;
+            setShortcuts?: (map: ShortcutMap) => Promise<Partial<Record<ShortcutAction, ShortcutStatus>>>;
+            suspendShortcuts?: (suspend: boolean) => Promise<Partial<Record<ShortcutAction, ShortcutStatus>>>;
+            onShortcut?: (callback: (action: string) => void) => () => void;
+            /** Opciones de la bandeja del sistema que tiene que hacer la UI (solo Tauri) */
+            onTrayAction?: (callback: (action: "settings") => void) => () => void;
+            /** Mezclador: respuesta a mediaCommand("sessions-get") y a los cambios (solo Tauri) */
+            onAudioSessions?: (callback: (sessions: AudioSession[]) => void) => () => void;
+            onSystemAccent?: (callback: (color: string | null) => void) => () => void;
+            setLoginItem: (openAtLogin: boolean) => Promise<DockLoginItem>;
+            getGames: () => Promise<Game[]>;
+            launchGame: (id: string) => Promise<void>; // id con la tienda delante ("steam:730")
+            /** Barra de tareas propia en su ventana (solo Tauri) */
+            taskbar?: {
+                get: () => Promise<TaskbarState>;
+                set: (patch: Partial<TaskbarSettings>) => Promise<TaskbarState>;
+                /** Grosor de la barra en píxeles CSS, para reservarlo (0 = nada) */
+                reserve: (thickness: number) => void;
+                onChange: (callback: (state: TaskbarState) => void) => () => void;
+                /** Desde la barra: abre la configuración en la ventana del dock */
+                openPanel: (section?: string) => void;
+                /** Botones que son atajos de Windows: Inicio, búsqueda, mostrar el escritorio */
+                press: (action: TaskbarPress) => void;
+                /** La barra de Windows asoma con la bandeja o el calendario del reloj */
+                peek: (what: TaskbarPeek) => void;
+                battery: () => Promise<BatteryState>;
+                /** Vistas previas: miniaturas en vivo en esos huecos (vacío: ninguna). Devuelve las que se pintan */
+                thumbnails: (slots: ThumbnailSlot[]) => Promise<string[]>;
+                /** Iconos de la bandeja de Windows (vacío si no se pueden leer, p. ej. en Windows 11) */
+                trayIcons: () => Promise<TrayIconInfo[]>;
+                /** Clic en un icono de la bandeja; false si ya no está */
+                trayClick: (key: string, click: TrayClick) => Promise<boolean>;
+                /** Archivos soltados sobre un icono: se abren con esa app */
+                openFiles: (target: DropTarget, files: string[]) => Promise<boolean>;
+                /** Programas o accesos directos soltados en la barra: se fijan; devuelve cuántos */
+                pinFiles: (files: string[]) => Promise<number>;
+                /** Archivos arrastrados sobre la barra */
+                onFileDrag: (callback: (event: FileDragEvent) => void) => () => void;
+                /** Win+1…9 en la barra principal: posición (desde 0) y si iba con Mayús */
+                onNumber: (callback: (index: number, shift: boolean) => void) => () => void;
+                /** Desde la barra: nuevo orden de las apps fijadas (lo guarda el dock) */
+                reorderPins: (ids: string[]) => void;
+                /** En el dock: la barra reordenó las apps fijadas */
+                onReorderPins: (callback: (ids: string[]) => void) => () => void;
+                /** En el dock: la barra pidió abrir la configuración */
+                onOpenPanel: (callback: (section: string | null) => void) => () => void;
+            };
+            /** Modo juego: detecta cuándo empiezas y terminas de jugar (solo Tauri) */
+            gameMode?: {
+                get: () => Promise<GameModeState>;
+                configure: (config: GameModeConfig) => Promise<GameModeState>;
+                onChange: (callback: (state: GameModeState) => void) => () => void;
+            };
+        };
+    }
+}
+
+export {};

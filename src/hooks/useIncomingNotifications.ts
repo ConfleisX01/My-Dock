@@ -1,0 +1,88 @@
+import { useEffect } from "react";
+import { useNotificationStore } from "@/stores/notification.store";
+import { recordSuppressed } from "@/lib/dnd";
+import { REMINDER_SOURCE } from "@/lib/reminders";
+import { playNotificationSound } from "@/lib/sound";
+import { isDndActive } from "@/stores/dnd.store";
+import { useSettingsStore } from "@/stores/settings.store";
+import { TOAST_ID, useToastStore } from "@/stores/toast.store";
+import { useWidgetsStore } from "@/stores/widgets.store";
+import { appKey, type DockNotification } from "@/types/notification";
+
+/**
+ * Detecta notificaciones nuevas en el store de notificaciones y las anuncia:
+ * reproduce el sonido configurado y abre la píldora momentánea del aviso.
+ *
+ * Una notificación repetida (mismo contenido) sube al inicio con un count mayor,
+ * así que también se anuncia. Descartar o borrar no cuenta como llegada.
+ *
+ * Si estás usando una píldora (puntero encima o escribiendo), el aviso suena pero espera a que
+ * esa píldora se cierre en lugar de cerrarla; los de prioridad sí interrumpen.
+ */
+export function useIncomingNotifications() {
+    useEffect(() => {
+        // Solo se anuncia lo que llega después de lo último anunciado: la sincronización con Windows
+        // y el historial guardado también modifican la lista, pero no son llegadas
+        let lastAnnounced = useNotificationStore.getState().notifications[0]?.receivedAt ?? 0;
+        let pending: { notification: DockNotification; sticky: boolean } | null = null;
+
+        const present = (notification: DockNotification, sticky: boolean) => {
+            useToastStore.getState().show(notification, { sticky });
+            useWidgetsStore.getState().open(TOAST_ID);
+        };
+
+        const unsubscribeNotifications = useNotificationStore.subscribe((state) => {
+            const head = state.notifications[0];
+            // Escrito en positivo: una hora ausente o inválida (NaN) nunca cuenta como llegada nueva
+            if (!head || !(head.receivedAt > lastAnnounced)) return;
+            lastAnnounced = head.receivedAt;
+
+            const settings = useSettingsStore.getState().notifications;
+            // Los recordatorios son tuyos: prioritarios por defecto (salvo que les pongas otra regla)
+            const level = settings.rules[appKey(head)] ?? (head.source === REMINDER_SOURCE && head.origin === "local" ? "priority" : "normal");
+            if (level === "quiet" || level === "ignore") return; // al historial, sin avisar
+
+            // No molestar: al historial sin sonido ni isla (se cuenta para el resumen al terminar),
+            // salvo las apps de prioridad si así se eligió
+            if (isDndActive() && !(level === "priority" && settings.dndAllowPriority)) {
+                recordSuppressed(head.id);
+                return;
+            }
+
+            if (settings.soundEnabled) void playNotificationSound(settings);
+            // La prioridad se muestra aunque los avisos emergentes estén desactivados
+            if (!settings.toastEnabled && level !== "priority") return;
+
+            const sticky = level === "priority";
+            const { activeId, engagedId } = useWidgetsStore.getState();
+            const busy = activeId !== null && activeId !== TOAST_ID && engagedId === activeId;
+            if (busy && !sticky) {
+                pending = { notification: head, sticky }; // el último que llegue es el que se muestra
+                return;
+            }
+
+            pending = null;
+            present(head, sticky);
+        });
+
+        // Cuando la píldora del aviso se cierra (timeout, clic u otra píldora), se olvida el aviso
+        const unsubscribeWidgets = useWidgetsStore.subscribe((state, prev) => {
+            if (prev.activeId === TOAST_ID && state.activeId !== TOAST_ID) useToastStore.getState().hide();
+
+            // La píldora que se estaba usando se cerró: ahora sí se muestra el aviso que esperaba
+            if (pending && prev.activeId !== null && state.activeId === null) {
+                const { notification, sticky } = pending;
+                pending = null;
+                // Solo si sigue en el historial (no se descartó mientras tanto, p. ej. desde Windows)
+                // (se toma la versión actual: pudo agruparse con repeticiones y tener otro contador)
+                const current = useNotificationStore.getState().notifications.find((n) => n.id === notification.id);
+                if (current) present(current, sticky);
+            }
+        });
+
+        return () => {
+            unsubscribeNotifications();
+            unsubscribeWidgets();
+        };
+    }, []);
+}

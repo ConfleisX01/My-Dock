@@ -1,0 +1,70 @@
+[package]
+name = "my-dock"
+version = "0.1.0"
+description = "My Dock (prueba de concepto con Tauri)"
+authors = ["ConfleisX01"]
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "my_dock_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+serde_json = { version = "1.0", features = ["preserve_order"] }
+serde = { version = "1.0", features = ["derive"] }
+regex = "1"
+uuid = { version = "1", features = ["v4"] }
+getrandom = "0.3"
+base64 = "0.22"
+tiny_http = "0.12"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tokio = { version = "1", features = ["sync", "time"] }
+arboard = "3"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tauri-plugin-autostart = "2"
+# Ruta de Steam y juegos de GOG en el registro
+winreg = "0.56"
+# Calendarios .ics: TLS del sistema (Schannel) y su proxy, como net.fetch de Electron
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "gzip", "system-proxy"] }
+tauri = { version = "2.13.0", features = ["tray-icon"] }
+
+# Binario más pequeño para el instalador (el panic sigue siendo unwind: un hilo que falla no
+# cierra el dock)
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Devices_Display",
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_System_Power",
+    "Win32_System_LibraryLoader",
+    "Win32_Graphics_Dwm",
+    "Win32_System_Memory",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_System_Registry",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Storage_EnhancedStorage",
+    "Foundation",
+    "UI_ViewManagement",
+] }

@@ -1,0 +1,138 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/opsz.css";
+/* HeroUI: trae sus tokens (--accent, --surface, --muted...), el tema claro/oscuro
+   (data-theme="dark" en index.html), tw-animate-css y la variante dark: */
+@import "@heroui/styles";
+
+:root {
+  font-family: "Inter Variable", "Segoe UI", sans-serif;
+  /* cv11: "a" de un solo piso, más suave; tamaño óptico automático según el tamaño del texto */
+  font-feature-settings: "cv11";
+  font-optical-sizing: auto;
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: transparent;
+  overflow: hidden;
+}
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: 'Inter Variable', 'Segoe UI', sans-serif;
+
+  /* Colores del tema de las píldoras (los publica useThemeVars). Con `inline` admiten el
+     modificador de opacidad: text-pill-fg/50, bg-pill-fg/10, bg-pill-accent/20... */
+  --color-pill-fg: var(--pill-fg);
+  --color-pill-accent: var(--pill-accent);
+  --color-pill-on-accent: var(--pill-on-accent);
+}
+
+/* Fondo de las superficies del tema: color y, si el tema lo tiene, degradado encima.
+   Como utilidad de Tailwind (y no CSS suelto) para que otras clases bg-* puedan sustituirla */
+@utility pill-surface {
+  background-color: var(--pill-bg);
+  background-image: var(--pill-bg-image, none);
+}
+
+/* Dentro de una píldora (o de algo que abre en un portal), los componentes de HeroUI toman
+   el color de texto del tema en vez del suyo: calendario, campos de texto, textos atenuados */
+.pill-scope {
+  color-scheme: var(--pill-scheme, dark);
+  --foreground: var(--pill-fg);
+  --muted: color-mix(in srgb, var(--pill-fg) 55%, transparent);
+  --default: color-mix(in srgb, var(--pill-fg) 10%, transparent);
+  --default-foreground: var(--pill-fg);
+  --field-placeholder: color-mix(in srgb, var(--pill-fg) 40%, transparent);
+  /* HeroUI fija el fondo de los campos a un gris oscuro: se ve mal en un tema claro.
+     Hover y foco se calculan en :root a partir del fondo, así que también hay que darlos */
+  --field-background: color-mix(in srgb, var(--pill-fg) 8%, transparent);
+  --field-hover: color-mix(in srgb, var(--pill-fg) 12%, transparent);
+  --field-focus: color-mix(in srgb, var(--pill-fg) 12%, transparent);
+  --field-foreground: var(--pill-fg);
+  /* Superficies, hover y bordes (pestañas, botón de cerrar...): también se calculan en :root */
+  --surface: color-mix(in srgb, var(--pill-fg) 6%, transparent);
+  --surface-foreground: var(--pill-fg);
+  --surface-hover: color-mix(in srgb, var(--pill-fg) 10%, transparent);
+  --default-hover: color-mix(in srgb, var(--pill-fg) 14%, transparent);
+  --border: color-mix(in srgb, var(--pill-fg) 12%, transparent);
+}
+
+/* ---------------------------------------------------------------------------
+   Aviso de notificación: efectos de llegada.
+   Solo transform/opacity (los compone la GPU) y en keyframes de CSS: no modifican el DOM,
+   así que no despiertan los observadores de useClickThrough/useIslandBounds.
+   --------------------------------------------------------------------------- */
+
+/* Caída con rebote (vista previa en Configuración; la isla real usa motion) */
+@keyframes island-drop {
+  from { transform: translateY(-40px) scale(0.6); opacity: 0; filter: blur(10px); }
+  to { transform: none; opacity: 1; filter: none; }
+}
+
+/* Anillos que se expanden desde la isla */
+@keyframes island-ring {
+  0% { transform: scale(1, 1); opacity: 0.75; }
+  100% { transform: scale(1.18, 1.9); opacity: 0; }
+}
+
+/* Halo de color que respira detrás de la isla */
+@keyframes island-glow {
+  0%, 100% { opacity: 0.25; transform: scale(0.96); }
+  50% { opacity: 0.7; transform: scale(1.04); }
+}
+
+/* Luz que recorre el borde */
+@keyframes island-spin {
+  to { transform: rotate(1turn); }
+}
+
+/* Manchas de color que se mueven por el fondo */
+@keyframes island-aurora {
+  0%, 100% { transform: translate(-30%, -20%) scale(1); }
+  33% { transform: translate(25%, 10%) scale(1.25); }
+  66% { transform: translate(-5%, 25%) scale(0.9); }
+}
+
+/* Destello que cruza la isla una vez al llegar */
+@keyframes island-sheen {
+  from { transform: translateX(-150%) skewX(-20deg); }
+  to { transform: translateX(350%) skewX(-20deg); }
+}
+
+/* ---------------------------------------------------------------------------
+   Píldora de música. También solo transform y en keyframes de CSS (ver arriba).
+   --------------------------------------------------------------------------- */
+
+/* Barras del ecualizador mientras suena */
+@keyframes eq-bounce {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+/* Título largo: pausa al principio y se desplaza hasta que la copia ocupa su lugar */
+@keyframes marquee {
+  0%, 18% { transform: translateX(0); }
+  100% { transform: translateX(var(--marquee-shift)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island-fx { animation: none !important; }
+}

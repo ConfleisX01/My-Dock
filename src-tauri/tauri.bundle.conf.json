@@ -1,0 +1,14 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "resources": {
+      "../helper/bin/NotificationHelper.exe": "helper/NotificationHelper.exe",
+      "../helper/bin/*.dll": "helper/",
+      "../helper/bin/*.json": "helper/",
+      "../helper/AppxManifest.xml": "helper-identity/AppxManifest.xml",
+      "../helper/logo.png": "helper-identity/logo.png",
+      "../helper/register-identity.ps1": "helper-identity/register-identity.ps1",
+      "../hue/*.py": "hue/"
+    }
+  }
+}
