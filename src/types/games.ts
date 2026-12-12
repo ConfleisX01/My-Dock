@@ -1,6 +1,6 @@
 export type GameStore = "steam" | "epic" | "gog";
 
-/** Juego instalado (electron/games.cjs). El id lleva la tienda delante: "steam:730", "epic:...", "gog:..." */
+/** Juego instalado (src-tauri/src/games.rs). El id lleva la tienda delante: "steam:730", "epic:...", "gog:..." */
 export interface Game {
     id: string;
     store: GameStore;

@@ -8,7 +8,7 @@ import { useThemeStore } from "@/stores/theme.store";
 export function useSystemAccent() {
     useEffect(() => {
         const api = window.dockApi;
-        // Opcional: un preload antiguo (dock sin reiniciar) no lo tiene
+        // Opcional en la API
         if (!api?.getSystemAccent) return;
 
         const apply = (color: string | null) => useThemeStore.getState().setSystemAccent(color);

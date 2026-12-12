@@ -1,4 +1,4 @@
-//! Calendarios suscritos (.ics), como "calendar:fetch" en main.cjs: la descarga va aquí (sin CORS
+//! Calendarios suscritos (.ics): la descarga va aquí (sin CORS
 //! y con límites) y la UI solo recibe el texto. webcal:// es https:// con otro nombre.
 
 use serde_json::{Value, json};

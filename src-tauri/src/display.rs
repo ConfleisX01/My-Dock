@@ -1,15 +1,15 @@
-//! Monitor del dock: port de electron/display.cjs. Elige en qué monitor vive el dock y lo mantiene
+//! Monitor del dock. Elige en qué monitor vive el dock y lo mantiene
 //! ahí cuando cambian las pantallas (conectar/desconectar, apagar el monitor, cambiar resolución,
 //! escala o la barra de tareas).
 //!
 //! Los ajustes van en <datos>/dock-display.json porque se necesitan antes de crear la ventana; la
-//! primera vez se copian los de Electron (ver paths.rs). Su id no sirve aquí, pero el nombre del
+//! primera vez se copian los de la versión anterior (ver paths.rs). Su id no sirve aquí, pero el nombre del
 //! monitor sí: se reconoce por él y se adopta el id nuevo (adopt_by_label).
 //!
-//! Diferencias con Electron:
+//! Detalles:
 //!  - Las pantallas se leen con Win32 (EnumDisplayMonitors y DisplayConfig, para el nombre real
 //!    del monitor). El id es una huella de la ruta del dispositivo del monitor, que no cambia si
-//!    Windows renumera las pantallas (en Electron sí); el nombre sigue sirviendo de respaldo.
+//!    Windows renumera las pantallas; el nombre sigue sirviendo de respaldo.
 //!  - `bounds` va en píxeles físicos: con escalas distintas encajan sin solaparse en el mapa.
 //!  - Tauri no avisa de los cambios de pantalla: se revisan cada segundo (es barato).
 
@@ -217,7 +217,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Aplica los campos válidos de `patch` (lo que no valga se ignora, como sanitize en display.cjs)
+    /// Aplica los campos válidos de `patch` (lo que no valga se ignora)
     fn merged(&self, patch: &Value) -> Self {
         let mut next = self.clone();
         if let Some(id) = patch.get("displayId") {
@@ -277,7 +277,7 @@ fn resolve_target<'a>(monitors: &'a [Monitor], settings: &Settings, current: Opt
     }
 }
 
-/// El monitor elegido ya no tiene ese id (Windows lo cambió, o el ajuste viene de Electron) pero
+/// El monitor elegido ya no tiene ese id (Windows lo cambió, o el ajuste viene de la versión anterior) pero
 /// sigue ahí con el mismo nombre: se adopta su id actual. true si cambió algo
 fn adopt_by_label(settings: &mut Settings, monitors: &[Monitor]) -> bool {
     let Some(id) = settings.display_id else { return false };
@@ -596,7 +596,7 @@ mod tests {
         assert_eq!(next.merged(&json!({ "displayId": null })).display_id, None);
         assert_eq!(next.merged(&json!({ "displayId": -5 })).display_id, None);
 
-        // Lo que ve la UI, con los nombres de display.cjs
+        // Lo que ve la UI, con los nombres que espera
         let value = serde_json::to_value(&next).unwrap();
         assert_eq!(value, json!({
             "displayId": 1234, "displayLabel": null, "fallback": "hide", "returnOnReconnect": false, "respectTaskbar": true,
@@ -609,7 +609,7 @@ mod tests {
     #[test]
     fn adopts_id_by_label() {
         let monitors = [monitor(1, "Principal", 0, true), monitor(7, "24G2W1G3-", -1080, false)];
-        // Como llega de Electron: otro id, mismo nombre
+        // Como llega de la versión anterior: otro id, mismo nombre
         let mut s = with(Some(2311542369), Some("24G2W1G3-"), Fallback::Hide, true);
         assert!(adopt_by_label(&mut s, &monitors));
         assert_eq!(s.display_id, Some(7));

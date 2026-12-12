@@ -1,4 +1,4 @@
-//! Ajustes de la UI en un JSON { "<clave>": "<valor>" }, como electron/store.cjs.
+//! Ajustes de la UI en un JSON { "<clave>": "<valor>" }.
 //! Carpeta de datos: ver paths.rs.
 //!
 //! El renderer los lee de forma síncrona antes de arrancar React con un XHR síncrono al
@@ -21,7 +21,7 @@ pub struct Store {
     dirty: AtomicBool,
 }
 
-/// Mismo patrón que KEY_PATTERN en store.cjs: ^my-dock:[\w:-]{1,64}$
+/// Claves válidas: ^my-dock:[\w:-]{1,64}$
 fn valid_key(key: &str) -> bool {
     key.strip_prefix("my-dock:").is_some_and(|rest| {
         (1..=64).contains(&rest.chars().count())

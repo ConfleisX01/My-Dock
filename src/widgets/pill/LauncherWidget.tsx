@@ -105,7 +105,7 @@ function GamesPanel() {
     const shown = useMemo(() => {
         const q = fold(query.trim());
         const list = (games ?? []).filter((g) => (store === "all" || g.store === store) && (!q || fold(g.name).includes(q)));
-        // "Recientes" ya viene así de Electron; los nunca jugados quedan al final, por nombre
+        // "Recientes" ya viene así del backend; los nunca jugados quedan al final, por nombre
         return sort === "name" ? [...list].sort((a, b) => a.name.localeCompare(b.name, "es")) : list;
     }, [games, query, store, sort]);
 

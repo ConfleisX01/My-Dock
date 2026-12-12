@@ -10,7 +10,7 @@ export function useShortcuts() {
 
     useEffect(() => {
         const api = window.dockApi;
-        if (!api?.setShortcuts) return; // preload antiguo (dock sin reiniciar)
+        if (!api?.setShortcuts) return; // fuera del dock (en un navegador)
         api.setShortcuts(shortcuts).then(useShortcutStatusStore.getState().setStatus).catch(() => { });
     }, [shortcuts]);
 

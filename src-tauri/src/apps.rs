@@ -1,5 +1,5 @@
 //! Barra de apps: apps instaladas, iconos, lanzamiento y apps fijadas abiertas.
-//! Port de electron/apps.cjs sobre el módulo "apps" del helper (ver helper/AppsMode.cs).
+//! Va sobre el módulo "apps" del helper (ver helper/AppsMode.cs).
 //!
 //! Las peticiones al helper llevan un id (`req`) y la respuesta vuelve con el mismo id; cada una
 //! espera en un oneshot con un tiempo límite. Las apps abiertas llegan solas como "running".
@@ -297,7 +297,7 @@ impl Apps {
     }
 
     /// Apps instaladas: [{ id, name, icon }]. El puente las ordena por nombre con
-    /// localeCompare("es"), como Electron (Rust no trae esa ordenación sin ICU)
+    /// localeCompare("es") (Rust no trae esa ordenación sin ICU)
     pub async fn list(&self, refresh: bool) -> Value {
         let mut cache = self.cache.lock().await;
         if !refresh {

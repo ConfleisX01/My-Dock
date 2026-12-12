@@ -1,4 +1,4 @@
-//! Historial del portapapeles: port de electron/clipboard.cjs.
+//! Historial del portapapeles.
 //!
 //! Solo en memoria: nunca se escribe a disco y se pierde al cerrar el dock. El helper (módulo
 //! "clipboard") avisa de cada cambio y de si la app que copió pidió no guardarlo (gestores de

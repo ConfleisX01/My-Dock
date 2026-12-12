@@ -195,7 +195,7 @@ export function AppearanceSection() {
 
             <SettingsGroup title="Temas">
                 <div className="grid grid-cols-4 gap-2 p-2">
-                    {/* Solo en el dock (Electron): fuera de él no hay acento del sistema que seguir */}
+                    {/* Solo en el dock: fuera de él (en un navegador) no hay acento del sistema que seguir */}
                     {systemAccent && (
                         <ThemeCard
                             name="Windows"

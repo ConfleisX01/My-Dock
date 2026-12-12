@@ -1,4 +1,4 @@
-/** Acciones con atajo global. Cada píldora se abre/cierra con el suyo (ver electron/shortcuts.cjs). */
+/** Acciones con atajo global. Cada píldora se abre/cierra con el suyo (ver src-tauri/src/shortcuts.rs). */
 export type ShortcutAction =
     | "keyboard"
     | "notifications"
@@ -14,7 +14,7 @@ export type ShortcutAction =
     | "clipboard"
     | "palette";
 
-/** Acelerador de Electron ("CommandOrControl+Alt+D"); null = sin atajo */
+/** Acelerador ("CommandOrControl+Alt+D"); null = sin atajo */
 export type ShortcutMap = Record<ShortcutAction, string | null>;
 
 export type ShortcutStatus = "ok" | "taken" | "invalid" | "duplicate";

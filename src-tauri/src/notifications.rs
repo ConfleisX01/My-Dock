@@ -1,5 +1,4 @@
-//! Notificaciones: port de electron/windows-notifications.cjs y de normalize() de
-//! electron/notifications.cjs. El servidor de la red local está en remote.rs.
+//! Notificaciones de Windows y su normalización para la UI. El servidor de la red local está en remote.rs.
 //!
 //! Lee el centro de notificaciones de Windows (módulo "notifications" del helper) y avisa a la UI:
 //!   dock:notification           -> llega una nueva (con windowsIds y appId)

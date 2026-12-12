@@ -4,11 +4,10 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { FileDragEvent } from "@/types/taskbar";
 
 /**
- * Prueba de concepto con Tauri (rama tauri-spike): implementa `window.dockApi` sobre Tauri.
+ * Implementa `window.dockApi` sobre los comandos y eventos de Tauri.
  *
  * Se importa antes que App en main.tsx para que `window.dockApi` exista cuando los stores se
- * hidratan. En Electron el preload ya la ha definido y en un navegador no hay Tauri: en ambos
- * casos no hace nada.
+ * hidratan. En un navegador no hay Tauri y no hace nada.
  *
  * Funcionan: almacén de ajustes, click-through, foco, multimedia (volumen, salida de audio,
  * privacidad y monitor del sistema), notificaciones (Windows, red local e identidad del helper),
@@ -106,10 +105,10 @@ function reportHitRegions() {
 // ---------------------------------------------------------------------------
 
 /**
- * Suscripción a un evento de Rust con la forma de la API de Electron (cancelar de forma síncrona).
+ * Suscripción a un evento de Rust con la forma de `window.dockApi` (cancelar de forma síncrona).
  * `listen` es asíncrono: si se cancela antes de que termine, se deshace al terminar.
  * `current` entrega el estado actual nada más suscribirse, para no depender de que el evento
- * llegue después de registrar el listener (Electron lo reenvía en did-finish-load).
+ * llegue después de registrar el listener.
  */
 function subscribe<T>(event: string, callback: (payload: T) => void, current?: () => Promise<T>) {
     let cancelled = false;
@@ -189,7 +188,7 @@ function install() {
         // Barra de apps (src-tauri/src/apps.rs)
         listApps: async (refresh) => {
             const result = await invoke<AppList>("apps_list", { refresh: Boolean(refresh) });
-            // Por nombre como en Electron: Rust no trae localeCompare("es") sin ICU
+            // Por nombre aquí: Rust no trae localeCompare("es") sin ICU
             return { ...result, apps: [...result.apps].sort((a, b) => a.name.localeCompare(b.name, "es")) };
         },
         getAppIcon: (id) => invoke("apps_icon", { id }),
@@ -242,7 +241,7 @@ function install() {
         // Lanzador de juegos (src-tauri/src/games.rs): Steam, Epic y GOG
         getGames: async () => {
             const games = await invoke<Game[]>("games_list");
-            // Como games.cjs: jugados más recientemente primero; el resto, por nombre en español
+            // Jugados más recientemente primero; el resto, por nombre en español
             return [...games].sort((a, b) => b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name, "es"));
         },
         launchGame: (id) => invoke("games_launch", { id: String(id) }),

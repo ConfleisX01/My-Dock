@@ -1,8 +1,7 @@
-//! Click-through sin `forward: true`.
+//! Click-through: el ratón atraviesa el dock fuera de las islas.
 //!
-//! En Electron la ventana ignora el ratón pero sigue recibiendo `mousemove`, y la UI decide con
-//! `elementFromPoint` (useClickThrough.ts). Tauri no reenvía nada mientras ignora el ratón, así que
-//! aquí manda Rust: la UI informa de los rectángulos interactivos (`set_hit_regions`) y un hilo
+//! Una ventana que ignora el ratón no recibe ningún evento suyo, así que la UI no puede decidir
+//! cuándo dejar de ignorarlo. Lo decide Rust: la UI informa de los rectángulos interactivos (`set_hit_regions`) y un hilo
 //! consulta el cursor ~60 veces por segundo y activa o desactiva el click-through según caiga
 //! dentro o fuera de alguno.
 //!

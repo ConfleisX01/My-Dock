@@ -1,7 +1,7 @@
-# Memoria del dock con todos sus procesos: Electron (renderer, GPU…) o Tauri (WebView2), más el
-# helper .NET y el servicio de la luz Hue. Solo lee: no cierra ni cambia nada.
+# Memoria del dock con todos sus procesos: la app, WebView2, el helper .NET y el servicio de la
+# luz Hue. Solo lee: no cierra ni cambia nada.
 #
-#   .\scripts\measure-memory.ps1            # los dos, si están abiertos
+#   .\scripts\measure-memory.ps1            # el de desarrollo y el instalado, si están abiertos
 #   .\scripts\measure-memory.ps1 -Muestras 10   # media de 10 lecturas (una por segundo)
 #
 # "Privada" es la columna "Memoria (espacio de trabajo privado)" del Administrador de tareas.
@@ -11,21 +11,14 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# Raíces de cada versión: el ejecutable principal (no sus hijos con el mismo nombre)
+# Raíces: el ejecutable principal de cada dock abierto
 function Get-DockRoots {
     $all = Get-CimInstance Win32_Process
-    $byId = @{}
-    foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }
 
     $roots = @()
     foreach ($p in $all) {
-        $parent = $byId[[int]$p.ParentProcessId]
-        if ($p.Name -eq "electron.exe" -and $p.ExecutablePath -like "*my-dock*" -and -not ($parent -and $parent.Name -eq "electron.exe")) {
-            $roots += [pscustomobject]@{ Version = "Electron (desarrollo)"; Id = [int]$p.ProcessId }
-        } elseif ($p.Name -eq "My Dock.exe" -and -not ($parent -and $parent.Name -eq "My Dock.exe")) {
-            $roots += [pscustomobject]@{ Version = "Electron (instalado)"; Id = [int]$p.ProcessId }
-        } elseif ($p.Name -eq "my-dock.exe") {
-            $kind = if ($p.ExecutablePath -like "*\target\*") { "Tauri (desarrollo)" } else { "Tauri (instalado)" }
+        if ($p.Name -eq "my-dock.exe") {
+            $kind = if ($p.ExecutablePath -like "*\target\*") { "Desarrollo" } else { "Instalado" }
             $roots += [pscustomobject]@{ Version = $kind; Id = [int]$p.ProcessId }
         }
     }
@@ -46,7 +39,7 @@ function Get-Tree([int]$rootId, $all) {
 
 $found = Get-DockRoots
 if ($found.Roots.Count -eq 0) {
-    Write-Host "No hay ningún dock abierto (ni Electron ni Tauri)." -ForegroundColor Yellow
+    Write-Host "No hay ningún dock abierto." -ForegroundColor Yellow
     return
 }
 

@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 /// <summary>
 /// Módulo del portapapeles: avisa cuando cambia (sin sondear) y pega con Ctrl+V.
-/// El contenido lo lee Electron (su módulo clipboard); aquí solo se detecta el cambio y si se
+/// El contenido lo lee el dock; aquí solo se detecta el cambio y si se
 /// puede guardar: los gestores de contraseñas marcan lo que copian para que no quede en ningún
 /// historial (las mismas marcas que respeta el historial de Windows, Win+V).
 ///

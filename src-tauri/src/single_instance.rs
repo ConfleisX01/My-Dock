@@ -1,4 +1,4 @@
-//! Una sola instancia, como `requestSingleInstanceLock` en main.cjs: con el inicio automático es
+//! Una sola instancia: con el inicio automático es
 //! fácil abrir el dock dos veces (dos ventanas encima, el puerto 47200 ocupado, helpers duplicados).
 //!
 //! Relevo en desarrollo: `tauri dev` con un dock ya abierto (el que inicia con Windows, o uno de
@@ -17,7 +17,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::HSTRING;
 
-// "Local\": por sesión de usuario, como el bloqueo de Electron (que va por carpeta de datos)
+// "Local\": por sesión de usuario
 const MUTEX: &str = r"Local\MyDock.Tauri.Instance";
 const QUIT_EVENT: &str = r"Local\MyDock.Tauri.Quit";
 const TAKEOVER_TIMEOUT_MS: u32 = 8000; // margen para que la otra pare helper, servidor y ventana
@@ -75,7 +75,7 @@ fn acquire_named(mutex_name: &str, event_name: &str, takeover: bool) -> Outcome 
         return Outcome::Run;
     }
     eprintln!(
-        "\n[dock] El otro dock no se cerró a tiempo (puede ser una versión sin relevo, como la de Electron).\
+        "\n[dock] El otro dock no se cerró a tiempo (puede ser una versión antigua, sin relevo).\
          \n[dock] Ciérralo a mano y vuelve a ejecutar \"npx tauri dev\".\n"
     );
     Outcome::Exit(1)

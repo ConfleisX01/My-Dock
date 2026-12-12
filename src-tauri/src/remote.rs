@@ -1,5 +1,4 @@
-//! Servidor de notificaciones de la red local: port de startNotificationServer en
-//! electron/notifications.cjs.
+//! Servidor de notificaciones de la red local.
 //!
 //!   POST http://<ip-de-la-pc>:47200/notify
 //!   Headers: Content-Type: application/json
@@ -29,7 +28,7 @@ const MAX_BODY: u64 = 10 * 1024;
 const RATE_LIMIT: u32 = 20;
 const RATE_WINDOW: Duration = Duration::from_secs(10);
 
-// Mismo HTML que electron/remote-page.cjs (extraído evaluando ese módulo)
+// Página para enviar avisos desde el teléfono
 const REMOTE_PAGE: &str = include_str!("remote-page.html");
 /// Qué hacer con un aviso aceptado (en la app: enviarlo a la UI)
 type OnNotification = Arc<dyn Fn(Value) + Send + Sync>;

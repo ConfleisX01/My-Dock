@@ -1,5 +1,5 @@
-//! Lo que se reproduce en Windows, volumen, salida de audio, privacidad y monitor del sistema:
-//! port de electron/windows-media.cjs sobre el módulo "media" del helper.
+//! Lo que se reproduce en Windows, volumen, salida de audio, privacidad y monitor del sistema,
+//! sobre el módulo "media" del helper.
 //!
 //! Todo lo que llega del helper se valida antes de enviarlo a la UI, y a la inversa: al helper
 //! solo se le escriben órdenes de una lista blanca.
@@ -188,7 +188,7 @@ fn sessions_json(st: &State) -> Value {
     )
 }
 
-// --- Validación (mismas reglas que windows-media.cjs) ------------------------------------------
+// --- Validación ----------------------------------------------------------------------------------
 
 /// Como `Boolean(x)` en JavaScript
 fn truthy(v: &Value) -> bool {

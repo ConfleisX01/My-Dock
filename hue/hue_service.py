@@ -2,7 +2,7 @@
 Servicio de la luz Hue para My Dock.
 
 Envuelve HueController (hue_controller.py, el controlador de consola sin cambios) y habla con
-Electron por líneas JSON:
+el dock por líneas JSON:
 
   stdout  ->  {"type": "status", "status": "searching|connected|unavailable", ...}
               {"type": "catalog", ...}   escenas, efectos y animaciones (una vez, y al cambiar)
@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 # El protocolo va por el stdout real; todo lo que imprima el controlador (print) va a stderr,
-# que Electron solo registra en su consola
+# que el dock solo registra en su consola
 PROTOCOL = sys.stdout
 sys.stdout = sys.stderr
 

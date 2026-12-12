@@ -1,4 +1,4 @@
-/** Elemento del historial del portapapeles (electron/clipboard.cjs) */
+/** Elemento del historial del portapapeles (src-tauri/src/clipboard.rs) */
 export interface ClipItem {
     id: string;
     kind: "text" | "image";

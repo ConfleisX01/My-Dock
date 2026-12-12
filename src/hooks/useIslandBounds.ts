@@ -9,8 +9,8 @@ const EXCLUDE_SELECTOR = "[data-island-exclude]";
 const MIN_INTERVAL_MS = 100;
 
 /**
- * Informa a Electron de dónde están las islas para que el dock se quede detrás de la
- * ventana activa cuando esta las tape (ver electron/window-layer.cjs).
+ * Informa al backend de dónde están las islas para que el dock se quede detrás de la
+ * ventana activa cuando esta las tape (ver src-tauri/src/window_layer.rs).
  */
 export function useIslandBounds() {
     useEffect(() => {

@@ -1,6 +1,6 @@
-//! Prueba de concepto de My Dock con Tauri.
+//! Backend de My Dock con Tauri.
 //!
-//! Comprueba las tres piezas que más riesgo tiene migrar desde Electron:
+//! Las tres piezas más delicadas de la ventana del dock:
 //!  1. Click-through sin `forward: true` (ver click_through.rs).
 //!  2. Una ventana que no roba el foco pero puede pedirlo para escribir (request_focus).
 //!  3. Ventana transparente, sin marco, siempre encima y fuera de la barra de tareas.
@@ -121,7 +121,7 @@ fn helper_dir(app: &AppHandle) -> Option<PathBuf> {
     }
 }
 
-/// Como helperPath() en helper-process.cjs
+/// NotificationHelper.exe en la carpeta del helper (helper_dir), si existe
 fn helper_path(app: &AppHandle) -> Option<PathBuf> {
     let exe = helper_dir(app)?.join("NotificationHelper.exe");
     if exe.exists() {
@@ -147,7 +147,7 @@ fn media_timeline_get(media: State<Arc<Media>>) -> Value {
     media.timeline()
 }
 
-/// Electron reenvía la privacidad en did-finish-load; aquí la pide el puente al suscribirse
+/// El puente pide la privacidad al suscribirse, para no esperar al primer cambio
 #[tauri::command]
 fn media_privacy_get(media: State<Arc<Media>>) -> Value {
     media.privacy()
@@ -492,7 +492,7 @@ fn set_hit_regions(window: WebviewWindow, regions: State<Arc<HitRegions>>, rects
 
 // --- Foco ------------------------------------------------------------------------------------
 
-/// Equivale a dock:request-focus de main.cjs. La ventana es focusable(false) (WS_EX_NOACTIVATE)
+/// Pedir o soltar el foco. La ventana es focusable(false) (WS_EX_NOACTIVATE)
 /// para no robar el foco; un campo de texto lo pide al activarse y lo devuelve al salir.
 #[tauri::command]
 fn request_focus(window: WebviewWindow, previous: State<PreviousForeground>, focus: bool) {
@@ -503,7 +503,7 @@ fn request_focus(window: WebviewWindow, previous: State<PreviousForeground>, foc
         take_focus(&window, &previous);
     } else {
         let _ = window.set_focusable(false);
-        // Electron hace win.blur(); aquí se devuelve el foco a la ventana que lo tenía
+        // Se devuelve el foco a la ventana que lo tenía
         if foreground == hwnd {
             if let Some(prev) = previous.0.lock().unwrap().take() {
                 let ok = unsafe { SetForegroundWindow(HWND(prev as *mut _)) }.as_bool();
@@ -564,7 +564,7 @@ fn game_mode_set(mode: State<Arc<game_mode::GameMode>>, config: game_mode::Confi
     mode.configure(config)
 }
 
-/// Portadas de Steam: http://steam-cover.localhost/<appid> (como el protocolo steam-cover de main.cjs)
+/// Portadas de Steam: http://steam-cover.localhost/<appid>
 fn cover_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
     let appid = path.trim_start_matches('/');
     let file = app.try_state::<Arc<Games>>().and_then(|games| games.cover(appid));
@@ -689,7 +689,7 @@ fn shortcuts_suspend(app: AppHandle, shortcuts: State<Arc<Shortcuts>>, value: bo
 }
 
 /// Al pulsar un atajo el dock toma el foco, para que Escape funcione; la UI lo devuelve si la
-/// acción no lo necesita (como el onAction de startShortcuts en main.cjs). Si estaba oculto
+/// acción no lo necesita. Si estaba oculto
 /// desde la bandeja, vuelve a verse: si no, el atajo no haría nada visible
 fn on_shortcut(app: &AppHandle, action: &str) {
     set_dock_hidden(app, false);
@@ -938,7 +938,7 @@ pub fn run() {
             app.manage(layer);
             app.manage(tray::create(app.handle(), on_tray)?);
 
-            // Al perder el foco vuelve a ser no focusable (como el "blur" de main.cjs)
+            // Al perder el foco vuelve a ser no focusable
             let w = window.clone();
             window.on_window_event(move |event| {
                 if let WindowEvent::Focused(false) = event {

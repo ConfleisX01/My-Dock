@@ -9,7 +9,7 @@ import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
 
-/** API expuesta por electron/preload.cjs. */
+/** API del dock: la implementa src/lib/tauri-bridge.ts. */
 declare global {
     interface Window {
         dockApi?: {

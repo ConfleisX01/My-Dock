@@ -1,11 +1,11 @@
-//! Capa de la ventana: port de electron/window-layer.cjs.
+//! Capa de la ventana.
 //!
 //! Manda el dock detrás de la ventana activa cuando está en pantalla completa o tapa alguna isla,
 //! y lo devuelve encima cuando esa ventana se mueve, se cierra o se activa otra que no estorba.
 //! La ventana activa la informa el módulo "window" del helper (helper/WindowMode.cs); las islas,
 //! la UI (useIslandBounds), en píxeles CSS relativos a la ventana.
 //!
-//! Diferencias con Electron:
+//! Detalles:
 //!  - Todo se compara en píxeles físicos (lo que da el helper): las islas se convierten con la
 //!    posición y la escala de la ventana, en vez de pasar la ventana activa a DIP.
 //!  - SetWindowPos se llama aquí, no en el helper ("below"): así va en el hilo principal justo
@@ -15,8 +15,7 @@
 //! Windows, se queda encima de las ventanas normales y solo se aparta de una ventana en pantalla
 //! completa que la tape (un juego o un vídeo en su monitor).
 //!
-//! electron/keep-visible.cjs no se porta: main.cjs no lo usa (el dock sobrevive a Win+D por ir
-//! siempre encima y fuera de la barra de tareas, y eso ya lo hace la ventana de Tauri).
+//! El dock sobrevive a Win+D por ir siempre encima y fuera de la barra de tareas.
 
 use crate::display::Rect;
 use crate::helper::Helper;

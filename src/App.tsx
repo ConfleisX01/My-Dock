@@ -86,7 +86,7 @@ function DockAppBar() {
 }
 
 function App() {
-  // Integración con Electron (ventana transparente, foco y datos del sistema)
+  // Integración con la ventana del dock (transparente, foco y datos del sistema)
   useClickThrough();
   useIslandBounds();
   useKeyboardFocus();

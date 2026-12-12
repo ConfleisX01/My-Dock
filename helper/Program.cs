@@ -1,4 +1,4 @@
-// Helper nativo de My Dock. Electron lo lanza con "--all": un solo proceso (un solo runtime de .NET)
+// Helper nativo de My Dock. El dock lo lanza con "--all": un solo proceso (un solo runtime de .NET)
 // con todos los módulos funcionando a la vez:
 //
 //   notifications  lee el centro de notificaciones de Windows      (NotificationsMode.cs)
@@ -9,7 +9,7 @@
 //
 // Protocolo: una línea JSON por evento en stdout. En "--all" cada mensaje lleva "source" con el
 // módulo; las órdenes por stdin llevan el módulo delante:  "media toggle", "notifications remove 12",
-// "window below <dock> <otra>". Si stdin se cierra (Electron se cerró), el helper termina.
+// "window below <dock> <otra>". Si stdin se cierra (el dock se cerró), el helper termina.
 //
 // Los modos sueltos siguen disponibles para depurar un módulo aislado, sin "source" ni prefijo:
 //   (sin argumentos) = notificaciones · --media · --window · --apps · --clipboard

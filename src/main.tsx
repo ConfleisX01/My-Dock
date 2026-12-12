@@ -1,4 +1,4 @@
-// Primero: define window.dockApi en Tauri antes de que los stores se hidraten (no hace nada en Electron)
+// Primero: define window.dockApi en Tauri antes de que los stores se hidraten (no hace nada fuera de Tauri)
 import { currentView } from "./lib/tauri-bridge";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

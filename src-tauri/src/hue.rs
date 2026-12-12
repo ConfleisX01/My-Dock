@@ -1,4 +1,4 @@
-//! Luz Philips Hue por Bluetooth: equivale a electron/hue.cjs.
+//! Luz Philips Hue por Bluetooth.
 //!
 //! El servicio en Python (hue/hue_service.py, que usa hue/hue_controller.py) habla por líneas
 //! JSON: stdout trae el estado ("status", "state", "catalog", "error") y stdin recibe los
@@ -320,7 +320,7 @@ fn forward_stderr(stderr: impl Read) {
     }
 }
 
-// --- Validación de comandos (la lista blanca de hue.cjs) ------------------------------------------
+// --- Validación de comandos (lista blanca) ---------------------------------------------------------
 
 /// Número finito acotado a [min, max]
 fn num(v: &Value, min: f64, max: f64) -> Option<f64> {
@@ -425,7 +425,7 @@ mod tests {
         assert_eq!(parsed(json!({ "cmd": "save_scene", "name": "   " })), None);
         assert_eq!(parsed(json!({ "cmd": "rm -rf" })), None);
         assert_eq!(parsed(json!("toggle")), None);
-        // "cmd" va primero, como en hue.cjs
+        // "cmd" va primero
         assert!(sanitize(&json!({ "cmd": "brightness", "value": 10 })).unwrap().starts_with(r#"{"cmd":"#));
     }
 

@@ -29,7 +29,7 @@ export async function importWindowsPins() {
 
 /**
  * Clic en una app de la barra: si ya está abierta, al frente (o se minimiza si ya lo estaba);
- * si no, se lanza. Con un preload antiguo, como antes: siempre lanzar.
+ * si no, se lanza. Si la API no tiene activateApp, siempre se lanza.
  */
 export async function activatePinned(item: PinnedApp) {
     const api = window.dockApi;

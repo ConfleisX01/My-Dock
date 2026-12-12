@@ -53,7 +53,7 @@ export interface MediaVolume {
 }
 
 /**
- * Línea de tiempo de la pista (electron/windows-media.cjs). `positionMs` es la posición en el
+ * Línea de tiempo de la pista (src-tauri/src/media.rs). `positionMs` es la posición en el
  * instante `updatedAt` (ms Unix): mientras suena, la actual es positionMs + (ahora - updatedAt) * rate.
  */
 export interface MediaTimeline {
@@ -64,7 +64,7 @@ export interface MediaTimeline {
     canSeek: boolean;
 }
 
-/** Estado multimedia tal como lo envía el proceso principal (electron/windows-media.cjs). */
+/** Estado multimedia tal como lo envía el backend (src-tauri/src/media.rs). */
 export interface DockMediaState {
     title: string;
     artist: string;

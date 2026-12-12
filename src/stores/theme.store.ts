@@ -6,7 +6,7 @@ import { DEFAULT_PRESET, PRESETS, SYSTEM_PRESET_ID, systemTheme, type PillTheme 
 interface ThemeState {
     pill: PillTheme;
     presetId: string | null; // null cuando el usuario editó colores a mano
-    systemAccent: string | null; // acento de Windows ("#rrggbb"); null fuera de Electron
+    systemAccent: string | null; // acento de Windows ("#rrggbb"); null fuera del dock
     setPill: (patch: Partial<PillTheme>) => void;
     // Lo llama useSystemAccent al arrancar y cada vez que cambia en Windows
     setSystemAccent: (color: string | null) => void;

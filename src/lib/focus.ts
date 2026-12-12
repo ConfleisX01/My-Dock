@@ -36,7 +36,7 @@ export function reclaimFocus() {
 }
 
 /**
- * Reenvía a Electron el estado que toca ahora. Tras un atajo global la ventana ya tiene el foco
+ * Reenvía al backend el estado que toca ahora. Tras un atajo global la ventana ya tiene el foco
  * (lo da el proceso principal): si al final nadie lo retiene, así se devuelve a la app anterior.
  */
 export function settle() {
@@ -44,7 +44,7 @@ export function settle() {
 }
 
 /**
- * Otra app tomó el foco (Electron ya volvió a hacer la ventana no focusable). Escribir y el
+ * Otra app tomó el foco (el backend ya volvió a hacer la ventana no focusable). Escribir y el
  * modo teclado terminan; Configuración sigue abierta y lo recupera al volver a hacer clic en ella.
  */
 export function focusLost() {

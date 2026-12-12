@@ -1,5 +1,4 @@
-//! Color de acento de Windows, como `systemPreferences.getAccentColor()` y el evento
-//! "accent-color-changed" de main.cjs: "#rrggbb", o null si no se puede leer.
+//! Color de acento de Windows, y un evento cuando cambia: "#rrggbb", o null si no se puede leer.
 //!
 //! Cambia en Configuración de Windows › Personalización › Colores (o solo, según el fondo).
 

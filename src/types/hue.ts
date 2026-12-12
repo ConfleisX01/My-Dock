@@ -1,4 +1,4 @@
-// Luz Philips Hue por Bluetooth (ver electron/hue.cjs y hue/hue_service.py)
+// Luz Philips Hue por Bluetooth (ver src-tauri/src/hue.rs y hue/hue_service.py)
 
 /** off: píldora desactivada · searching: buscando el foco · unavailable: falta Python o HueBLE */
 export type HueStatus = "off" | "searching" | "connected" | "unavailable";

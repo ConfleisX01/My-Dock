@@ -3,7 +3,7 @@ using System.Text;
 
 /// <summary>
 /// Módulo de ventana activa. Vigila la ventana activa (en primer plano) de Windows con
-/// SetWinEventHook, sin sondeo, para que Electron decida si el dock va encima o detrás.
+/// SetWinEventHook, sin sondeo, para que el dock decida si va encima o detrás.
 ///
 /// Salida (una línea JSON por cambio). Coordenadas en píxeles físicos:
 ///   {"type":"status","status":"ready|error","message":"..."}
@@ -41,7 +41,7 @@ internal static class WindowMode
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
         var hookThread = GetCurrentThreadId();
-        // Al cancelar (Electron cerró stdin) se sale del bucle de mensajes
+        // Al cancelar (el dock cerró stdin) se sale del bucle de mensajes
         using var stop = exit.Register(() => PostThreadMessage(hookThread, WM_QUIT, IntPtr.Zero, IntPtr.Zero));
         if (exit.IsCancellationRequested) return 0;
 

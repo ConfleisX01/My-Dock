@@ -1,4 +1,4 @@
-//! Helper .NET (NotificationHelper.exe --all): equivale a helper-hub.cjs + helper-process.cjs.
+//! Helper .NET (NotificationHelper.exe --all).
 //!
 //! Un solo proceso para todos los módulos nativos. Cada línea de stdout es un JSON con `source`
 //! (su módulo) y se entrega a quien se suscribió a ese módulo con `on`. Las órdenes van por stdin
@@ -7,8 +7,7 @@
 //!
 //! No se usa `externalBin` de Tauri: el helper es framework-dependent (necesita su .dll,
 //! deps.json y runtimeconfig.json al lado) y la identidad de paquete espera
-//! NotificationHelper.exe en la carpeta registrada. Se lanza con std::process, como `spawn` en
-//! Electron, y se empaqueta como recurso (tauri.bundle.conf.json).
+//! NotificationHelper.exe en la carpeta registrada. Se lanza con std::process y se empaqueta como recurso (tauri.bundle.conf.json).
 
 use serde_json::Value;
 use std::collections::HashMap;

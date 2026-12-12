@@ -1,4 +1,4 @@
-//! Atajos globales del dock, configurables desde la UI: port de electron/shortcuts.cjs.
+//! Atajos globales del dock, configurables desde la UI.
 //!
 //! Funcionan aunque otra app tenga el foco: al pulsarlos se llama a `on_action(acción)` (lib.rs
 //! le da el foco al dock, para que Escape funcione, y avisa a la UI con "dock:shortcut").
@@ -19,7 +19,7 @@ const ACTIONS: [&str; 13] = [
     "timer", "clipboard", "palette",
 ];
 
-/// Formato de acelerador de Electron ("CommandOrControl+Alt+D"): solo lo que la UI sabe generar.
+/// Formato de acelerador ("CommandOrControl+Alt+D"): solo lo que la UI sabe generar.
 /// Hasta 8 letras para la tecla ("PageDown")
 static ACCELERATOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:(?:CommandOrControl|Alt|Shift|Super)\+){1,4}[A-Za-z0-9]{1,8}$").unwrap());
@@ -129,7 +129,7 @@ mod tests {
             "inventada": "CommandOrControl+Alt+X",
             "palette": "CommandOrControl+Alt+Space",
             "clock": "D",               // sin modificador
-            "weather": "Ctrl+Alt+D",    // no es el formato de Electron
+            "weather": "Ctrl+Alt+D",    // no es el formato de acelerador
             "timer": "Alt+F12; rm -rf", // basura
             "dnd": null,
         }));

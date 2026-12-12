@@ -1,5 +1,4 @@
-//! Juegos instalados de Steam, Epic Games y GOG en una sola lista para el lanzador: port de
-//! electron/games.cjs y electron/steam.cjs.
+//! Juegos instalados de Steam, Epic Games y GOG en una sola lista para el lanzador.
 //!
 //! La UI solo conoce ids ("steam:730", "epic:<AppName>", "gog:<id>"): para lanzar, el id se busca
 //! en la lista leída aquí; nunca se acepta una ruta ni una URL de fuera.
@@ -103,7 +102,7 @@ fn tokens(text: &str) -> Vec<Token> {
     out
 }
 
-/// Tolerante como parseVdf de games.cjs: un archivo cortado da lo que se pudo leer
+/// Tolerante: un archivo cortado da lo que se pudo leer
 pub fn parse_vdf(text: &str) -> Vdf {
     let mut stack: Vec<(Option<String>, Vec<(String, Vdf)>)> = vec![(None, Vec::new())];
     let mut key: Option<String> = None;

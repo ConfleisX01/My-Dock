@@ -11,7 +11,7 @@ export function useClipboardHistory() {
 
     useEffect(() => {
         const api = window.dockApi?.clipboard;
-        if (!api) return; // preload antiguo (dock sin reiniciar)
+        if (!api) return; // fuera del dock (en un navegador)
         api.setEnabled(enabled);
         if (!enabled) return;
         const { setItems } = useClipboardStore.getState();

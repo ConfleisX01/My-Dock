@@ -229,7 +229,7 @@ internal static class RunningApps
     // ---- Llevar al frente (clic en la barra de apps) ----
 
     /// <summary>
-    /// Como la barra de tareas de Windows: si la app no tiene ventanas, "not-running" (Electron la
+    /// Como la barra de tareas de Windows: si la app no tiene ventanas, "not-running" (el dock la
     /// lanza); si no está delante, trae al frente su ventana más reciente ("focused"); si ya lo está,
     /// pasa a la siguiente de sus ventanas ("cycled") o, si solo tiene una, la minimiza ("minimized").
     /// </summary>

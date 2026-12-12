@@ -34,7 +34,7 @@ export function useKeyboardFocus() {
         // Espera a que se asigne el nuevo activeElement (salto entre campos, campo desmontado)
         const onFocusOut = () => setTimeout(() => !isEditable(document.activeElement) && holdFocus("editing", false));
 
-        // Otra app tomó el foco: Electron ya lo devolvió, solo sincroniza el estado
+        // Otra app tomó el foco: el backend ya lo devolvió, solo sincroniza el estado
         const onBlur = () => focusLost();
 
         // Escape sin píldora abierta ni Configuración: salir del modo teclado. Las píldoras y la

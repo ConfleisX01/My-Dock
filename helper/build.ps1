@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 # Cierra procesos del helper que estén bloqueando los archivos de bin\
-# (si el dock sigue abierto, Electron los relanza: ciérralo antes de compilar)
+# (si el dock sigue abierto, los relanza: ciérralo antes de compilar)
 $running = Get-Process -Name "NotificationHelper" -ErrorAction SilentlyContinue
 if ($running) {
     Write-Host "Cerrando $(@($running).Count) proceso(s) de NotificationHelper..." -ForegroundColor Yellow

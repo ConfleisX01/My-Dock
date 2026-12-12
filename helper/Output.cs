@@ -2,10 +2,10 @@ using System.Text;
 using System.Text.Json;
 
 /// <summary>
-/// Salida hacia Electron: una línea JSON por evento en stdout.
+/// Salida hacia el dock: una línea JSON por evento en stdout.
 ///
 /// En modo "--all" (un solo proceso con todos los módulos) cada mensaje lleva además
-/// "source": "notifications" | "media" | "window", para que Electron lo reparta.
+/// "source": "notifications" | "media" | "window", para que el dock lo reparta.
 /// Los módulos escriben desde hilos distintos, así que la escritura va protegida con un lock.
 /// </summary>
 internal static class Output

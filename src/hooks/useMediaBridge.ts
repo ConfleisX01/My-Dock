@@ -20,7 +20,7 @@ export function useMediaBridge() {
             .catch(() => { });
 
         const offMedia = api.onMedia(apply);
-        // Opcional: un preload antiguo (dock sin reiniciar) no la tiene
+        // Opcional en la API
         const offTimeline = api.onMediaTimeline?.(applyTimeline);
         const offVolume = api.onMediaVolume?.(setVolume);
         return () => {
