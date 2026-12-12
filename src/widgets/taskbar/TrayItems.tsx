@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import * as motion from "motion/react-client";
 import type { TrayClick, TrayIconInfo } from "@/types/taskbar";
 
@@ -49,16 +50,17 @@ export function TrayInline({ icons, vertical, tip, onClick }: { icons: TrayIconI
 }
 
 /** Los iconos ocultos (los de la flecha de Windows), en un menú hacia dentro de la pantalla */
-export function TrayOverflow({ icons, position, onClick, onWindows }: {
+export function TrayOverflow({ icons, position, style, onClick, onWindows }: {
     icons: TrayIconInfo[];
-    /** Clases de posición respecto a la flecha */
+    /** Clases de posición respecto a la flecha (y separación, que depende de la lupa) */
     position: string;
+    style?: CSSProperties;
     onClick: OnTrayClick;
     /** Abrir la bandeja de Windows (por si falta algo) */
     onWindows: () => void;
 }) {
     return (
-        <div data-no-drag data-popover className={`absolute z-30 ${position}`}>
+        <div data-no-drag data-popover style={style} className={`absolute z-30 ${position}`}>
             <motion.div
                 data-interactive
                 initial={{ opacity: 0, scale: 0.95 }}

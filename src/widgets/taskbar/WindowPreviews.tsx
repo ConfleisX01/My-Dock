@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import * as motion from "motion/react-client";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { X } from "lucide-react";
 import type { OpenWindow, WindowAction } from "@/types/apps";
 import type { ThumbnailSlot } from "@/types/taskbar";
@@ -20,14 +19,15 @@ const windowAction = (action: WindowAction, hwnd: string) => void window.dockApi
  * de Windows. Cada tarjeta deja un hueco donde DWM pinta la ventana en vivo (thumbnails.rs);
  * mientras no se pinta (minimizada) se ve el icono. Clic: al frente; la X la cierra.
  */
-export function WindowPreviews({ windows, name, icon, vertical, position, onDone }: {
+export function WindowPreviews({ windows, name, icon, vertical, position, style, onDone }: {
     windows: OpenWindow[];
     name: string;
     icon: string | null;
     /** Barra en un lateral: tarjetas en columna */
     vertical: boolean;
-    /** Clases de posición respecto al icono (hacia dentro de la pantalla) */
+    /** Clases de posición respecto al icono (hacia dentro de la pantalla) y su separación */
     position: string;
+    style?: CSSProperties;
     /** Tras elegir una ventana */
     onDone: () => void;
 }) {
@@ -35,7 +35,6 @@ export function WindowPreviews({ windows, name, icon, vertical, position, onDone
     const more = windows.length - list.length;
     const boxes = useRef(new Map<string, HTMLDivElement>());
     const current = useRef(list);
-    const [ready, setReady] = useState(false); // ya visible del todo: las miniaturas no se animan
     const [painted, setPainted] = useState<string[]>([]);
     const key = list.map((w) => w.hwnd).join(" ");
 
@@ -43,10 +42,11 @@ export function WindowPreviews({ windows, name, icon, vertical, position, onDone
         current.current = list;
     });
 
-    // Mientras están abiertas: si los huecos se mueven (la lupa mueve el icono), se recolocan
+    // Desde el primer momento (la tarjeta no se anima: las miniaturas van encima de todo y no la
+    // seguirían) y, mientras están abiertas, recolocadas si los huecos se mueven
     useEffect(() => {
         const api = window.dockApi?.taskbar?.thumbnails;
-        if (!ready || !api) return;
+        if (!api) return;
         const id = ++nextId;
         owner = id;
         let frame = 0;
@@ -74,15 +74,11 @@ export function WindowPreviews({ windows, name, icon, vertical, position, onDone
                 void api([]);
             }
         };
-    }, [ready, key]);
+    }, [key]);
 
     return (
-        <div data-interactive data-popover data-no-drag className={`absolute z-30 ${position}`}>
-            <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.12 }}
-                onAnimationComplete={() => setReady(true)}
+        <div data-interactive data-popover data-no-drag style={style} className={`absolute z-30 ${position}`}>
+            <div
                 className={`pill-scope flex ${vertical ? "flex-col" : "flex-row"} items-center gap-1 rounded-2xl border border-(--pill-border) pill-surface p-1.5 text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl`}
             >
                 {list.map((w) => {
@@ -138,7 +134,7 @@ export function WindowPreviews({ windows, name, icon, vertical, position, onDone
                     );
                 })}
                 {more > 0 && <span className="px-2 text-[11px] opacity-60">+{more}</span>}
-            </motion.div>
+            </div>
         </div>
     );
 }

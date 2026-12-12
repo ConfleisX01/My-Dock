@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
 import * as motion from "motion/react-client";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Minus, Pin, Plus, Search, Settings, X, type LucideIcon } from "lucide-react";
@@ -64,6 +64,15 @@ const EDGES = {
         popover: "bottom-full mb-3",
         preview: "bottom-full pb-3", // relleno, no margen: el hueco hasta el icono también es suyo
         trayIcon: ChevronUp as LucideIcon, // la bandeja asoma por el lado de dentro
+        // Lupa: el icono crece desde el borde sin mover nada (el hueco y la barra no cambian). Lo
+        // que sale de él (rótulo, menús, vistas previas) se aparta lo que crece; la franja de
+        // encima cuenta como de la barra mientras el puntero está en ella
+        origin: "50% 100%",
+        away: (px: number): CSSProperties => ({ marginBottom: px }),
+        awayPad: (px: number): CSSProperties => ({ paddingBottom: px }),
+        tipAway: (px: number): CSSProperties => ({ marginTop: -px }),
+        zone: "inset-x-0 bottom-full",
+        zoneAxis: "height" as "width" | "height",
         // Forma notch: pegada al borde, redondeada solo por dentro y con "hombros" curvos
         flushWrap: "flex-row items-end",
         notchBar: "rounded-t-[22px] rounded-b-none border border-b-0",
@@ -88,6 +97,12 @@ const EDGES = {
         popover: "top-full mt-3",
         preview: "top-full pt-3",
         trayIcon: ChevronDown as LucideIcon,
+        origin: "50% 0%",
+        away: (px: number): CSSProperties => ({ marginTop: px }),
+        awayPad: (px: number): CSSProperties => ({ paddingTop: px }),
+        tipAway: (px: number): CSSProperties => ({ marginTop: 8 + px }),
+        zone: "inset-x-0 top-full",
+        zoneAxis: "height" as "width" | "height",
         flushWrap: "flex-row items-start",
         notchBar: "rounded-b-[22px] rounded-t-none border border-t-0",
         shoulders: [{ top: 0, left: -NOTCH_R, at: "0 100%" }, { top: 0, right: -NOTCH_R, at: "100% 100%" }] as Shoulder[],
@@ -111,6 +126,12 @@ const EDGES = {
         popover: "left-full ml-3",
         preview: "left-full pl-3",
         trayIcon: ChevronRight as LucideIcon,
+        origin: "0% 50%",
+        away: (px: number): CSSProperties => ({ marginLeft: px }),
+        awayPad: (px: number): CSSProperties => ({ paddingLeft: px }),
+        tipAway: (px: number): CSSProperties => ({ marginLeft: 12 + px }),
+        zone: "inset-y-0 left-full",
+        zoneAxis: "width" as "width" | "height",
         flushWrap: "flex-col items-start",
         notchBar: "rounded-r-[22px] rounded-l-none border border-l-0",
         shoulders: [{ left: 0, top: -NOTCH_R, at: "100% 0" }, { left: 0, bottom: -NOTCH_R, at: "100% 100%" }] as Shoulder[],
@@ -134,6 +155,12 @@ const EDGES = {
         popover: "right-full mr-3",
         preview: "right-full pr-3",
         trayIcon: ChevronLeft as LucideIcon,
+        origin: "100% 50%",
+        away: (px: number): CSSProperties => ({ marginRight: px }),
+        awayPad: (px: number): CSSProperties => ({ paddingRight: px }),
+        tipAway: (px: number): CSSProperties => ({ marginRight: 12 + px }),
+        zone: "inset-y-0 right-full",
+        zoneAxis: "width" as "width" | "height",
         flushWrap: "flex-col items-end",
         notchBar: "rounded-l-[22px] rounded-r-none border border-r-0",
         shoulders: [{ right: 0, top: -NOTCH_R, at: "0 0" }, { right: 0, bottom: -NOTCH_R, at: "0 100%" }] as Shoulder[],
@@ -161,6 +188,8 @@ interface BarContext {
     dragging: boolean;
     /** Dónde caerían los archivos que se arrastran ("pin:<id>", "group:<id>", "bar" o null) */
     dropOver: string | null;
+    /** Lo que sobresale un icono con la lupa al máximo (px): lo que se apartan rótulos y menús */
+    lift: number;
 }
 
 /** El dock abre su panel directamente; la barra de tareas (otra ventana) se lo pide a Rust */
@@ -170,13 +199,23 @@ const openInDock = (section?: ScreenSection) => {
 };
 
 const NO_WINDOWS = new Map<string, OpenWindow[]>();
-const Bar = createContext<BarContext>({ layout: EDGES.bottom, align: "center", openPanel: openInDock, pinnedWindows: NO_WINDOWS, dragging: false, dropOver: null });
+const Bar = createContext<BarContext>({ layout: EDGES.bottom, align: "center", openPanel: openInDock, pinnedWindows: NO_WINDOWS, dragging: false, dropOver: null, lift: 0 });
 
 /** Vistas previas de las ventanas de un icono, hacia dentro de la pantalla */
 function Previews({ windows, name, icon, onDone }: { windows: OpenWindow[]; name: string; icon: string | null; onDone: () => void }) {
-    const { layout, align } = useContext(Bar);
+    const { layout, align, lift } = useContext(Bar);
     const along = POPOVER_ALONG[layout.vertical ? "vertical" : "horizontal"][align];
-    return <WindowPreviews windows={windows} name={name} icon={icon} vertical={layout.vertical} position={`${layout.preview} ${along}`} onDone={onDone} />;
+    return (
+        <WindowPreviews
+            windows={windows}
+            name={name}
+            icon={icon}
+            vertical={layout.vertical}
+            position={`${layout.preview} ${along}`}
+            style={layout.awayPad(12 + lift)}
+            onDone={onDone}
+        />
+    );
 }
 
 // Lupa: tamaño máximo (bajo el cursor) respecto al normal y alcance, en iconos a cada lado
@@ -198,19 +237,23 @@ function Magnified({ mouseX, size, scale, children }: {
     const { layout } = useContext(Bar);
     const ref = useRef<HTMLDivElement>(null);
     const reach = size * MAGNIFY_REACH;
-    // Distancia del cursor al centro de este icono (se mide en cada movimiento: el icono se mueve)
+    // Distancia del cursor al centro de este hueco (no se mueve: solo crece el icono)
     const distance = useTransform(mouseX, (pos) => {
         const box = ref.current?.getBoundingClientRect();
         if (!box || !Number.isFinite(pos)) return Infinity;
         return layout.vertical ? pos - (box.top + box.height / 2) : pos - (box.left + box.width / 2);
     });
-    const target = useTransform(distance, [-reach, 0, reach], [size, size * scale, size]); // fuera del alcance: size
-    const animated = useSpring(target, magnifySpring);
+    const target = useTransform(distance, [-reach, 0, reach], [1, scale, 1]); // fuera del alcance: tamaño normal
+    const grow = useSpring(target, magnifySpring);
+    // El más grande, por encima de sus vecinos
+    const zIndex = useTransform(grow, (g) => Math.round(g * 100));
 
     return (
-        <motion.div ref={ref} className={`flex shrink-0 ${layout.slot}`} style={{ width: animated, height: animated }}>
-            {children}
-        </motion.div>
+        <div ref={ref} className={`flex shrink-0 ${layout.slot}`} style={{ width: size, height: size }}>
+            <motion.div className="relative flex size-full" style={{ scale: grow, zIndex, transformOrigin: layout.origin }}>
+                {children}
+            </motion.div>
+        </div>
     );
 }
 
@@ -224,7 +267,7 @@ const HIDE_DELAY_MS = 700; // margen para no esconderla al rozar el borde
 function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; mouseX: MotionValue<number>; scale: number }) {
     const [launches, setLaunches] = useState(0); // cambia en cada clic: reinicia el rebote
     const [failed, setFailed] = useState(0);
-    const { layout, openPanel, pinnedWindows, dragging, dropOver } = useContext(Bar);
+    const { layout, openPanel, pinnedWindows, dragging, dropOver, lift } = useContext(Bar);
     const dropping = dropOver === `pin:${app.id}`;
     const icon = useTrimmedIcon(app.icon);
     const running = useAppsStore((s) => s.running[app.target]);
@@ -271,7 +314,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
         >
             {/* Nombre al pasar el puntero (con ventanas abiertas, las vistas previas ya lo dicen) */}
             {!preview.open && (
-                <span className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+                <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
                     {app.name}
                 </span>
             )}
@@ -398,12 +441,12 @@ interface MenuItem {
 
 /** Menú que sale de un icono hacia dentro de la pantalla */
 function BarMenu({ title, items }: { title: string; items: MenuItem[] }) {
-    const { layout, align } = useContext(Bar);
+    const { layout, align, lift } = useContext(Bar);
     const along = POPOVER_ALONG[layout.vertical ? "vertical" : "horizontal"][align];
 
     return (
         // El posicionado (con translate) fuera del motion.div: su animación de escala lo pisaría
-        <div data-no-drag data-popover className={`absolute z-30 ${layout.popover} ${along}`}>
+        <div data-no-drag data-popover style={layout.away(12 + lift)} className={`absolute z-30 ${layout.popover} ${along}`}>
             <motion.div
                 data-interactive
                 initial={{ opacity: 0, scale: 0.95 }}
@@ -458,7 +501,7 @@ function BarMenu({ title, items }: { title: string; items: MenuItem[] }) {
  * fijarla o cerrar sus ventanas.
  */
 function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: number; mouseX: MotionValue<number>; scale: number }) {
-    const { layout, dragging, dropOver } = useContext(Bar);
+    const { layout, dragging, dropOver, lift } = useContext(Bar);
     const dropping = dropOver === `group:${group.group}`;
     const [requested, setMenu] = useState<"windows" | "actions" | null>(null);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -548,7 +591,7 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
         >
             {preview.open && <Previews windows={windows} name={group.name} icon={icon} onDone={preview.close} />}
             {!menu && !preview.open && (
-                <span className={`pointer-events-none absolute z-20 ${layout.tip} max-w-72 truncate whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+                <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} max-w-72 truncate whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
                     {label}
                 </span>
             )}
@@ -597,10 +640,10 @@ function SystemButton({ label, size, mouseX, scale, onPress, children }: {
     onPress: () => void;
     children: ReactNode;
 }) {
-    const { layout } = useContext(Bar);
+    const { layout, lift } = useContext(Bar);
     return (
         <div className="group relative flex flex-col items-center">
-            <span className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+            <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
                 {label}
             </span>
             <IconSlot size={size} mouseX={mouseX} scale={scale}>
@@ -670,7 +713,7 @@ const reorderPinned = (ids: string[]) => useAppsStore.getState().reorder(ids);
  * Si no se pueden leer (o está desactivado), la flecha hace asomar la bandeja de Windows.
  */
 function TrayArea({ system, size, mouseX, scale }: { system: TaskbarSystem; size: number; mouseX: MotionValue<number>; scale: number }) {
-    const { layout, align } = useContext(Bar);
+    const { layout, align, lift } = useContext(Bar);
     const show = useAppsStore((s) => s.settings.tray);
     const [open, setOpen] = useState(false);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -708,6 +751,7 @@ function TrayArea({ system, size, mouseX, scale }: { system: TaskbarSystem; size
                             key="tray"
                             icons={icons.filter((i) => i.hidden)}
                             position={`${layout.popover} ${along}`}
+                            style={layout.away(12 + lift)}
                             onClick={click}
                             onWindows={() => {
                                 setOpen(false);
@@ -794,10 +838,14 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
         return map;
     }, [windows]);
     const dragging = !!(pinnedDrag.dragging || openDrag.dragging);
+    const lift = reducedMotion ? 0 : Math.round(SIZES[size] * (MAGNIFY[magnify ?? "soft"] - 1));
     const context = useMemo(
-        () => ({ layout, align, openPanel, pinnedWindows, dragging, dropOver }),
-        [layout, align, openPanel, pinnedWindows, dragging, dropOver]
+        () => ({ layout, align, openPanel, pinnedWindows, dragging, dropOver, lift }),
+        [layout, align, openPanel, pinnedWindows, dragging, dropOver, lift]
     );
+    // Puntero en la barra: la franja donde crecen los iconos también es suya (si no, el ratón la
+    // atravesaría hacia la ventana de debajo y la lupa se cerraría)
+    const [hovering, setHovering] = useState(false);
 
     // Win+1…9: la app en esa posición de la barra (fijadas y luego abiertas, en el orden que se ve)
     const targets = useRef<{ pinned: PinnedApp[]; open: OpenGroup[] }>({ pinned: [], open: [] });
@@ -859,7 +907,10 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         animate={{ x: 0, y: 0, opacity: 1, scale: 1 }}
                         exit={{ ...layout.enter, opacity: 0, scale: 0.96 }}
                         transition={{ type: "spring", duration: 0.45, bounce: 0.25 }}
-                        onPointerEnter={reveal}
+                        onPointerEnter={() => {
+                            reveal();
+                            setHovering(true);
+                        }}
                         onPointerMove={
                             scale > 1
                                 ? (e) => {
@@ -871,12 +922,16 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         }
                         onPointerLeave={() => {
                             mouseX.set(Infinity);
+                            setHovering(false);
                             scheduleHide();
                         }}
                         className={`pill-scope pointer-events-auto relative flex ${layout.bar} gap-1.5 ${notch ? layout.notchBar : "rounded-[24px] border"} text-(--pill-fg) border-(--pill-border) pill-surface p-2 shadow-2xl shadow-black/40 backdrop-blur-xl ${
                             dropOver === "bar" ? "ring-2 ring-pill-accent" : ""
                         }`}
                     >
+                        {hovering && lift > 0 && (
+                            <span aria-hidden data-interactive className={`pointer-events-none absolute ${layout.zone}`} style={{ [layout.zoneAxis]: lift }} />
+                        )}
                         {notch &&
                             layout.shoulders.map(({ at, ...place }) => (
                                 <span
