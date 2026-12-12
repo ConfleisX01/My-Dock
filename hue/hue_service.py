@@ -14,6 +14,7 @@ Busca el foco y se reconecta solo: la píldora del dock se muestra mientras est�
 Al cerrarse stdin (el dock se cierra) se desconecta limpiamente y termina.
 
 Uso: python -u hue_service.py [--address AA:BB:...] [--scenes ruta/escenas.json]
+La dirección del foco sale de la variable de entorno MY_DOCK_HUE_ADDRESS si no se pasa --address.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -51,6 +53,8 @@ WATCH_S = 1.0           # cada cuánto se revisa la conexión y el estado
 GRACE_S = 5.0           # un corte breve (HueBLE se reconecta solo) no oculta la píldora
 CONNECT_TIMEOUT_S = 75  # búsqueda (15 s) + conexión con reintentos
 EXIT_TIMEOUT_S = 4      # margen para desconectar al cerrar
+EXIT_UNAVAILABLE = 3    # el dock no reintenta
+MAC = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
 log = logging.getLogger("hue-service")
 
@@ -410,6 +414,15 @@ async def main() -> None:
     parser.add_argument("--address", default=hc.ADDRESS)
     parser.add_argument("--scenes", help="archivo de escenas personalizadas (JSON)")
     args = parser.parse_args()
+    if not MAC.match(args.address or ""):
+        problem = "no válida" if args.address else "sin definir"
+        PROTOCOL.write(json.dumps({
+            "type": "status",
+            "status": "unavailable",
+            "message": f"Dirección del foco {problem}: define {hc.ADDRESS_ENV} (p. ej. AA:BB:CC:DD:EE:FF).",
+        }) + "\n")
+        PROTOCOL.flush()
+        sys.exit(EXIT_UNAVAILABLE)
     if args.scenes:
         hc.CUSTOM_SCENES_FILE = Path(args.scenes)
 
