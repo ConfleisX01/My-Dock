@@ -143,7 +143,7 @@ La píldora de la luz controla un foco Hue por Bluetooth, sin puente. **Solo apa
 | [src-tauri/src/hue.rs](src-tauri/src/hue.rs) | Lanza el servicio, valida los comandos de la UI y lo reinicia si falla |
 
 - **Requisitos:** Python 3 en el `PATH` (o `py -3`; otro intérprete con la variable `MY_DOCK_PYTHON`) y `pip install HueBLE`. Sin ellos la píldora simplemente no aparece y la consola del dock dice qué falta.
-- **El foco** se elige con `ADDRESS` en [hue_controller.py](hue/hue_controller.py) (o `--address` al lanzar el servicio). Tiene que estar emparejado con Windows.
+- **El foco** se elige con la variable de entorno `MY_DOCK_HUE_ADDRESS`: su dirección Bluetooth (`AA:BB:CC:DD:EE:FF`), o `--address` al lanzar el servicio. Tiene que estar emparejado con Windows. Para guardarla: `setx MY_DOCK_HUE_ADDRESS "AA:BB:CC:DD:EE:FF"` y vuelve a abrir el dock (en desarrollo, también la terminal desde la que lo lanzas). Sin ella la píldora no aparece y la consola del dock dice qué falta.
 - El servicio **solo corre con la píldora activada** en *Configuración › Widgets*; desactivarla libera el Bluetooth del foco (por ejemplo, para usar la app de Hue).
 - Las escenas propias se guardan en `%APPDATA%\my-dock-tauri-spike\hue-scenes.json`.
 - Si la búsqueda no encuentra nunca el foco y la consola muestra `module 'winrt._winrt' has no attribute '_C_API'`, hay paquetes `winrt-*` de versiones mezcladas: actualiza el que falle (p. ej. `pip install -U winrt-Windows.Storage`).

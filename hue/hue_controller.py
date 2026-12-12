@@ -16,6 +16,7 @@ import asyncio
 import colorsys
 import json
 import math
+import os
 import random
 import threading
 import time
@@ -30,7 +31,9 @@ from bleak import BleakScanner
 # Configuración
 # ---------------------------------------------------------------------------
 
-ADDRESS = "AA:BB:CC:DD:EE:FF"
+# Dirección Bluetooth del foco (emparejado con Windows), p. ej. "AA:BB:CC:DD:EE:FF"
+ADDRESS_ENV = "MY_DOCK_HUE_ADDRESS"
+ADDRESS = os.environ.get(ADDRESS_ENV, "").strip()
 SCAN_TIMEOUT = 15                 # segundos buscando el foco
 MIN_INTERVAL = 0.15               # mínimo entre comandos BLE (no saturar el foco)
 BRIGHTNESS_STEP = 10              # % que sube/baja con "+" y "-"
@@ -848,6 +851,9 @@ class HueCLI:
 
 
 async def main() -> None:
+    if not ADDRESS:
+        print(f"Falta la dirección del foco: define la variable de entorno {ADDRESS_ENV}.")
+        return
     hue = HueController(ADDRESS)
     try:
         if not await hue.connect():
