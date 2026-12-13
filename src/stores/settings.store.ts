@@ -144,7 +144,17 @@ export const DEFAULT_GAME_MODE: GameModeSettings = {
     excluded: [],
 };
 
+// Luz Philips Hue (ver hooks/useHue.ts)
+export interface HueSettings {
+    address: string | null; // foco elegido ("AA:BB:CC:DD:EE:FF"); null = el de MY_DOCK_HUE_ADDRESS
+    name: string | null; // su nombre al elegirlo, para mostrarlo sin conectar
+}
+
+export const DEFAULT_HUE: HueSettings = { address: null, name: null };
+
 interface SettingsState {
+    hue: HueSettings;
+    setHue: (patch: Partial<HueSettings>) => void;
     gameMode: GameModeSettings;
     setGameMode: (patch: Partial<GameModeSettings>) => void;
     timer: TimerSettings;
@@ -189,6 +199,8 @@ export const useSettingsStore = create<SettingsState>()(
             shortcuts: DEFAULT_SHORTCUTS,
             activities: DEFAULT_ACTIVITIES,
             timer: DEFAULT_TIMER,
+            hue: DEFAULT_HUE,
+            setHue: (patch) => set((s) => ({ hue: { ...s.hue, ...patch } })),
             gameMode: DEFAULT_GAME_MODE,
             setGameMode: (patch) => set((s) => ({ gameMode: { ...s.gameMode, ...patch } })),
             setTimer: (patch) => set((s) => ({ timer: { ...s.timer, ...patch } })),
@@ -240,6 +252,7 @@ export const useSettingsStore = create<SettingsState>()(
                     activities: { ...current.activities, ...p.activities },
                     timer: { ...current.timer, ...p.timer },
                     gameMode: { ...current.gameMode, ...p.gameMode },
+                    hue: { ...current.hue, ...p.hue },
                 };
             },
         }

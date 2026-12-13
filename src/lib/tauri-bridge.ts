@@ -295,6 +295,8 @@ function install() {
         // Luz Philips Hue por Bluetooth (src-tauri/src/hue.rs): Rust valida cada comando
         hue: {
             setEnabled: (enabled) => void invoke("hue_enable", { enabled: Boolean(enabled) }),
+            setAddress: (address) => invoke("hue_set_address", { address: address ?? null }),
+            scan: () => invoke("hue_scan"),
             get: () => invoke("hue_get"),
             command: (command) => invoke("hue_command", { command }),
             onStatus: (callback) => subscribe("hue:status", callback),

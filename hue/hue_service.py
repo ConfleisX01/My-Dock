@@ -15,6 +15,11 @@ Al cerrarse stdin (el dock se cierra) se desconecta limpiamente y termina.
 
 Uso: python -u hue_service.py [--address AA:BB:...] [--scenes ruta/escenas.json]
 La dirección del foco sale de la variable de entorno MY_DOCK_HUE_ADDRESS si no se pasa --address.
+
+Buscar focos cercanos (para elegir uno en Configuración) y terminar:
+     python -u hue_service.py --scan [--timeout 10]
+  -> {"type": "scan", "devices": [{"address": "AA:BB:...", "name": "Hue color lamp", "rssi": -60}]}
+     {"type": "scan", "devices": [], "error": "..."}   si el Bluetooth falla
 """
 
 from __future__ import annotations
@@ -38,7 +43,9 @@ sys.stdout = sys.stderr
 
 try:
     import hue_controller as hc
+    from bleak import BleakScanner
     from HueBLE import EffectType, HueBleError
+    from HueBLE.const import UUID_HUE_IDENTIFIER
 except ImportError as error:  # Python sin HueBLE/bleak: el dock no reintenta (código 3)
     PROTOCOL.write(json.dumps({
         "type": "status",
@@ -54,6 +61,7 @@ GRACE_S = 5.0           # un corte breve (HueBLE se reconecta solo) no oculta la
 CONNECT_TIMEOUT_S = 75  # búsqueda (15 s) + conexión con reintentos
 EXIT_TIMEOUT_S = 4      # margen para desconectar al cerrar
 EXIT_UNAVAILABLE = 3    # el dock no reintenta
+SCAN_DEFAULT_S = 10     # búsqueda de focos para Configuración
 MAC = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
 log = logging.getLogger("hue-service")
@@ -188,6 +196,7 @@ class HueService:
         color = xy_to_hex(xy) if xy else kelvin_to_hex(hc.mired_to_kelvin(mired)) if mired else None
         return {
             "type": "state",
+            "address": hue.address,
             "name": (light.name_in_app or light.name) if light else None,
             "power": power,
             "brightness": hc.bri_to_pct(bri) if bri is not None else None,
@@ -409,20 +418,49 @@ def exit_watchdog() -> None:
     os._exit(0)
 
 
+async def scan(timeout: float) -> None:
+    """Focos Hue que se anuncian cerca (uno ya conectado a otro equipo o app no se anuncia)."""
+    found: dict[str, dict] = {}
+
+    def seen(device, adv) -> None:
+        if UUID_HUE_IDENTIFIER not in (adv.service_uuids or []):
+            return
+        address = device.address.upper()
+        name = adv.local_name or device.name or found.get(address, {}).get("name")
+        found[address] = {"address": address, "name": name, "rssi": adv.rssi}
+
+    result: dict = {"type": "scan", "devices": []}
+    try:
+        async with BleakScanner(seen):
+            await asyncio.sleep(timeout)
+    except Exception as error:  # noqa: BLE001 (Bluetooth apagado o sin adaptador)
+        log.warning("No se pudo buscar: %s", error)
+        result["error"] = "No se pudo buscar: ¿está el Bluetooth activado?"
+    result["devices"] = sorted(found.values(), key=lambda d: -(d["rssi"] if d["rssi"] is not None else -999))
+    PROTOCOL.write(json.dumps(result, ensure_ascii=False) + "\n")
+    PROTOCOL.flush()
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--address", default=hc.ADDRESS)
     parser.add_argument("--scenes", help="archivo de escenas personalizadas (JSON)")
+    parser.add_argument("--scan", action="store_true", help="buscar focos cercanos y terminar")
+    parser.add_argument("--timeout", type=float, default=SCAN_DEFAULT_S)
     args = parser.parse_args()
+    if args.scan:
+        await scan(max(1.0, min(30.0, args.timeout)))
+        return
     if not MAC.match(args.address or ""):
-        problem = "no válida" if args.address else "sin definir"
+        problem = "La dirección del foco no es válida" if args.address else "No hay ningún foco elegido"
         PROTOCOL.write(json.dumps({
             "type": "status",
             "status": "unavailable",
-            "message": f"Dirección del foco {problem}: define {hc.ADDRESS_ENV} (p. ej. AA:BB:CC:DD:EE:FF).",
+            "message": f"{problem}: búscalo en Configuración › Widgets › Foco Hue (o define {hc.ADDRESS_ENV}).",
         }) + "\n")
         PROTOCOL.flush()
         sys.exit(EXIT_UNAVAILABLE)
+    args.address = args.address.upper()
     if args.scenes:
         hc.CUSTOM_SCENES_FILE = Path(args.scenes)
 

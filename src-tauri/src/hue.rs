@@ -7,6 +7,10 @@
 //!
 //! Al desactivarla (o cerrar el dock) se cierra stdin: el servicio se desconecta del foco y
 //! termina solo. Si no lo hace en STOP_KILL, se mata.
+//!
+//! El foco lo elige la UI (set_address, guardado en los ajustes); sin él, el servicio usa la
+//! variable de entorno MY_DOCK_HUE_ADDRESS. scan() lanza el servicio con --scan para buscar los
+//! focos cercanos.
 
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
@@ -25,6 +29,8 @@ const STOP_KILL: Duration = Duration::from_secs(6);
 /// Falta Python o HueBLE: reintentar no sirve
 const EXIT_UNAVAILABLE: i32 = 3;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Segundos buscando focos (scan)
+const SCAN_SECONDS: u32 = 10;
 
 type Emit = Box<dyn Fn(&str, &Value) + Send + Sync>;
 
@@ -53,6 +59,8 @@ pub struct Hue {
 
 struct Inner {
     enabled: bool,
+    /// Foco elegido en la UI ("AA:BB:CC:DD:EE:FF"); None = el de MY_DOCK_HUE_ADDRESS
+    address: Option<String>,
     /// Cambia en cada activación y desactivación: el supervisor de un proceso viejo lo ve y se
     /// retira sin tocar el estado
     run: u64,
@@ -81,6 +89,7 @@ impl Hue {
             emit: Box::new(emit),
             inner: Mutex::new(Inner {
                 enabled: false,
+                address: None,
                 run: 0,
                 child: None,
                 stdin: None,
@@ -105,13 +114,67 @@ impl Hue {
             if inner.status == "off" || inner.status == "unavailable" {
                 self.set_status(&mut inner, "searching", "");
             }
-            let run = inner.run;
-            let hue = Arc::clone(self);
-            std::thread::spawn(move || hue.supervise(run));
+            self.start(&inner);
         } else {
             Self::shutdown(&mut inner, true);
             self.set_status(&mut inner, "off", "");
         }
+    }
+
+    /// Cambia el foco (None = el de la variable de entorno). Si el servicio corre, se relanza
+    /// con el nuevo. false si la dirección no es válida
+    pub fn set_address(self: &Arc<Self>, address: Option<&str>) -> bool {
+        let address = match address.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(a) if is_mac(a) => Some(a.to_ascii_uppercase()),
+            Some(_) => return false,
+            None => None,
+        };
+        let mut inner = self.inner.lock().unwrap();
+        if inner.address == address {
+            return true;
+        }
+        inner.address = address;
+        if inner.enabled {
+            inner.run += 1;
+            inner.quick_crashes = 0;
+            Self::shutdown(&mut inner, true);
+            self.set_status(&mut inner, "searching", "Buscando el foco elegido");
+            self.start(&inner);
+        }
+        true
+    }
+
+    fn start(self: &Arc<Self>, inner: &Inner) {
+        let run = inner.run;
+        let hue = Arc::clone(self);
+        std::thread::spawn(move || hue.supervise(run));
+    }
+
+    /// Busca los focos Hue cercanos (bloquea unos SCAN_SECONDS). Devuelve
+    /// { ok, devices: [{ address, name, rssi }], error? }
+    pub fn scan(&self) -> Value {
+        let fail = |message: &str| json!({ "ok": false, "devices": [], "error": message });
+        let Some(script) = &self.script else { return fail("No se encontró hue_service.py") };
+
+        for (exe, prefix) in &self.candidates {
+            let output = Command::new(exe)
+                .args(prefix)
+                .arg("-u")
+                .arg(script)
+                .args(["--scan", "--timeout", &SCAN_SECONDS.to_string()])
+                .env("PYTHONIOENCODING", "utf-8")
+                .env("PYTHONUTF8", "1")
+                .stdin(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            let Ok(output) = output else { continue }; // ese intérprete no existe
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if !stderr.trim().is_empty() {
+                forward_stderr(stderr.as_bytes());
+            }
+            return parse_scan(&String::from_utf8_lossy(&output.stdout));
+        }
+        fail("No se encontró Python (instálalo o define MY_DOCK_PYTHON)")
     }
 
     /// Valida el comando y lo manda al servicio. false si no es válido o no hay servicio
@@ -219,6 +282,8 @@ impl Hue {
             unavailable("No se encontró hue_service.py");
             return None;
         };
+        let address = self.inner.lock().unwrap().address.clone();
+        let address_args = address.iter().flat_map(|a| ["--address", a.as_str()]);
 
         for (exe, prefix) in &self.candidates {
             let spawned = Command::new(exe)
@@ -227,6 +292,7 @@ impl Hue {
                 .arg(script)
                 .arg("--scenes")
                 .arg(&self.scenes)
+                .args(address_args.clone())
                 .env("PYTHONIOENCODING", "utf-8")
                 .env("PYTHONUTF8", "1")
                 .stdin(Stdio::piped())
@@ -318,6 +384,46 @@ fn forward_stderr(stderr: impl Read) {
             eprintln!("[hue] {}", line.trim());
         }
     }
+}
+
+/// "AA:BB:CC:DD:EE:FF" (mayúsculas o minúsculas)
+pub fn is_mac(s: &str) -> bool {
+    let parts: Vec<&str> = s.split(':').collect();
+    parts.len() == 6 && parts.iter().all(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Salida de `hue_service.py --scan` -> { ok, devices, error? }. Solo pasan direcciones válidas
+fn parse_scan(stdout: &str) -> Value {
+    for line in stdout.lines().rev() {
+        let Ok(Value::Object(msg)) = serde_json::from_str::<Value>(line.trim()) else { continue };
+        match msg.get("type").and_then(Value::as_str) {
+            Some("scan") => {
+                let devices: Vec<Value> = msg
+                    .get("devices")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|d| {
+                        let address = d.get("address")?.as_str().filter(|a| is_mac(a))?.to_ascii_uppercase();
+                        let name = d.get("name").and_then(Value::as_str).map(|n| n.chars().take(64).collect::<String>());
+                        let rssi = d.get("rssi").and_then(Value::as_i64);
+                        Some(json!({ "address": address, "name": name, "rssi": rssi }))
+                    })
+                    .collect();
+                return match msg.get("error").and_then(Value::as_str) {
+                    Some(error) => json!({ "ok": false, "devices": devices, "error": error }),
+                    None => json!({ "ok": true, "devices": devices }),
+                };
+            }
+            // Falta HueBLE (sale con código 3 tras avisar)
+            Some("status") => {
+                let message = msg.get("message").and_then(Value::as_str).unwrap_or("El servicio de la luz no está disponible");
+                return json!({ "ok": false, "devices": [], "error": message });
+            }
+            _ => {}
+        }
+    }
+    json!({ "ok": false, "devices": [], "error": "El servicio de la luz no respondió (ver la consola)" })
 }
 
 // --- Validación de comandos (lista blanca) ---------------------------------------------------------
@@ -427,6 +533,22 @@ mod tests {
         assert_eq!(parsed(json!("toggle")), None);
         // "cmd" va primero
         assert!(sanitize(&json!({ "cmd": "brightness", "value": 10 })).unwrap().starts_with(r#"{"cmd":"#));
+    }
+
+    #[test]
+    fn mac_and_scan_output() {
+        assert!(is_mac("C4:82:c1:54:1B:08"));
+        assert!(!is_mac("C4:82:C1:54:1B"));
+        assert!(!is_mac("C4:82:C1:54:1B:0G"));
+        assert!(!is_mac("C4-82-C1-54-1B-08"));
+        let out = "basura\n{\"type\": \"scan\", \"devices\": [{\"address\": \"c4:82:c1:54:1b:08\", \"name\": null, \"rssi\": -70}, {\"address\": \"x\"}]}\n";
+        assert_eq!(
+            parse_scan(out),
+            json!({ "ok": true, "devices": [{ "address": "C4:82:C1:54:1B:08", "name": null, "rssi": -70 }] })
+        );
+        assert_eq!(parse_scan(r#"{"type": "scan", "devices": [], "error": "Bluetooth"}"#)["ok"], false);
+        assert_eq!(parse_scan(r#"{"type": "status", "status": "unavailable", "message": "Falta HueBLE"}"#)["error"], "Falta HueBLE");
+        assert_eq!(parse_scan("")["ok"], false);
     }
 
     fn collecting() -> (impl Fn(&str, &Value) + Send + Sync + 'static, mpsc::Receiver<(String, Value)>) {
