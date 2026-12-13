@@ -31,3 +31,6 @@ release
 
 # Servicio de la luz Hue (Python)
 __pycache__
+
+# Compilados de la versión de Tauri (rama main) que quedan en disco al cambiar de rama
+src-tauri/

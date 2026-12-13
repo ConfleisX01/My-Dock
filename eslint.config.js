@@ -6,6 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
+  // src-tauri: compilados de la versión de Tauri (rama main) que quedan en disco al cambiar de rama
   globalIgnores(['dist', 'src-tauri']),
   {
     files: ['**/*.{ts,tsx}'],

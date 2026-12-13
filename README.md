@@ -28,8 +28,6 @@ Dock de islas para Windows hecho con Electron + React: píldoras superiores (rel
 | `npm run dist` | Genera el instalador NSIS en `release/` |
 | `npm run lint` | ESLint |
 | `helper/build.ps1` | Compila el helper .NET en `helper/bin` (necesario antes de `dist`) |
-| `npm run desktop:tauri` | La versión con Tauri en modo desarrollo (ver *Versión con Tauri* más abajo) |
-| `npm run dist:tauri` | Genera el instalador NSIS de la versión con Tauri |
 
 ## Puesta en marcha
 
@@ -102,14 +100,9 @@ Otras ayudas:
 
 El dock abre un servidor en el puerto `47200` que acepta avisos de la red local: `POST /notify` con `Authorization: Bearer <token>` y un JSON `{ "title", "message", "source", "variant" }` (desde la propia PC no hace falta el token). En `GET /` sirve una página para enviarlos a mano desde el teléfono.
 
-Todo se configura en *Configuración › Notificaciones › Avisos desde el teléfono* (solo en la versión con Tauri):
-
-- **Estado del servidor** con la IP de la PC, o el motivo si no pudo abrir el puerto (por ejemplo, porque está abierta la versión de Electron).
-- **Firewall de Windows:** sin una regla de entrada, Windows bloquea lo que llega del teléfono. *Permitir* crea la regla `My Dock - notificaciones del telefono` (TCP 47200, solo redes privadas) con `netsh`, y Windows pide permiso de administrador. Si tu red figura como pública, cámbiala a privada en la configuración de Windows.
-- **Código QR** con la página y el token: se escanea con la cámara del teléfono, que tiene que estar en la misma red Wi-Fi. También están la URL y el token para copiarlos, y un botón para cambiar el token.
-- **Reenvío automático:** con *Enlace Móvil* los avisos del teléfono pasan por el centro de notificaciones de Windows y el dock los muestra sin usar este servidor. En Android también vale una app de automatización (MacroDroid, Tasker…) con «Notificación recibida» → «Petición HTTP»; la sección muestra los datos que hay que copiar.
-
-El token se guarda en `remote-notifications.json` dentro de la carpeta de datos del dock.
+- **Dirección y token:** al arrancar, la consola del dock muestra la URL para el teléfono con el token (`http://<ip-de-la-pc>:47200/?token=…`). El token se guarda en `%APPDATA%\my-dock\remote-notifications.json`. La sección de Configuración con código QR y regla del firewall solo está en la versión con Tauri (rama `main`).
+- **Firewall de Windows:** sin una regla de entrada, Windows bloquea lo que llega del teléfono. Acepta el aviso del firewall la primera vez que se abre el dock, o crea la regla a mano: `netsh advfirewall firewall add rule name="My Dock - notificaciones del telefono" dir=in action=allow protocol=TCP localport=47200 profile=private` (como administrador). Si tu red figura como pública, cámbiala a privada en la configuración de Windows.
+- **Reenvío automático:** con *Enlace Móvil* los avisos del teléfono pasan por el centro de notificaciones de Windows y el dock los muestra sin usar este servidor. En Android también vale una app de automatización (MacroDroid, Tasker…) con «Notificación recibida» → «Petición HTTP» a `/notify` con el token.
 
 ---
 
@@ -130,48 +123,11 @@ La píldora de la luz controla un foco Hue por Bluetooth, sin puente. **Solo apa
 - Las escenas propias se guardan en `%APPDATA%\my-dock\hue-scenes.json`.
 - Si la búsqueda no encuentra nunca el foco y la consola muestra `module 'winrt._winrt' has no attribute '_C_API'`, hay paquetes `winrt-*` de versiones mezcladas: actualiza el que falle (p. ej. `pip install -U winrt-Windows.Storage`).
 
-## Versión con Tauri (en pruebas)
+## Versión con Tauri
 
-La rama `tauri-spike` lleva el dock a [Tauri 2](https://v2.tauri.app/): la misma UI de React sobre WebView2 y un backend en Rust ([src-tauri/](src-tauri/)) en lugar del proceso principal de Electron. El helper .NET y el servicio de la luz Hue no cambian. [src/lib/tauri-bridge.ts](src/lib/tauri-bridge.ts) implementa `window.dockApi` sobre los comandos y eventos de Tauri, así que la UI no sabe en cuál de los dos corre.
+La versión con [Tauri 2](https://v2.tauri.app/) (la misma UI de React sobre WebView2, con un backend en Rust en lugar del proceso principal de Electron) está en la rama `main`. Esta rama, `electron`, conserva la versión con Electron. La historia de la migración, con las dos versiones juntas, está en la rama `tauri-spike`.
 
-| Electron | Tauri | Qué hace |
-| --- | --- | --- |
-| `main.cjs` | [lib.rs](src-tauri/src/lib.rs) | Ventana, comandos y arranque |
-| `helper-hub.cjs`, `helper-process.cjs` | [helper.rs](src-tauri/src/helper.rs) | Lanza el helper y reparte sus mensajes |
-| `setIgnoreMouseEvents(…, { forward: true })` | [click_through.rs](src-tauri/src/click_through.rs) | Clics que atraviesan el dock fuera de las islas |
-| `windows-media.cjs` | [media.rs](src-tauri/src/media.rs) | Multimedia, volumen, privacidad y monitor del sistema |
-| `windows-notifications.cjs`, `notifications.cjs`, `remote-page.cjs` | [notifications.rs](src-tauri/src/notifications.rs), [remote.rs](src-tauri/src/remote.rs) | Notificaciones de Windows y de la red local |
-| `apps.cjs`, `clipboard.cjs` | [apps.rs](src-tauri/src/apps.rs), [clipboard.rs](src-tauri/src/clipboard.rs) | Barra de apps e historial del portapapeles |
-| `shortcuts.cjs`, `display.cjs` | [shortcuts.rs](src-tauri/src/shortcuts.rs), [display.rs](src-tauri/src/display.rs) | Atajos globales y monitor del dock |
-| `window-layer.cjs` | [window_layer.rs](src-tauri/src/window_layer.rs) | Ponerse detrás de la ventana que tapa las islas |
-| `games.cjs`, `steam.cjs` | [games.rs](src-tauri/src/games.rs) | Juegos de Steam, Epic y GOG |
-| (solo Tauri) | [taskbar.rs](src-tauri/src/taskbar.rs) | Barra de tareas propia, en lugar de la de Windows (3.9) |
-| (solo Tauri) | [thumbnails.rs](src-tauri/src/thumbnails.rs) | Vistas previas de las ventanas en la barra de tareas propia (3.9) |
-| (solo Tauri) | [open_with.rs](src-tauri/src/open_with.rs) | Abrir archivos soltados en la barra de tareas con una app (3.9) |
-| (solo Tauri) | [tray_icons.rs](src-tauri/src/tray_icons.rs) | Iconos de la bandeja de Windows en la barra de tareas propia (3.9) |
-| (solo Tauri) | [win_numbers.rs](src-tauri/src/win_numbers.rs) | Win+1…9 para las apps de la barra de tareas propia (3.9) |
-| `hue.cjs` | [hue.rs](src-tauri/src/hue.rs) | Servicio de la luz Hue |
-| `store.cjs`, `requestSingleInstanceLock` | [store.rs](src-tauri/src/store.rs), [single_instance.rs](src-tauri/src/single_instance.rs) | Ajustes y una sola instancia |
-
-**Requisitos extra:** [Rust](https://rustup.rs/) 1.92+ con el toolchain MSVC (y las *Build Tools* de Visual Studio con "Desarrollo para el escritorio con C++"). WebView2 ya viene con Windows 10/11; si falta, el instalador lo descarga.
-
-```powershell
-npm run desktop:tauri   # desarrollo: Vite + la app de Tauri
-npm run dist:tauri      # instalador en src-tauri\target\release\bundle\nsis
-cd src-tauri; cargo test --lib   # pruebas del backend (las marcadas #[ignore] leen el sistema real)
-```
-
-`dist:tauri` empaqueta el helper de `helper\bin` y `hue\*.py` (ver [tauri.bundle.conf.json](src-tauri/tauri.bundle.conf.json)), así que, como con Electron, compila antes el helper. Va aparte de [tauri.conf.json](src-tauri/tauri.conf.json) para que `desktop:tauri` funcione sin el helper compilado.
-
-Mientras convivan las dos versiones:
-
-- **Se instala aparte:** se llama *My Dock Tauri* (`com.mydock.tauri`), va a `%LOCALAPPDATA%\My Dock Tauri` y tiene su propio acceso directo e inicio con Windows. Al desinstalarla se quita también su inicio con Windows.
-- **Datos:** guarda los suyos en `%APPDATA%\my-dock-tauri-spike`. La primera vez copia los de Electron (`%APPDATA%\my-dock`): ajustes, iconos de las notificaciones, notificaciones de la red local (y su token), monitor y escenas de Hue. Después cada versión sigue por su lado.
-- **No abras las dos a la vez:** cada una tiene su propia instancia única, así que nada lo impide, pero se pelean por los atajos globales, el puerto 47200 de las notificaciones de la red local y el Bluetooth del foco Hue.
-- **Identidad del helper:** solo puede apuntar a una carpeta. Registrarla desde una versión instalada se la quita a la otra (en desarrollo las dos usan `helper\bin`).
-- En desarrollo, `desktop:tauri` cierra un dock de Tauri que ya esté abierto y ocupa su lugar; el inicio con Windows solo se puede activar en la versión instalada.
-
-### Electron frente a Tauri
+La UI es común: algunas funciones solo tienen backend en la versión con Tauri (barra de tareas propia, modo juego, mezclador de volumen por app, configuración de los avisos desde el teléfono) y aquí se ocultan o lo indican.
 
 | | Electron | Tauri |
 | --- | --- | --- |
@@ -179,11 +135,13 @@ Mientras convivan las dos versiones:
 | Instalado | 395 MB | 38 MB (25 MB son el helper .NET, igual en los dos) |
 | Memoria privada | 219 MB en 9 procesos (en desarrollo, con Hue) | pendiente de medir |
 
-La memoria se mide con `.\scripts\measure-memory.ps1`: suma todo el árbol de procesos de cada versión abierta (Electron con su renderer y GPU, Tauri con WebView2, más el helper y Python). Para comparar en igualdad, mide las dos en el mismo modo (desarrollo o instaladas), con las mismas píldoras y una después de la otra.
+La memoria se mide con `.\scripts\measure-memory.ps1`: suma todo el árbol de procesos de cada versión abierta (Electron con su renderer y GPU, Tauri con WebView2, más el helper y Python).
 
 ## Hoja de ruta
 
 Marca cada casilla al terminarla. Las fases están ordenadas por relación esfuerzo/impacto: conviene seguirlas en orden, pero los puntos dentro de una fase son independientes salvo que se indique lo contrario.
+
+> Los puntos hechos en la versión con Tauri enlazan a archivos de `src-tauri/` y `src/taskbar/`, que están en la rama `main`.
 
 ### Fase 1 · Terminar lo que está a medias
 
