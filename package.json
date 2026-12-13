@@ -28,6 +28,7 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^24.13.3",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
@@ -110,5 +111,8 @@
       "shortcutName": "My Dock",
       "deleteAppDataOnUninstall": false
     }
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
   }
 }

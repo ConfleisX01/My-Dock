@@ -16,6 +16,7 @@ import { DEFAULT_NOTIFICATIONS, useSettingsStore, type NotificationEffect } from
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import type { AppRuleLevel, NotificationsStatus } from "@/types/notification";
+import { PhoneNotifications } from "./PhoneNotifications";
 import { SectionHeader } from "./SectionHeader";
 import { ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
@@ -454,6 +455,8 @@ export function NotificationsSection() {
                     />
                 </SettingsRow>
             </SettingsGroup>
+
+            <PhoneNotifications />
 
             <WindowsReplacement />
 

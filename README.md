@@ -98,6 +98,19 @@ Otras ayudas:
 - `.\helper\send-test-toast.ps1 -Title "Hola" -Message "Prueba"` envía una notificación de Windows de prueba (en Windows PowerShell 5.1).
 - Cada módulo se puede ejecutar suelto para ver su salida: `helper\bin\NotificationHelper.exe --media` (también `--window`, `--apps`, `--clipboard`; sin argumentos, notificaciones). En modo suelto las órdenes van sin prefijo (`toggle`, `next`…) y el código de salida 2 significa permiso denegado.
 
+## Avisos desde el teléfono (red local)
+
+El dock abre un servidor en el puerto `47200` que acepta avisos de la red local: `POST /notify` con `Authorization: Bearer <token>` y un JSON `{ "title", "message", "source", "variant" }` (desde la propia PC no hace falta el token). En `GET /` sirve una página para enviarlos a mano desde el teléfono.
+
+Todo se configura en *Configuración › Notificaciones › Avisos desde el teléfono* (solo en la versión con Tauri):
+
+- **Estado del servidor** con la IP de la PC, o el motivo si no pudo abrir el puerto (por ejemplo, porque está abierta la versión de Electron).
+- **Firewall de Windows:** sin una regla de entrada, Windows bloquea lo que llega del teléfono. *Permitir* crea la regla `My Dock - notificaciones del telefono` (TCP 47200, solo redes privadas) con `netsh`, y Windows pide permiso de administrador. Si tu red figura como pública, cámbiala a privada en la configuración de Windows.
+- **Código QR** con la página y el token: se escanea con la cámara del teléfono, que tiene que estar en la misma red Wi-Fi. También están la URL y el token para copiarlos, y un botón para cambiar el token.
+- **Reenvío automático:** con *Enlace Móvil* los avisos del teléfono pasan por el centro de notificaciones de Windows y el dock los muestra sin usar este servidor. En Android también vale una app de automatización (MacroDroid, Tasker…) con «Notificación recibida» → «Petición HTTP»; la sección muestra los datos que hay que copiar.
+
+El token se guarda en `remote-notifications.json` dentro de la carpeta de datos del dock.
+
 ---
 
 ## Luz Philips Hue (Bluetooth)
