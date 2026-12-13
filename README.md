@@ -125,7 +125,7 @@ La píldora de la luz controla un foco Hue por Bluetooth, sin puente. **Solo apa
 
 ## Versión con Tauri
 
-La versión con [Tauri 2](https://v2.tauri.app/) (la misma UI de React sobre WebView2, con un backend en Rust en lugar del proceso principal de Electron) está en la rama `main`. Esta rama, `electron`, conserva la versión con Electron. La historia de la migración, con las dos versiones juntas, está en la rama `tauri-spike`.
+La versión con [Tauri 2](https://v2.tauri.app/) (la misma UI de React sobre WebView2, con un backend en Rust en lugar del proceso principal de Electron) está en la rama `main`. Esta rama, `electron`, conserva la versión con Electron. Su historia incluye la de la migración, cuando las dos versiones estaban juntas: hasta el commit `6abacb3` el proyecto tenía Electron y Tauri a la vez.
 
 La UI es común: algunas funciones solo tienen backend en la versión con Tauri (barra de tareas propia, modo juego, mezclador de volumen por app, configuración de los avisos desde el teléfono) y aquí se ocultan o lo indican.
 
