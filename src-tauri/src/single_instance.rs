@@ -18,8 +18,8 @@ use windows::Win32::System::Threading::{
 use windows::core::HSTRING;
 
 // "Local\": por sesión de usuario
-const MUTEX: &str = r"Local\MyDock.Tauri.Instance";
-const QUIT_EVENT: &str = r"Local\MyDock.Tauri.Quit";
+const MUTEX: &str = r"Local\MyDock.Instance";
+const QUIT_EVENT: &str = r"Local\MyDock.Quit";
 const TAKEOVER_TIMEOUT_MS: u32 = 8000; // margen para que la otra pare helper, servidor y ventana
 
 /// Qué hacer con esta instancia

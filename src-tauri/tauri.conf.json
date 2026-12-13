@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "My Dock Tauri",
+  "productName": "My Dock",
   "version": "../package.json",
-  "identifier": "com.mydock.tauri",
+  "identifier": "com.mydock.app",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://127.0.0.1:5173",

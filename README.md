@@ -78,8 +78,9 @@ Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra 
 ### Instalación y datos
 
 - `dist:tauri` empaqueta el helper de `helper\bin` y `hue\*.py` (ver [tauri.bundle.conf.json](src-tauri/tauri.bundle.conf.json)), así que compila antes el helper. Va aparte de [tauri.conf.json](src-tauri/tauri.conf.json) para que `desktop:tauri` funcione sin el helper compilado.
-- Se instala como *My Dock Tauri* (`com.mydock.tauri`) en `%LOCALAPPDATA%\My Dock Tauri`, con su acceso directo e inicio con Windows. Al desinstalarla se quita también su inicio con Windows.
-- Los datos (ajustes, iconos de las notificaciones, token de las notificaciones de la red local, monitor y escenas de Hue) van en `%APPDATA%\my-dock-tauri-spike`. Si existen los de la versión anterior del dock (`%APPDATA%\my-dock`), la primera vez se copian de ahí.
+- Se instala como *My Dock* (`com.mydock.app`) en `%LOCALAPPDATA%\My Dock`, con su acceso directo e inicio con Windows. Al desinstalarla se quita también su inicio con Windows.
+- Los datos (ajustes, iconos de las notificaciones, token de las notificaciones de la red local, monitor, barra de tareas y escenas de Hue) van en `%APPDATA%\My Dock`. La primera vez que falta un archivo se copia de la carpeta de una versión anterior, si lo tiene: `%APPDATA%\my-dock-tauri-spike` (cuando esta versión era una prueba) y, si no, `%APPDATA%\my-dock` (la de Electron). Esas carpetas no se tocan.
+- Antes de esta versión se instalaba como *My Dock Tauri* (`com.mydock.tauri`): es otra app para Windows, así que hay que desinstalarla aparte (*Configuración de Windows › Aplicaciones*). Después, vuelve a registrar la identidad del helper en *Configuración › Notificaciones*, porque apuntaba a su carpeta.
 - En desarrollo, `desktop:tauri` cierra un dock que ya esté abierto y ocupa su lugar; el inicio con Windows solo se puede activar en la versión instalada.
 - Instalador: 7,3 MB; instalado: 38 MB (25 MB son el helper .NET). `.\scripts\measure-memory.ps1` suma la memoria de todo el árbol de procesos del dock (WebView2, el helper y Python).
 
@@ -159,7 +160,7 @@ La píldora de la luz controla un foco Hue por Bluetooth, sin puente. **Solo apa
 - **El foco** se elige en *Configuración › Widgets › Foco Hue*: «Buscar focos» lista los Hue que se anuncian cerca (unos 10 s, con `hue_service.py --scan`) y también se puede escribir su dirección Bluetooth (`AA:BB:CC:DD:EE:FF`). Se guarda con los ajustes y el servicio se relanza con él al momento. Un foco conectado a otro dispositivo (la app de Hue en el móvil) no se anuncia: ciérrala para encontrarlo.
 - Sin foco elegido se usa la variable de entorno `MY_DOCK_HUE_ADDRESS` (`setx MY_DOCK_HUE_ADDRESS "AA:BB:CC:DD:EE:FF"` y vuelve a abrir el dock; en desarrollo, también la terminal desde la que lo lanzas), o `--address` al lanzar el servicio a mano. Sin ninguna de las dos la píldora no aparece y Configuración dice qué falta.
 - El servicio **solo corre con la píldora activada** en *Configuración › Widgets*; desactivarla libera el Bluetooth del foco (por ejemplo, para usar la app de Hue).
-- Las escenas propias se guardan en `%APPDATA%\my-dock-tauri-spike\hue-scenes.json`.
+- Las escenas propias se guardan en `%APPDATA%\My Dock\hue-scenes.json`.
 - Si la búsqueda no encuentra nunca el foco y la consola muestra `module 'winrt._winrt' has no attribute '_C_API'`, hay paquetes `winrt-*` de versiones mezcladas: actualiza el que falle (p. ej. `pip install -U winrt-Windows.Storage`).
 
 ## Hoja de ruta
