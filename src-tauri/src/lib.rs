@@ -48,6 +48,7 @@ use display::Display;
 use games::Games;
 use helper::Helper;
 use hue::Hue;
+use remote::Remote;
 use media::Media;
 use notifications::WindowsNotifications;
 use shortcuts::Shortcuts;
@@ -163,6 +164,42 @@ fn notifications_info(module: State<Arc<WindowsNotifications>>) -> Value {
 #[tauri::command]
 fn notifications_remove(module: State<Arc<WindowsNotifications>>, ids: Vec<Value>) {
     module.remove(&ids);
+}
+
+// Avisos desde el teléfono (remote.rs): todo lanza netsh, así que va fuera del hilo principal
+
+fn remote_state(app: &AppHandle) -> Arc<Remote> {
+    Arc::clone(&app.state::<Arc<Remote>>())
+}
+
+/// Dirección, token y estado del servidor y del firewall
+#[tauri::command]
+async fn remote_info(app: AppHandle) -> Value {
+    let remote = remote_state(&app);
+    tauri::async_runtime::spawn_blocking(move || remote.info()).await.unwrap_or(Value::Null)
+}
+
+#[tauri::command]
+async fn remote_regenerate_token(app: AppHandle) -> Value {
+    let remote = remote_state(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        remote.regenerate_token();
+        remote.info()
+    })
+    .await
+    .unwrap_or(Value::Null)
+}
+
+/// Crea la regla del firewall (Windows pide permiso de administrador). { ok, error?, info }
+#[tauri::command]
+async fn remote_allow_firewall(app: AppHandle) -> Value {
+    let remote = remote_state(&app);
+    tauri::async_runtime::spawn_blocking(move || match remote.allow_firewall() {
+        Ok(()) => json!({ "ok": true, "info": remote.info() }),
+        Err(error) => json!({ "ok": false, "error": error, "info": remote.info() }),
+    })
+    .await
+    .unwrap_or_else(|_| json!({ "ok": false, "error": "No se pudo crear la regla", "info": null }))
 }
 
 /// Solo se abren apps que el propio helper ha reportado (nunca una ruta arbitraria de la UI)
@@ -844,6 +881,9 @@ pub fn run() {
             media_privacy_get,
             notifications_info,
             notifications_remove,
+            remote_info,
+            remote_regenerate_token,
+            remote_allow_firewall,
             open_app,
             open_settings,
             register_helper_identity,
@@ -936,7 +976,7 @@ pub fn run() {
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
             let handle = app.handle().clone();
-            remote::start(&app_data, move |n| notifications::push(&handle, &n));
+            app.manage(remote::start(&app_data, move |n| notifications::push(&handle, &n)));
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             app.manage(WindowListUsers::default());

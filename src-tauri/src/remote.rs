@@ -9,6 +9,10 @@
 //!
 //! Escucha en todas las interfaces para que el teléfono llegue por la IP de la PC, pero solo
 //! acepta IPs de la red local.
+//!
+//! Configuración › Notificaciones lo muestra (Remote::info: dirección, token y si hay regla en el
+//! firewall de Windows), cambia el token y crea la regla del firewall (pide permiso de
+//! administrador): sin ella, Windows bloquea lo que llega del teléfono.
 
 use crate::notifications::normalize;
 use crate::paths;
@@ -17,12 +21,17 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Read;
 use std::net::{IpAddr, UdpSocket};
-use std::path::Path;
-use std::sync::Arc;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const PORT: u16 = 47200;
+/// Regla de entrada del firewall de Windows que crea "Permitir en el firewall"
+const FIREWALL_RULE: &str = "My Dock - notificaciones del telefono";
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_BODY: u64 = 10 * 1024;
 // Límite por IP remota: N avisos por ventana de tiempo
 const RATE_LIMIT: u32 = 20;
@@ -63,10 +72,23 @@ fn safe_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Token persistente; se genera la primera vez (16 bytes aleatorios en base64url, como Node)
-fn load_token(app_data: &Path) -> String {
-    let file = paths::data_file(app_data, "remote-notifications.json");
-    let saved = std::fs::read_to_string(&file)
+/// 16 bytes aleatorios en base64url, como crypto.randomBytes en Node
+fn new_token() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("generador aleatorio del sistema");
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn save_token(file: &Path, token: &str) {
+    let json = serde_json::to_string_pretty(&json!({ "token": token })).unwrap();
+    if let Err(err) = paths::write_atomic(file, &json) {
+        eprintln!("[notificaciones] no se pudo guardar el token remoto: {err}");
+    }
+}
+
+/// Token persistente; se genera la primera vez
+fn load_token(file: &Path) -> String {
+    let saved = std::fs::read_to_string(file)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|v| v["token"].as_str().map(str::to_owned))
@@ -74,15 +96,66 @@ fn load_token(app_data: &Path) -> String {
     if let Some(token) = saved {
         return token;
     }
-
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).expect("generador aleatorio del sistema");
-    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let json = serde_json::to_string_pretty(&json!({ "token": token })).unwrap();
-    if let Err(err) = paths::write_atomic(&file, &json) {
-        eprintln!("[notificaciones] no se pudo guardar el token remoto: {err}");
-    }
+    let token = new_token();
+    save_token(file, &token);
     token
+}
+
+// --- Firewall de Windows ---------------------------------------------------------------------------
+
+/// ¿Existe ya la regla de entrada? None si netsh no responde
+fn firewall_rule_exists() -> Option<bool> {
+    let status = Command::new("netsh")
+        .args(["advfirewall", "firewall", "show", "rule", &format!("name={FIREWALL_RULE}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .ok()?;
+    // netsh sale con 1 si ninguna regla coincide
+    Some(status.success())
+}
+
+/// Crea la regla (TCP PORT, redes privadas) con netsh como administrador: Windows muestra su
+/// aviso de permisos. Bloquea hasta que netsh termina
+fn add_firewall_rule() -> Result<(), String> {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    use windows::core::{HSTRING, PCWSTR, w};
+
+    let params = HSTRING::from(format!(
+        "advfirewall firewall add rule name=\"{FIREWALL_RULE}\" dir=in action=allow protocol=TCP localport={PORT} profile=private"
+    ));
+    let file = HSTRING::from("netsh.exe");
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(params.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    if let Err(err) = unsafe { ShellExecuteExW(&mut info) } {
+        return Err(if err.code() == ERROR_CANCELLED.to_hresult() {
+            "Cancelaste el permiso de administrador".into()
+        } else {
+            format!("No se pudo abrir netsh: {}", err.message())
+        });
+    }
+    if info.hProcess.is_invalid() {
+        return Err("No se pudo seguir a netsh".into());
+    }
+    let mut code = 1u32;
+    unsafe {
+        WaitForSingleObject(info.hProcess, 30_000);
+        let _ = GetExitCodeProcess(info.hProcess, &mut code);
+        let _ = CloseHandle(info.hProcess);
+    }
+    if code == 0 { Ok(()) } else { Err(format!("netsh no pudo crear la regla (código {code})")) }
 }
 
 fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
@@ -143,31 +216,85 @@ fn local_address() -> Option<IpAddr> {
     (is_private(ip) && !ip.is_loopback()).then_some(ip)
 }
 
-pub fn start(app_data: &Path, on_notification: impl Fn(Value) + Send + Sync + 'static) {
-    let token = load_token(app_data);
+/// El servidor en marcha, para Configuración
+pub struct Remote {
+    file: PathBuf,
+    token: RwLock<String>,
+    /// None mientras arranca; Err con el motivo si no pudo escuchar (p. ej. el puerto ocupado)
+    listening: Mutex<Option<Result<(), String>>>,
+}
+
+impl Remote {
+    /// { listening, error, port, address, token, firewall } (firewall: true/false, null si no se
+    /// pudo comprobar). Lanza netsh: no llamarlo desde el hilo principal
+    pub fn info(&self) -> Value {
+        let (listening, error) = match &*self.listening.lock().unwrap() {
+            Some(Ok(())) => (true, None),
+            Some(Err(err)) => (false, Some(err.clone())),
+            None => (false, None),
+        };
+        json!({
+            "listening": listening,
+            "error": error,
+            "port": PORT,
+            "address": local_address().map(|ip| ip.to_string()),
+            "token": *self.token.read().unwrap(),
+            "firewall": firewall_rule_exists(),
+        })
+    }
+
+    /// Token nuevo: los dispositivos que tenían el anterior dejan de poder enviar
+    pub fn regenerate_token(&self) {
+        let token = new_token();
+        save_token(&self.file, &token);
+        *self.token.write().unwrap() = token;
+    }
+
+    /// Crea la regla del firewall si no existe (pide permiso de administrador)
+    pub fn allow_firewall(&self) -> Result<(), String> {
+        if firewall_rule_exists() == Some(true) {
+            return Ok(());
+        }
+        add_firewall_rule()
+    }
+}
+
+pub fn start(app_data: &Path, on_notification: impl Fn(Value) + Send + Sync + 'static) -> Arc<Remote> {
+    let file = paths::data_file(app_data, "remote-notifications.json");
+    let remote = Arc::new(Remote { token: RwLock::new(load_token(&file)), file, listening: Mutex::new(None) });
     let on_notification: OnNotification = Arc::new(on_notification);
 
+    let shared = Arc::clone(&remote);
     std::thread::spawn(move || {
         let server = match Server::http(("0.0.0.0", PORT)) {
             Ok(server) => server,
             Err(err) => {
                 eprintln!("[notificaciones] servidor de la red local en el puerto {PORT}: {err}");
+                let reason = if err.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::AddrInUse) {
+                    format!("El puerto {PORT} está ocupado: ¿hay otra copia del dock abierta?")
+                } else {
+                    format!("No se pudo abrir el puerto {PORT}: {err}")
+                };
+                *shared.listening.lock().unwrap() = Some(Err(reason));
                 return;
             }
         };
+        *shared.listening.lock().unwrap() = Some(Ok(()));
         println!("[notificaciones] http://127.0.0.1:{PORT}/notify (local, sin token)");
         if let Some(ip) = local_address() {
-            println!("[notificaciones] desde el teléfono: http://{ip}:{PORT}/?token={token}");
+            println!("[notificaciones] desde el teléfono: http://{ip}:{PORT}/ (el token está en Configuración › Notificaciones)");
         }
 
-        serve(&server, &token, &on_notification);
+        serve(&server, &shared.token, &on_notification);
     });
+    remote
 }
 
-fn serve(server: &Server, token: &str, on_notification: &OnNotification) {
+fn serve(server: &Server, token: &RwLock<String>, on_notification: &OnNotification) {
     let mut limiter = RateLimiter::default();
     for req in server.incoming_requests() {
-        handle(on_notification, token, &mut limiter, req);
+        let token = token.read().unwrap().clone();
+        handle(on_notification, &token, &mut limiter, req);
     }
 }
 
@@ -296,7 +423,7 @@ mod tests {
         let sink = Arc::clone(&received);
         let on: OnNotification = Arc::new(move |n| sink.lock().unwrap().push(n));
         let s = Arc::clone(&server);
-        std::thread::spawn(move || serve(&s, "token-de-prueba-123", &on));
+        std::thread::spawn(move || serve(&s, &RwLock::new("token-de-prueba-123".into()), &on));
 
         // Aviso válido desde la propia PC: sin token
         let (code, body) = post(addr, Some("application/json"), r#"{"title":"Hola","message":"Desde el test","variant":"success"}"#);

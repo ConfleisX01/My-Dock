@@ -6,6 +6,7 @@ import type { ShortcutAction, ShortcutMap, ShortcutStatus } from "@/lib/shortcut
 import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueScanResult, HueSnapshot, HueState, HueStatus } from "@/types/hue";
+import type { RemoteFirewallResult, RemoteInfo } from "@/types/remote";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
 
@@ -63,6 +64,14 @@ declare global {
                 remove: (id: string) => void;
                 clear: () => void;
                 onChange: (callback: (list: ClipItem[]) => void) => () => void;
+            };
+            /** Avisos desde el teléfono por la red local */
+            remote?: {
+                info: () => Promise<RemoteInfo | null>;
+                /** Token nuevo: el anterior deja de valer */
+                regenerateToken: () => Promise<RemoteInfo | null>;
+                /** Crea la regla del firewall de Windows (pide permiso de administrador) */
+                allowFirewall: () => Promise<RemoteFirewallResult>;
             };
             hue?: {
                 setEnabled: (enabled: boolean) => void;

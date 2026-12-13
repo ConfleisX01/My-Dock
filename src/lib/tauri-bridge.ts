@@ -177,6 +177,12 @@ function install() {
         onNotification: (callback) => subscribe("dock:notification", callback),
         getNotificationsInfo: () => invoke("notifications_info"),
         removeWindowsNotifications: (ids) => void invoke("notifications_remove", { ids }),
+        // Avisos desde el teléfono (src-tauri/src/remote.rs)
+        remote: {
+            info: () => invoke("remote_info"),
+            regenerateToken: () => invoke("remote_regenerate_token"),
+            allowFirewall: () => invoke("remote_allow_firewall"),
+        },
         onNotificationRemoved: (callback) => subscribe("dock:notification-removed", callback),
         onNotificationIds: (callback) => subscribe("dock:notification-ids", callback),
         onAppIcon: (callback) => subscribe("dock:app-icon", callback),
