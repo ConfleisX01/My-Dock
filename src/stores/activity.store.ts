@@ -9,12 +9,14 @@ export type Activity =
     | { kind: "privacy"; device: "microphone" | "camera"; app: string }
     // Modo juego: al empezar y, al terminar, el resumen (ver lib/game-mode.ts)
     | { kind: "game"; phase: "start"; name: string; image: string | null; dnd: boolean }
-    | { kind: "game"; phase: "end"; name: string; image: string | null; playedMs: number; missed: number };
+    | { kind: "game"; phase: "end"; name: string; image: string | null; playedMs: number; missed: number }
+    // Versión nueva descargada: al pulsarla se instala (ver hooks/useUpdater.ts)
+    | { kind: "update"; version: string };
 
 export type ActivityKind = Activity["kind"];
 
 // Uno más importante no se tapa con uno menor (subir el volumen no oculta "auriculares conectados")
-const PRIORITY: Record<ActivityKind, number> = { song: 1, volume: 2, "audio-device": 3, power: 3, privacy: 4, game: 4 };
+const PRIORITY: Record<ActivityKind, number> = { song: 1, volume: 2, "audio-device": 3, power: 3, update: 3, privacy: 4, game: 4 };
 
 export const ACTIVITY_MS: Record<ActivityKind, number> = {
     song: 3500,
@@ -23,6 +25,7 @@ export const ACTIVITY_MS: Record<ActivityKind, number> = {
     power: 3500,
     privacy: 3500,
     game: 7000,
+    update: 10000,
 };
 
 interface ActivityState {

@@ -84,6 +84,20 @@ Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra 
 - En desarrollo, `desktop:tauri` cierra un dock que ya esté abierto y ocupa su lugar; el inicio con Windows solo se puede activar en la versión instalada.
 - Instalador: 7,3 MB; instalado: 38 MB (25 MB son el helper .NET). `.\scripts\measure-memory.ps1` suma la memoria de todo el árbol de procesos del dock (WebView2, el helper y Python).
 
+### Actualizaciones
+
+El dock se actualiza solo desde [GitHub Releases](https://github.com/ConfleisX01/My-Dock/releases) ([updater.rs](src-tauri/src/updater.rs), `tauri-plugin-updater`). Comprueba al arrancar y cada 6 horas, descarga la versión nueva en segundo plano y la isla de actividad avisa: «Actualización lista · Reiniciar». Al pulsarla, el dock se cierra de forma ordenada (ajustes, barra de tareas de Windows, helper y Hue), el instalador hace su trabajo y lo vuelve a abrir. En *Configuración › Pantalla › Actualizaciones* se ve la versión instalada, se busca a mano y se desactiva la comprobación automática.
+
+**Publicar una versión:**
+
+1. Sube la versión en `package.json` (`npm version 1.3.0 --no-git-tag-version`), haz commit y push.
+2. Crea y sube la etiqueta igual a esa versión: `git tag v1.3.0 && git push origin v1.3.0`.
+3. [release.yml](.github/workflows/release.yml) compila el helper y el instalador en GitHub Actions, los firma y publica la versión con `latest.json`, que es lo que consultan los docks instalados.
+
+**Clave de firma:** el actualizador solo instala lo firmado con la clave privada cuya parte pública está en [tauri.conf.json](src-tauri/tauri.conf.json) (`plugins.updater.pubkey`). La privada está en `%USERPROFILE%\.tauri\my-dock.key` (sin contraseña) y nunca va al repositorio. GitHub Actions la lee del secreto `TAURI_SIGNING_PRIVATE_KEY` (*Settings › Secrets and variables › Actions*). **Guarda una copia de la clave:** sin ella, los docks instalados no aceptarán más actualizaciones y habría que reinstalarlos a mano con una clave nueva.
+
+`dist:tauri` compila sin firmar (no necesita la clave). Para probar en local lo mismo que hace GitHub Actions, con la firma y los archivos del actualizador: define `TAURI_SIGNING_PRIVATE_KEY` con el contenido de la clave y añade `--config src-tauri/tauri.release.conf.json`.
+
 ## Helper nativo
 
 `NotificationHelper.exe` ([helper/](helper/)) es un proceso de consola en C# que el dock lanza con `--all`: un solo proceso con todos los módulos funcionando a la vez. Se comunica por líneas JSON en stdout (cada mensaje lleva `source` con su módulo) y recibe órdenes por stdin con el módulo delante (`media toggle`, `notifications remove 12`…). Si el dock se cierra, stdin se cierra y el helper termina solo.
@@ -208,10 +222,10 @@ Hecho ([tray.rs](src-tauri/src/tray.rs)).
 
 #### 2.2 Actualizaciones automáticas
 
-- [ ] Añadir el actualizador de Tauri (`tauri-plugin-updater`) con GitHub Releases.
-- [ ] Comprobar actualizaciones al iniciar y cada X horas; descargar en segundo plano.
-- [ ] Avisar en la isla de actividad ("Actualización lista · Reiniciar").
-- [ ] Opción en Configuración → Pantalla para desactivarlo.
+- [x] Añadir el actualizador de Tauri (`tauri-plugin-updater`) con GitHub Releases ([updater.rs](src-tauri/src/updater.rs), [release.yml](.github/workflows/release.yml)).
+- [x] Comprobar actualizaciones al iniciar y cada 6 horas; descargar en segundo plano ([useUpdater.ts](src/hooks/useUpdater.ts)).
+- [x] Avisar en la isla de actividad ("Actualización lista · Reiniciar").
+- [x] Opción en Configuración → Pantalla para desactivarlo ([UpdateSettings.tsx](src/components/sections/UpdateSettings.tsx)).
 
 #### 2.3 Exportar e importar ajustes
 

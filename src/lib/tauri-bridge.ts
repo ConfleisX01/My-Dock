@@ -184,6 +184,13 @@ function install() {
             allowFirewall: () => invoke("remote_allow_firewall"),
         },
         onNotificationRemoved: (callback) => subscribe("dock:notification-removed", callback),
+        // Actualizaciones automáticas (src-tauri/src/updater.rs)
+        updater: {
+            get: () => invoke("updater_get"),
+            check: () => invoke("updater_check"),
+            install: () => invoke("updater_install"),
+            onStatus: (callback) => subscribe("updater:status", callback, () => invoke("updater_get")),
+        },
         onNotificationIds: (callback) => subscribe("dock:notification-ids", callback),
         onAppIcon: (callback) => subscribe("dock:app-icon", callback),
         onNotificationsStatus: (callback) => subscribe("dock:notifications-status", callback),

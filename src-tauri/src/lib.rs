@@ -37,6 +37,7 @@ mod taskbar;
 mod thumbnails;
 mod tray_icons;
 mod tray;
+mod updater;
 mod win_numbers;
 mod window_layer;
 
@@ -60,6 +61,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use store::Store;
 use taskbar::Taskbar;
+use updater::Updater;
 use window_layer::WindowLayer;
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
@@ -164,6 +166,47 @@ fn notifications_info(module: State<Arc<WindowsNotifications>>) -> Value {
 #[tauri::command]
 fn notifications_remove(module: State<Arc<WindowsNotifications>>, ids: Vec<Value>) {
     module.remove(&ids);
+}
+
+// --- Actualizaciones (updater.rs) --------------------------------------------------------------
+
+#[tauri::command]
+fn updater_get(app: AppHandle, updater: State<Arc<Updater>>) -> Value {
+    updater.snapshot(&app)
+}
+
+/// Comprueba y, si hay versión nueva, la descarga en segundo plano
+#[tauri::command]
+async fn updater_check(app: AppHandle) -> Value {
+    let updater = Arc::clone(&app.state::<Arc<Updater>>());
+    updater.check(&app).await
+}
+
+/// Instala la descargada: la app se cierra y el instalador la vuelve a abrir
+#[tauri::command]
+async fn updater_install(app: AppHandle) -> Value {
+    let updater = Arc::clone(&app.state::<Arc<Updater>>());
+    updater.install(&app).await
+}
+
+/// Lo que hay que hacer antes de que el dock termine: al salir y antes de que el instalador de
+/// una actualización lo cierre
+fn shutdown_services(app: &AppHandle) {
+    // No perder la última escritura pendiente
+    if let Some(store) = app.try_state::<Arc<Store>>() {
+        store.flush();
+    }
+    // Antes que el helper: avisa a su guardián de que ya se ha devuelto
+    if let Some(taskbar) = app.try_state::<Arc<Taskbar>>() {
+        taskbar.shutdown();
+    }
+    if let Some(helper) = app.try_state::<Arc<Helper>>() {
+        helper.stop();
+    }
+    // Cierra su stdin: el servicio se desconecta del foco y termina solo
+    if let Some(hue) = app.try_state::<Arc<Hue>>() {
+        hue.stop();
+    }
 }
 
 // Avisos desde el teléfono (remote.rs): todo lanza netsh, así que va fuera del hilo principal
@@ -847,6 +890,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::new(HitRegions::default()))
         .manage(PreviousForeground::default())
         // Leer la portada del disco fuera del hilo principal
@@ -934,11 +978,16 @@ pub fn run() {
             hue_get,
             hue_command,
             hue_set_address,
-            hue_scan
+            hue_scan,
+            updater_get,
+            updater_check,
+            updater_install
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
             app.manage(Store::open(&app_data));
+            let handle = app.handle().clone();
+            app.manage(Updater::new(move || shutdown_services(&handle)));
 
             // Antes que la ventana, y los módulos se suscriben antes de arrancar el proceso:
             // así no se pierde ningún mensaje inicial
@@ -1021,22 +1070,8 @@ pub fn run() {
                     }
                 }
             }
-            // No perder la última escritura pendiente
             if let RunEvent::Exit = event {
-                if let Some(store) = app.try_state::<Arc<Store>>() {
-                    store.flush();
-                }
-                // Antes que el helper: avisa a su guardián de que ya se ha devuelto
-                if let Some(taskbar) = app.try_state::<Arc<Taskbar>>() {
-                    taskbar.shutdown();
-                }
-                if let Some(helper) = app.try_state::<Arc<Helper>>() {
-                    helper.stop();
-                }
-                // Cierra su stdin: el servicio se desconecta del foco y termina solo
-                if let Some(hue) = app.try_state::<Arc<Hue>>() {
-                    hue.stop();
-                }
+                shutdown_services(app);
             }
         });
 }

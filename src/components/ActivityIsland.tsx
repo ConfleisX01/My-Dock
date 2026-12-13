@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import * as motion from "motion/react-client";
-import { Battery, BatteryCharging, BatteryLow, Gamepad2, Headphones, Mic, Music, Pause, Play, Speaker, Video } from "lucide-react";
+import { Battery, BatteryCharging, BatteryLow, Download, Gamepad2, Headphones, Mic, Music, Pause, Play, Speaker, Video } from "lucide-react";
 import { Marquee } from "@/components/Marquee";
 import { Equalizer } from "@/components/media/Equalizer";
 import { VolumeIcon } from "@/components/media/Volume";
@@ -94,11 +94,13 @@ export function ActivityIsland() {
                             }}
                             onClick={() => {
                                 // La canción abre los controles de música; el resumen de una partida
-                                // con avisos, las notificaciones; el resto solo se aparta
+                                // con avisos, las notificaciones; una actualización lista se instala
+                                // (el dock se cierra y vuelve a abrirse); el resto solo se aparta
                                 if (activity.kind === "song" && useMediaStore.getState().track) useWidgetsStore.getState().open("player");
                                 if (activity.kind === "game" && activity.phase === "end" && activity.missed > 0) {
                                     useWidgetsStore.getState().open("notifications");
                                 }
+                                if (activity.kind === "update") void window.dockApi?.updater?.install();
                                 hide();
                             }}
                             style={{ borderRadius: 999 }}
@@ -223,6 +225,22 @@ function ActivityContent({ activity }: { activity: Activity }) {
         }
         case "game":
             return <GameActivity activity={activity} fallback={themeAccent} />;
+        case "update":
+            return (
+                <Shell accent={themeAccent}>
+                    <span
+                        className="flex size-7 shrink-0 items-center justify-center rounded-full"
+                        style={{ background: themeAccent, color: onColor(themeAccent) }}
+                    >
+                        <Download className="size-4" />
+                    </span>
+                    <div className="min-w-0 leading-tight">
+                        <p className="text-[10px] uppercase tracking-wide text-white/50">Actualización lista</p>
+                        <p className="truncate text-xs font-medium">My Dock {activity.version}</p>
+                    </div>
+                    <span className="ml-auto shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium">Reiniciar</span>
+                </Shell>
+            );
         case "power": {
             const accent = activity.low ? "#ef4444" : activity.charging ? "#22c55e" : "#a1a1aa";
             const Icon = activity.low ? BatteryLow : activity.charging ? BatteryCharging : Battery;

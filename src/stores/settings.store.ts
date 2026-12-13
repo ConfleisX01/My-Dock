@@ -152,9 +152,18 @@ export interface HueSettings {
 
 export const DEFAULT_HUE: HueSettings = { address: null, name: null };
 
+// Actualizaciones automáticas (ver hooks/useUpdater.ts)
+export interface UpdateSettings {
+    auto: boolean; // comprobar y descargar solo al arrancar y cada 6 horas
+}
+
+export const DEFAULT_UPDATES: UpdateSettings = { auto: true };
+
 interface SettingsState {
     hue: HueSettings;
     setHue: (patch: Partial<HueSettings>) => void;
+    updates: UpdateSettings;
+    setUpdates: (patch: Partial<UpdateSettings>) => void;
     gameMode: GameModeSettings;
     setGameMode: (patch: Partial<GameModeSettings>) => void;
     timer: TimerSettings;
@@ -201,6 +210,8 @@ export const useSettingsStore = create<SettingsState>()(
             timer: DEFAULT_TIMER,
             hue: DEFAULT_HUE,
             setHue: (patch) => set((s) => ({ hue: { ...s.hue, ...patch } })),
+            updates: DEFAULT_UPDATES,
+            setUpdates: (patch) => set((s) => ({ updates: { ...s.updates, ...patch } })),
             gameMode: DEFAULT_GAME_MODE,
             setGameMode: (patch) => set((s) => ({ gameMode: { ...s.gameMode, ...patch } })),
             setTimer: (patch) => set((s) => ({ timer: { ...s.timer, ...patch } })),
@@ -253,6 +264,7 @@ export const useSettingsStore = create<SettingsState>()(
                     timer: { ...current.timer, ...p.timer },
                     gameMode: { ...current.gameMode, ...p.gameMode },
                     hue: { ...current.hue, ...p.hue },
+                    updates: { ...current.updates, ...p.updates },
                 };
             },
         }

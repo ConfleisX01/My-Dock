@@ -7,6 +7,7 @@ import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueScanResult, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { RemoteFirewallResult, RemoteInfo } from "@/types/remote";
+import type { UpdaterState } from "@/types/updater";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
 
@@ -64,6 +65,16 @@ declare global {
                 remove: (id: string) => void;
                 clear: () => void;
                 onChange: (callback: (list: ClipItem[]) => void) => () => void;
+            };
+            /** Actualizaciones automáticas desde GitHub Releases */
+            updater?: {
+                get: () => Promise<UpdaterState>;
+                /** Comprueba y, si hay versión nueva, la descarga. Devuelve el estado final */
+                check: () => Promise<UpdaterState>;
+                /** Instala la descargada: el dock se cierra y el instalador lo vuelve a abrir */
+                install: () => Promise<UpdaterState>;
+                /** Cambios de estado; llama también con el actual al suscribirse */
+                onStatus: (callback: (state: UpdaterState) => void) => () => void;
             };
             /** Avisos desde el teléfono por la red local */
             remote?: {

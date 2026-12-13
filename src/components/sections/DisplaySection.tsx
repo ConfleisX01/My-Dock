@@ -4,6 +4,7 @@ import { useDockDisplay } from "@/hooks/useDockDisplay";
 import type { DisplayFallback, DockDisplay } from "@/types/display";
 import type { TaskbarEdge } from "@/types/taskbar";
 import { SectionHeader } from "./SectionHeader";
+import { UpdateSettings } from "./UpdateSettings";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
 const MAP_MAX_HEIGHT = 150;
@@ -239,6 +240,8 @@ export function DisplaySection() {
                     />
                 </SettingsRow>
             </SettingsGroup>
+
+            <UpdateSettings />
         </div>
     );
 }

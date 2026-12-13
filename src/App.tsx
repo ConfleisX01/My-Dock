@@ -10,6 +10,7 @@ import { useReminders } from "@/hooks/useReminders";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
 import { usePrivacy } from "@/hooks/usePrivacy";
 import { useHue } from "@/hooks/useHue";
+import { useUpdater } from "@/hooks/useUpdater";
 import { useGameMode } from "@/hooks/useGameMode";
 import { useTimer } from "@/hooks/useTimer";
 import { useDnd } from "@/hooks/useDnd";
@@ -105,6 +106,7 @@ function App() {
   useCalendar();
   usePrivacy();
   useHue();
+  useUpdater();
   useGameMode();
   useClipboardHistory();
 

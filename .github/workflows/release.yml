@@ -1,0 +1,64 @@
+# Publica una versión: al subir una etiqueta vX.Y.Z (igual a la versión de package.json) compila
+# el helper .NET y el instalador, los firma con la clave del actualizador y crea la versión en
+# GitHub Releases con latest.json, que es lo que consultan los docks instalados.
+#
+#   git tag v1.2.0 && git push origin v1.2.0
+#
+# Necesita el secreto TAURI_SIGNING_PRIVATE_KEY (Settings › Secrets and variables › Actions) con
+# el contenido de la clave privada (ver README › Actualizaciones).
+name: Publicar versión
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: La etiqueta coincide con package.json
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "La etiqueta ${{ github.ref_name }} no coincide con la versión de package.json ($version)"
+          }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - run: npm ci
+
+      - name: Helper .NET
+        shell: pwsh
+        run: ./helper/build.ps1
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: My Dock ${{ github.ref_name }}
+          releaseBody: Descarga e instala «My Dock_x64-setup.exe». Las copias ya instaladas se actualizan solas.
+          releaseDraft: false
+          prerelease: false
+          args: --config src-tauri/tauri.bundle.conf.json --config src-tauri/tauri.release.conf.json
