@@ -4,6 +4,7 @@
 export type HueStatus = "off" | "searching" | "connected" | "unavailable";
 
 export interface HueState {
+    address: string | null; // dirección Bluetooth del foco conectado
     name: string | null;
     power: boolean | null;
     brightness: number | null; // %
@@ -32,6 +33,19 @@ export interface HueCatalog {
     effects: HueOption[];
     animations: HueOption[];
     colors: { key: string; color: string }[];
+}
+
+/** Foco encontrado al buscar en Configuración */
+export interface HueDevice {
+    address: string; // "AA:BB:CC:DD:EE:FF"
+    name: string | null; // el que anuncia (el de la app de Hue), si lo da
+    rssi: number | null; // dBm: más cerca de 0, más cerca está
+}
+
+export interface HueScanResult {
+    ok: boolean;
+    devices: HueDevice[];
+    error?: string;
 }
 
 export interface HueSnapshot {

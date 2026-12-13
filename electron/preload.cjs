@@ -121,6 +121,8 @@ contextBridge.exposeInMainWorld("dockApi", {
     // Luz Philips Hue (Bluetooth): estado en vivo y comandos (ver electron/hue.cjs)
     hue: {
         setEnabled: (enabled) => ipcRenderer.send("hue:enable", Boolean(enabled)),
+        setAddress: (address) => ipcRenderer.invoke("hue:set-address", address ?? null),
+        scan: () => ipcRenderer.invoke("hue:scan"),
         get: () => ipcRenderer.invoke("hue:get"),
         command: (command) => ipcRenderer.invoke("hue:command", command),
         onStatus: (callback) => listen("hue:status", callback),

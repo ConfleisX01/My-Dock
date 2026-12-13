@@ -4,6 +4,7 @@ import { Activity, Armchair, ClipboardList, Eye, BatteryCharging, Lightbulb, Mic
 import { Button, Chip } from "@heroui/react";
 import { useSettingsStore, type ActivitySettings, type OthersEffect } from "@/stores/settings.store";
 import { LOCKED_PILLS, type PillLayoutItem, type PillZone } from "@/widgets/pill-layout";
+import { HueBulbSettings } from "./HueBulbSettings";
 import { SectionHeader } from "./SectionHeader";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
@@ -159,6 +160,8 @@ export function WidgetsSection() {
 
             {renderZone("left", "Izquierda")}
             {renderZone("right", "Derecha")}
+
+            <HueBulbSettings />
 
             <SettingsGroup title="Comportamiento">
                 <SettingsRow

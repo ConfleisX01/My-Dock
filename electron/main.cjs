@@ -237,6 +237,8 @@ ipcMain.on("clipboard:clear", () => clip?.clear());
 ipcMain.on("hue:enable", (_event, enabled) => hue?.setEnabled(Boolean(enabled)));
 ipcMain.handle("hue:get", () => hue?.snapshot() ?? null);
 ipcMain.handle("hue:command", (_event, command) => hue?.command(command) ?? false);
+ipcMain.handle("hue:set-address", (_event, address) => hue?.setAddress(address) ?? false);
+ipcMain.handle("hue:scan", () => hue?.scan() ?? { ok: false, devices: [], error: "La luz no está disponible" });
 
 // Calendarios suscritos (.ics): webcal:// es https:// con otro nombre. Con tiempo y tamaño límite
 const MAX_ICS_BYTES = 5 * 1024 * 1024;

@@ -5,7 +5,7 @@ import type { DockNotification, NotificationsInfo, NotificationsStatus } from "@
 import type { ShortcutAction, ShortcutMap, ShortcutStatus } from "@/lib/shortcuts";
 import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
-import type { HueCatalog, HueCommand, HueSnapshot, HueState, HueStatus } from "@/types/hue";
+import type { HueCatalog, HueCommand, HueScanResult, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
 
@@ -66,6 +66,10 @@ declare global {
             };
             hue?: {
                 setEnabled: (enabled: boolean) => void;
+                /** Foco elegido (null = el de MY_DOCK_HUE_ADDRESS); si corre, el servicio se relanza. false si no es válida */
+                setAddress: (address: string | null) => Promise<boolean>;
+                /** Busca los focos Hue cercanos (unos 10 s) */
+                scan: () => Promise<HueScanResult>;
                 get: () => Promise<HueSnapshot | null>;
                 command: (command: HueCommand) => Promise<boolean>;
                 onStatus: (callback: (status: { status: HueStatus; message: string }) => void) => () => void;

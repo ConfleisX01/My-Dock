@@ -10,6 +10,12 @@ const ERROR_MS = 4000;
  */
 export function useHue() {
     const enabled = useSettingsStore((s) => s.pillLayout.some((p) => p.id === "hue" && p.visible));
+    const address = useSettingsStore((s) => s.hue.address);
+
+    // Antes que setEnabled: el servicio arranca ya con el foco elegido
+    useEffect(() => {
+        void window.dockApi?.hue?.setAddress?.(address);
+    }, [address]);
 
     useEffect(() => {
         window.dockApi?.hue?.setEnabled(enabled);

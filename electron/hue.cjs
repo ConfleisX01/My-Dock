@@ -6,11 +6,14 @@ const path = require("path");
 // Luz Philips Hue por Bluetooth: un servicio en Python (hue/hue_service.py, que usa el
 // controlador hue/hue_controller.py) habla por líneas JSON. Solo corre mientras la píldora de
 // la luz está activada en Configuración › Widgets; la UI la muestra cuando el foco se conecta.
+// El foco lo elige la UI (setAddress); sin él, el servicio usa MY_DOCK_HUE_ADDRESS.
 
 const RESTART_DELAY_MS = 5000;
 const MAX_QUICK_CRASHES = 5; // seguidos y antes de conectar: después se deja de reintentar
 const STOP_KILL_MS = 6000; // margen para que se desconecte del foco antes de matarlo
 const EXIT_UNAVAILABLE = 3; // falta Python o HueBLE: reintentar no sirve
+const SCAN_SECONDS = 10; // búsqueda de focos (scan)
+const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 
 function scriptPath() {
     return app.isPackaged
@@ -57,6 +60,63 @@ function sanitize(command) {
     return args ? { cmd: command.cmd, ...args } : null;
 }
 
+const pythonEnv = () => ({ ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" });
+
+// Salida de `hue_service.py --scan` -> { ok, devices, error? }. Solo pasan direcciones válidas
+function parseScan(stdout) {
+    for (const line of stdout.split(/\r?\n/).reverse()) {
+        let msg;
+        try {
+            msg = JSON.parse(line);
+        } catch {
+            continue;
+        }
+        if (msg?.type === "scan") {
+            const devices = (Array.isArray(msg.devices) ? msg.devices : [])
+                .filter((d) => typeof d?.address === "string" && MAC.test(d.address))
+                .map((d) => ({
+                    address: d.address.toUpperCase(),
+                    name: typeof d.name === "string" ? d.name.slice(0, 64) : null,
+                    rssi: Number.isInteger(d.rssi) ? d.rssi : null,
+                }));
+            return typeof msg.error === "string" ? { ok: false, devices, error: msg.error } : { ok: true, devices };
+        }
+        if (msg?.type === "status") {
+            // Falta HueBLE (sale con código 3 tras avisar)
+            return { ok: false, devices: [], error: typeof msg.message === "string" ? msg.message : "El servicio de la luz no está disponible" };
+        }
+    }
+    return { ok: false, devices: [], error: "El servicio de la luz no respondió (ver la consola)" };
+}
+
+// Busca los focos Hue cercanos (tarda SCAN_SECONDS) con el primer intérprete que arranque
+function scan(candidates = pythonCandidates()) {
+    return new Promise((resolve) => {
+        if (!candidates.length) {
+            return resolve({ ok: false, devices: [], error: "No se encontró Python (instálalo o define MY_DOCK_PYTHON)" });
+        }
+        const [exe, prefix] = candidates[0];
+        const proc = spawn(exe, [...prefix, "-u", scriptPath(), "--scan", "--timeout", String(SCAN_SECONDS)], {
+            stdio: ["ignore", "pipe", "pipe"],
+            windowsHide: true,
+            env: pythonEnv(),
+        });
+        let stdout = "";
+        let spawned = false;
+        proc.on("spawn", () => (spawned = true));
+        proc.stdout.on("data", (d) => (stdout += d.toString()));
+        proc.stderr.on("data", (d) => {
+            const text = d.toString().trim();
+            if (text) console.error("[hue]", text);
+        });
+        proc.on("error", (err) => {
+            if (spawned) return console.error("[dock] hue:", err.message);
+            resolve(scan(candidates.slice(1))); // ese intérprete no existe: el siguiente
+        });
+        proc.on("close", () => spawned && resolve(parseScan(stdout)));
+    });
+}
+
 /**
  * Arranca el gestor del servicio (apagado hasta que la UI llame a setEnabled(true)).
  * Avisa con onStatus({ status, message }), onState(state), onCatalog(catalog) y onError(message).
@@ -64,6 +124,7 @@ function sanitize(command) {
 function startHue({ onStatus, onState, onCatalog, onError }) {
     let child = null;
     let enabled = false;
+    let address = null; // foco elegido en la UI; null = el de MY_DOCK_HUE_ADDRESS
     let quickCrashes = 0;
     let restartTimer = null;
     let status = { status: "off", message: "" };
@@ -107,10 +168,12 @@ function startHue({ onStatus, onState, onCatalog, onError }) {
         restartTimer = null;
         if (!enabled || child) return;
         const [exe, prefix] = candidates[0];
-        const proc = spawn(exe, [...prefix, "-u", scriptPath(), "--scenes", path.join(app.getPath("userData"), "hue-scenes.json")], {
+        const args = ["-u", scriptPath(), "--scenes", path.join(app.getPath("userData"), "hue-scenes.json")];
+        if (address) args.push("--address", address);
+        const proc = spawn(exe, [...prefix, ...args], {
             stdio: ["pipe", "pipe", "pipe"],
             windowsHide: true,
-            env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
+            env: pythonEnv(),
         });
         child = proc;
         let spawned = false;
@@ -173,6 +236,22 @@ function startHue({ onStatus, onState, onCatalog, onError }) {
                 setStatus("off");
             }
         },
+        // Cambia el foco (null = el de la variable de entorno); si el servicio corre, se relanza.
+        // false si la dirección no es válida
+        setAddress(value) {
+            const next = typeof value === "string" && value.trim() ? value.trim().toUpperCase() : null;
+            if (next !== null && !MAC.test(next)) return false;
+            if (next === address) return true;
+            address = next;
+            if (enabled) {
+                shutdown();
+                quickCrashes = 0;
+                setStatus("searching", "Buscando el foco elegido");
+                launch();
+            }
+            return true;
+        },
+        scan: () => scan(),
         command(raw) {
             const command = sanitize(raw);
             if (!command) return false;
@@ -188,4 +267,4 @@ function startHue({ onStatus, onState, onCatalog, onError }) {
     };
 }
 
-module.exports = { startHue };
+module.exports = { startHue, parseScan };

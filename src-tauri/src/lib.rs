@@ -610,6 +610,21 @@ async fn hue_command(app: AppHandle, command: Value) -> bool {
     app.state::<Arc<Hue>>().command(&command)
 }
 
+/// Foco elegido en Configuración (null = el de MY_DOCK_HUE_ADDRESS). false si no es válido
+#[tauri::command]
+fn hue_set_address(hue: State<Arc<Hue>>, address: Option<String>) -> bool {
+    hue.set_address(address.as_deref())
+}
+
+/// Busca los focos cercanos: tarda unos segundos, así que va fuera del hilo principal
+#[tauri::command]
+async fn hue_scan(app: AppHandle) -> Value {
+    let hue = Arc::clone(&app.state::<Arc<Hue>>());
+    tauri::async_runtime::spawn_blocking(move || hue.scan())
+        .await
+        .unwrap_or_else(|_| json!({ "ok": false, "devices": [], "error": "La búsqueda falló" }))
+}
+
 // --- Capa de la ventana ---------------------------------------------------------------------------
 
 /// Islas de la UI (useIslandBounds): si la ventana activa las tapa, el dock se pone detrás
@@ -877,7 +892,9 @@ pub fn run() {
             game_mode_set,
             hue_enable,
             hue_get,
-            hue_command
+            hue_command,
+            hue_set_address,
+            hue_scan
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
