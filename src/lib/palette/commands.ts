@@ -1,7 +1,7 @@
 import {
     AppWindow, Bell, CalendarDays, ClipboardList, Clock, Cloud, Component, Eraser, Gamepad2, Globe, Keyboard, LayoutDashboard,
     Moon, Monitor, Music, Palette, Pause, Pen, Play, Settings, SkipBack, SkipForward, Square, Timer, Volume2, VolumeX,
-    type LucideIcon, Activity, Sun, Calculator, Clipboard, AlarmClock, ListTodo, StickyNote,
+    type LucideIcon, Activity, Sun, Calculator, Clipboard, AlarmClock, ListTodo, PackagePlus, StickyNote,
 } from "lucide-react";
 import { DND_OPTIONS, endDnd, startDnd } from "@/lib/dnd";
 import { runShortcut } from "@/lib/keyboard-mode";
@@ -304,6 +304,14 @@ export function productivityCommands(): PaletteCommand[] {
             keywords: ["recordar", "aviso", "alarma"],
             icon: AlarmClock,
             run: () => openProductivity("reminders"),
+        },
+        {
+            id: "apps:inbox",
+            kind: "action",
+            title: "Apps por probar",
+            keywords: ["apps", "instalar", "teléfono", "telefono", "móvil", "ntfy"],
+            icon: PackagePlus,
+            run: () => openProductivity("apps"),
         },
         { id: "todo:new", kind: "action", title: "Nueva tarea", keywords: ["todo", "pendiente"], icon: ListTodo, run: () => openProductivity("todo") },
         ...notes,

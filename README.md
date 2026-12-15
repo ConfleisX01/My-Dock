@@ -158,6 +158,20 @@ Todo se configura en *Configuración › Notificaciones › Avisos desde el tel�
 
 El token se guarda en `remote-notifications.json` dentro de la carpeta de datos del dock.
 
+## Apps por probar (desde el teléfono, fuera de casa)
+
+*Productividad › Apps por probar* guarda las apps que te recomiendan para instalarlas luego. Se envían desde el teléfono **por internet**, aunque no esté en la red de la PC, a través de un canal de [ntfy](https://ntfy.sh) (servicio de mensajes gratuito, sin cuenta):
+
+1. En la sección, *Crear mi canal* genera un canal con un nombre aleatorio (`mydock-…`) y muestra su código QR.
+2. En el teléfono, escanéalo: se abre la página del canal en ntfy.sh, donde *Publish* envía al dock (guárdala en la pantalla de inicio). También vale la app ntfy suscrita al canal (en Android se puede compartir desde Play Store hacia ntfy) o cualquier petición `POST https://ntfy.sh/<canal>` con el texto en el cuerpo.
+3. Escribe `Nombre - para qué sirve https://enlace` (o `Nombre: …`; el título del mensaje de ntfy, si lo pones, es el nombre). Un enlace de Play Store o App Store solo también vale: el nombre sale del enlace.
+
+La app aparece en la lista y avisa en la isla. Cada una se marca como instalada o descartada, y el enlace se abre en el navegador (solo `http(s)`, con el comando `open_link`). También se pueden añadir a mano desde el dock y desde la paleta de comandos («Apps por probar»).
+
+- [useAppInbox.ts](src/hooks/useAppInbox.ts) escucha el canal (`/<canal>/sse`) mientras el dock está abierto y se reconecta solo pidiendo los mensajes desde el último recibido, así no se repiten ni se pierden. ntfy.sh guarda los mensajes **12 horas**: lo enviado con la PC apagada llega al encenderla si no ha pasado más tiempo.
+- El nombre del canal es la única protección: quien lo conozca puede leer y escribir en él. No lo compartas; en *Avanzado* se crea otro o se usa un servidor ntfy propio.
+- El parseo de los mensajes está en [app-inbox.ts](src/lib/app-inbox.ts) y la lista en `my-dock:app-inbox`.
+
 ---
 
 ## Luz Philips Hue (Bluetooth)

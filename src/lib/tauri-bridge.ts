@@ -235,6 +235,7 @@ function install() {
         onSystemAccent: (callback) => subscribe("dock:accent", callback),
         fetchCalendar: (url) => invoke("calendar_fetch", { url: String(url) }),
         webSearch: (query) => void invoke("web_search", { query: String(query) }),
+        openLink: (url) => invoke("open_link", { url: String(url) }),
         // Inicio con Windows: solo con la app compilada (en desarrollo, `unavailable` dice por qué)
         getLoginItem: () => invoke("login_get"),
         setLoginItem: (openAtLogin) => invoke("login_set", { openAtLogin: Boolean(openAtLogin) }),

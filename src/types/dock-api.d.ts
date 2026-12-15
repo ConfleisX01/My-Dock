@@ -55,6 +55,7 @@ declare global {
                 message?: string;
             }>;
             webSearch?: (query: string) => void;
+            openLink?: (url: string) => Promise<boolean>; // solo http(s), en el navegador
             fetchCalendar?: (url: string) => Promise<{ ok: true; text: string } | { ok: false; message: string }>;
             clipboard?: {
                 list: () => Promise<ClipItem[]>;
