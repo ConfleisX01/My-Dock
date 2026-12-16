@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-// Mismo criterio que useClickThrough: lo que recibe clics es lo que cuenta como "isla"
+// Mismo criterio que el click-through (tauri-bridge.ts): lo que recibe clics es lo que cuenta como "isla"
 const ISLAND_SELECTOR = "[data-interactive], [data-radix-popper-content-wrapper]";
 // Capas modales (ScreenPanel) que no cuentan: mientras están abiertas el dock debe seguir encima
 const EXCLUDE_SELECTOR = "[data-island-exclude]";

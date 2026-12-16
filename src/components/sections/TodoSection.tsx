@@ -178,7 +178,7 @@ export function TodoSection({ title, description }: TodoSectionProps) {
                         </Button>
 
                         {/* Se renderiza en un portal fuera de la píldora: data-interactive hace que
-                            useClickThrough deje pasar los clics, pillOwner que cuente como parte de la
+                            el click-through deje pasar los clics, pillOwner que cuente como parte de la
                             píldora (no se cierra al usarlo) y los colores siguen el tema de la píldora */}
                         <Popover.Content
                             data-interactive

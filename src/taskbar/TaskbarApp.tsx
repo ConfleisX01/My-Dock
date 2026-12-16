@@ -37,7 +37,39 @@ const reorderPins = (ids: string[]) => {
 };
 
 const TRAY_POLL_MS = 2000;
+// Sin iconos que leer (Windows 11 no tiene esas barras): se sigue mirando, pero de tarde en tarde
+const TRAY_EMPTY_POLL_MS = 30_000;
 const TRAY_AFTER_CLICK_MS = 600; // un clic suele cambiar el icono o su texto
+
+/**
+ * Llama a `read` ahora y luego cada `every()` ms (se vuelve a preguntar tras cada lectura). Con la
+ * ventana escondida (la barra apartada hasta cerrarse) se para y al volver lee al momento.
+ */
+function usePolling(on: boolean, read: (alive: () => boolean) => Promise<unknown> | void, every: () => number, deps: readonly unknown[]) {
+    useEffect(() => {
+        if (!on) return;
+        let alive = true;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const tick = async () => {
+            clearTimeout(timer);
+            if (!alive || document.hidden) return;
+            await read(() => alive);
+            if (alive && !document.hidden) timer = setTimeout(tick, every());
+        };
+        const onVisibility = () => {
+            if (!document.hidden) void tick();
+            else clearTimeout(timer);
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+        void tick();
+        return () => {
+            alive = false;
+            clearTimeout(timer);
+            document.removeEventListener("visibilitychange", onVisibility);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [on, ...deps]);
+}
 
 // Sin cambios, la misma lista: la barra no se vuelve a pintar cada 2 s
 const sameIcons = (a: TrayIconInfo[] | null, b: TrayIconInfo[]) =>
@@ -48,20 +80,19 @@ const sameIcons = (a: TrayIconInfo[] | null, b: TrayIconInfo[]) =>
 function useTrayIcons(on: boolean) {
     const [icons, setIcons] = useState<TrayIconInfo[] | null>(null);
     const [nudge, setNudge] = useState(0);
-    useEffect(() => {
-        if (!on) return;
-        let alive = true;
-        const read = () =>
-            void taskbar()
+    const empty = useRef(false);
+    usePolling(
+        on,
+        (alive) =>
+            taskbar()
                 ?.trayIcons()
-                .then((list) => alive && setIcons((prev) => (sameIcons(prev, list) ? prev : list.length ? list : null)), () => {});
-        read();
-        const timer = setInterval(read, TRAY_POLL_MS);
-        return () => {
-            alive = false;
-            clearInterval(timer);
-        };
-    }, [on, nudge]);
+                .then((list) => {
+                    empty.current = list.length === 0;
+                    if (alive()) setIcons((prev) => (sameIcons(prev, list) ? prev : list.length ? list : null));
+                }, () => {}),
+        () => (empty.current ? TRAY_EMPTY_POLL_MS : TRAY_POLL_MS),
+        [nudge]
+    );
     const click = useCallback((key: string, c: TrayClick) => {
         void taskbar()?.trayClick(key, c);
         setTimeout(() => setNudge((n) => n + 1), TRAY_AFTER_CLICK_MS);
@@ -145,17 +176,15 @@ function useFileDrop(windows: OpenWindow[]) {
 /** Carga de la batería, cada 30 s (null mientras no se sepa) */
 function useBattery(on: boolean) {
     const [battery, setBattery] = useState<BatteryState | null>(null);
-    useEffect(() => {
-        if (!on) return;
-        let alive = true;
-        const read = () => void taskbar()?.battery().then((b) => alive && setBattery(b), () => {});
-        read();
-        const timer = setInterval(read, BATTERY_POLL_MS);
-        return () => {
-            alive = false;
-            clearInterval(timer);
-        };
-    }, [on]);
+    usePolling(
+        on,
+        (alive) =>
+            taskbar()
+                ?.battery()
+                .then((b) => alive() && setBattery((prev) => (prev && prev.present === b.present && prev.percent === b.percent && prev.charging === b.charging ? prev : b)), () => {}),
+        () => BATTERY_POLL_MS,
+        []
+    );
     return on ? battery : null;
 }
 

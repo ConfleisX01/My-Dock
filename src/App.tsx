@@ -5,7 +5,6 @@ import { ActivityIsland } from "@/components/ActivityIsland";
 import { CommandPalette } from "@/components/CommandPalette";
 import { useActivities } from "@/hooks/useActivities";
 import { useCalendar } from "@/hooks/useCalendar";
-import { useClickThrough } from "@/hooks/useClickThrough";
 import { useReminders } from "@/hooks/useReminders";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
 import { usePrivacy } from "@/hooks/usePrivacy";
@@ -88,7 +87,6 @@ function DockAppBar() {
 
 function App() {
   // Integración con la ventana del dock (transparente, foco y datos del sistema)
-  useClickThrough();
   useIslandBounds();
   useKeyboardFocus();
   useShortcuts();
