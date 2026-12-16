@@ -3,15 +3,15 @@ import { Check, Copy, Eye, EyeOff, KeyRound, LoaderCircle, RefreshCw, Server, Sh
 import { Button, Chip } from "@heroui/react";
 import QRCode from "qrcode";
 import type { RemoteInfo } from "@/types/remote";
+import { useFlash } from "@/hooks/useFlash";
 import { SettingsGroup, SettingsRow } from "./SettingsControls";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
-    const [copied, setCopied] = useState(false);
+    const [copied, flashCopied] = useFlash(1500);
     const copy = async () => {
         try {
             await navigator.clipboard.writeText(text);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
+            flashCopied();
         } catch {
             // sin acceso al portapapeles
         }

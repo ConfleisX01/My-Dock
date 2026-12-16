@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { movesIslands } from "@/lib/observe";
 
 // Mismo criterio que el click-through (tauri-bridge.ts): lo que recibe clics es lo que cuenta como "isla"
 const ISLAND_SELECTOR = "[data-interactive], [data-radix-popper-content-wrapper]";
@@ -53,7 +54,7 @@ export function useIslandBounds() {
         };
 
         // Las islas se expanden/colapsan con animaciones de motion (cambian el atributo style)
-        const observer = new MutationObserver(schedule);
+        const observer = new MutationObserver((records) => movesIslands(records) && schedule());
         observer.observe(document.body, {
             childList: true,
             subtree: true,

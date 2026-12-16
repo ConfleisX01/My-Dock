@@ -50,11 +50,30 @@ function usePolling(on: boolean, read: (alive: () => boolean) => Promise<unknown
         if (!on) return;
         let alive = true;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        // Una sola lectura a la vez: si la ventana se esconde y vuelve a verse mientras una sigue en
+        // curso, sin esto quedaban dos cadenas de lecturas (y se leía el doble de veces)
+        let reading = false;
+        let again = false;
         const tick = async () => {
             clearTimeout(timer);
             if (!alive || document.hidden) return;
-            await read(() => alive);
-            if (alive && !document.hidden) timer = setTimeout(tick, every());
+            if (reading) {
+                again = true; // al terminar la de ahora se vuelve a leer al momento
+                return;
+            }
+            reading = true;
+            try {
+                await read(() => alive);
+            } finally {
+                reading = false;
+            }
+            if (!alive || document.hidden) return;
+            if (again) {
+                again = false;
+                void tick();
+                return;
+            }
+            timer = setTimeout(tick, every());
         };
         const onVisibility = () => {
             if (!document.hidden) void tick();

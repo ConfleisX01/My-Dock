@@ -21,6 +21,7 @@ import { DesktopStrip, TaskbarBattery, TaskbarClock } from "./SystemItems";
 import { justDragged, useReorder } from "./useReorder";
 import { usePreview } from "./usePreview";
 import { onPointerIn, onPointerOut } from "@/lib/pointer-out";
+import { OBSERVE_SKIP } from "@/lib/observe";
 import { WindowPreviews } from "./WindowPreviews";
 import { TrayInline, TrayOverflow } from "./TrayItems";
 import type { DockNotification } from "@/types/notification";
@@ -251,7 +252,8 @@ function Magnified({ mouseX, size, scale, children }: {
 
     return (
         <div ref={ref} className={`flex shrink-0 ${layout.slot}`} style={{ width: size, height: size }}>
-            <motion.div className="relative flex size-full" style={{ scale: grow, zIndex, transformOrigin: layout.origin }}>
+            {/* Crece en cada fotograma sin mover la barra ni sus zonas de clic (ver lib/observe) */}
+            <motion.div {...OBSERVE_SKIP} className="relative flex size-full" style={{ scale: grow, zIndex, transformOrigin: layout.origin }}>
                 {children}
             </motion.div>
         </div>
@@ -315,7 +317,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
         >
             {/* Nombre al pasar el puntero (con ventanas abiertas, las vistas previas ya lo dicen) */}
             {!preview.open && (
-                <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+                <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200`}>
                     {app.name}
                 </span>
             )}
@@ -601,7 +603,7 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
         >
             {preview.open && <Previews windows={windows} name={group.name} icon={icon} onDone={preview.close} />}
             {!menu && !preview.open && (
-                <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} max-w-72 truncate whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+                <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} max-w-72 truncate whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200`}>
                     {label}
                 </span>
             )}
@@ -653,7 +655,7 @@ function SystemButton({ label, size, mouseX, scale, onPress, children }: {
     const { layout, lift } = useContext(Bar);
     return (
         <div className="group relative flex flex-col items-center">
-            <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+            <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200`}>
                 {label}
             </span>
             <IconSlot size={size} mouseX={mouseX} scale={scale}>
@@ -939,7 +941,9 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         data-drop="bar"
                         initial={{ ...layout.enter, opacity: 0, scale: 0.96 }}
                         animate={{ x: 0, y: 0, opacity: 1, scale: 1 }}
-                        exit={{ ...layout.enter, opacity: 0, scale: 0.96 }}
+                        // Salida corta y sin rebote: con mode="wait" la pestaña no aparece hasta que
+                        // la barra se ha ido, y mientras sale sigue recibiendo clics
+                        exit={{ ...layout.enter, opacity: 0, scale: 0.96, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
                         transition={{ type: "spring", duration: 0.45, bounce: 0.25 }}
                         onPointerEnter={() => {
                             reveal();

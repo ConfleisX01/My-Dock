@@ -11,8 +11,18 @@ export function useTaskbar() {
 
     useEffect(() => {
         if (!api) return;
-        api.get().then(setState).catch(() => {});
-        return api.onChange(setState);
+        // Si llega un cambio antes que la primera lectura, esa lectura ya es vieja: no lo pisa
+        let changed = false;
+        let alive = true;
+        const off = api.onChange((next) => {
+            changed = true;
+            setState(next);
+        });
+        api.get().then((first) => alive && !changed && setState(first)).catch(() => {});
+        return () => {
+            alive = false;
+            off();
+        };
     }, [api]);
 
     const update = useCallback(

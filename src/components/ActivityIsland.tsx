@@ -39,13 +39,19 @@ export function ActivityIsland() {
     const hide = useActivityStore((s) => s.hide);
     const toastVisible = useToastStore((s) => s.current !== null);
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    // Puntero encima: no se va (tampoco si se actualiza mientras tanto, p. ej. el volumen)
+    const hovered = useRef(false);
 
     const seq = activity?.seq;
     const kind = activity?.kind;
 
     // Se va sola; cada actualización (p. ej. seguir subiendo el volumen) reinicia la cuenta
     useEffect(() => {
-        if (seq === undefined || !kind) return;
+        if (seq === undefined || !kind) {
+            hovered.current = false; // se fue: la siguiente empieza sin puntero encima
+            return;
+        }
+        if (hovered.current) return; // la cuenta empieza al sacar el puntero
         timer.current = setTimeout(() => hide(seq), ACTIVITY_MS[kind]);
         return () => clearTimeout(timer.current);
     }, [seq, kind, hide]);
@@ -56,6 +62,15 @@ export function ActivityIsland() {
 
     // Una cosa cada vez: notificación (otra isla) > actividad breve > temporizador
     const mode = toastVisible ? null : activity ? "activity" : timerActive && showTimer ? "timer" : null;
+
+    // Se apartó con el puntero encima (llegó una notificación): no habrá mouseleave, así que la
+    // cuenta empieza ahora (si no, al volver se quedaba fija)
+    useEffect(() => {
+        if (mode === "activity" || !hovered.current) return;
+        hovered.current = false;
+        if (seq === undefined) return;
+        timer.current = setTimeout(() => hide(seq), AFTER_HOVER_MS);
+    }, [mode, seq, hide]);
 
     return (
         <MotionConfig reducedMotion="user">
@@ -87,8 +102,13 @@ export function ActivityIsland() {
                             role="status"
                             {...pillMotion}
                             // Con el puntero encima no se va; al sacarlo, un momento más
-                            onMouseEnter={() => clearTimeout(timer.current)}
+                            onMouseEnter={() => {
+                                hovered.current = true;
+                                clearTimeout(timer.current);
+                            }}
                             onMouseLeave={() => {
+                                hovered.current = false;
+                                clearTimeout(timer.current);
                                 const current = activity.seq;
                                 timer.current = setTimeout(() => hide(current), AFTER_HOVER_MS);
                             }}

@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Mous
 import { Button } from "@heroui/react";
 import { AppAvatar } from "@/components/notification/AppAvatar";
 import { IslandSurface } from "@/components/notification/IslandSurface";
-import { formatAgo, useAccent } from "@/components/notification/accent";
+import { useAccent } from "@/components/notification/accent";
+import { TimeAgo } from "@/components/TimeAgo";
+import { OBSERVE_SKIP } from "@/lib/observe";
 import { openNotificationApp } from "@/lib/notifications";
 import { useNotificationMetaStore } from "@/stores/notification-meta.store";
 import { useNotificationStore } from "@/stores/notification.store";
@@ -105,7 +107,12 @@ export function NotificationIsland() {
     // 1 -> 0 durante la vida del aviso: alimenta la barra y dispara el cierre
     const progress = useMotionValue(1);
     const timer = useRef<ReturnType<typeof animate> | null>(null);
+    const pausedRef = useRef(paused);
     const visible = notification !== null;
+
+    useEffect(() => {
+        pausedRef.current = paused;
+    });
 
     // Cierra la isla, o pasa al siguiente aviso de la cola si queda alguno
     const advance = useCallback(() => {
@@ -123,6 +130,9 @@ export function NotificationIsland() {
             ease: "linear",
             onComplete: advance,
         });
+        // Se reinicia también al cambiar la duración o la prioridad: si el puntero sigue encima,
+        // empieza en pausa (si no, el aviso se iba con el cursor encima)
+        if (pausedRef.current) controls.pause();
         timer.current = controls;
         return () => controls.stop();
     }, [visible, sticky, seq, fromQueue, durationMs, progress, advance]);
@@ -329,6 +339,7 @@ function Island({
                 {!sticky && (
                     <motion.div
                         aria-hidden
+                        {...OBSERVE_SKIP} // cambia en cada fotograma sin mover la isla
                         className="absolute inset-x-0 bottom-0 h-[3px] origin-left"
                         style={{ scaleX: progress, background: `linear-gradient(90deg, transparent, ${accent})` }}
                     />
@@ -410,7 +421,7 @@ function CompactView({ notification, icon, accent, sticky, seq }: ViewProps & { 
                         {notification.source ?? "Sistema"}
                     </span>
                 )}
-                <span className="text-white/45">{formatAgo(notification.receivedAt)}</span>
+                <span className="text-white/45"><TimeAgo at={notification.receivedAt} /></span>
             </div>
         </div>
     );
@@ -435,7 +446,7 @@ function ExpandedView({ notification, icon, accent, sticky, total, queued, onDis
                 <span className="truncate font-semibold uppercase tracking-wide" style={{ color: accent }}>
                     {notification.source ?? "Notificación"}
                 </span>
-                <span className="text-white/40">· {formatAgo(notification.receivedAt)}</span>
+                <span className="text-white/40">· <TimeAgo at={notification.receivedAt} /></span>
                 {sticky && <PriorityBadge accent={accent} />}
                 <div className="flex-1" />
                 {/* La cola importa más (van a aparecer a continuación); si no hay, el resto del historial */}

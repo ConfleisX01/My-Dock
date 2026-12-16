@@ -1,18 +1,30 @@
 // Primero: define window.dockApi en Tauri antes de que los stores se hidraten (no hace nada fuera de Tauri)
 import { currentView } from "./lib/tauri-bridge";
-import { StrictMode } from "react";
+import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "react-aria-components";
+import { MotionConfig } from "motion/react";
 import "./index.css";
-import App from "./App.tsx";
-import { TaskbarApp } from "./taskbar/TaskbarApp";
+
+// Cada ventana carga solo lo suyo: la barra de tareas no necesita las píldoras, la configuración
+// ni la paleta del dock (y el dock no necesita la ventana de la barra)
+// eslint-disable-next-line react-refresh/only-export-components -- punto de entrada: aquí no hay recarga en caliente
+const View = currentView() === "taskbar"
+  ? lazy(() => import("./taskbar/TaskbarApp").then((m) => ({ default: m.TaskbarApp })))
+  : lazy(() => import("./App.tsx"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Idioma de los componentes de HeroUI (calendarios, fechas, etc.) */}
     <I18nProvider locale="es-MX">
-      {/* La misma página sirve al dock y a la ventana de la barra de tareas (solo Tauri) */}
-      {currentView() === "taskbar" ? <TaskbarApp /> : <App />}
+      {/* Con "Efectos de animación" desactivado en Windows, sin desplazamientos ni escalas (la
+          opacidad sí se anima): para todo el dock, no solo las islas */}
+      <MotionConfig reducedMotion="user">
+        {/* La misma página sirve al dock y a la ventana de la barra de tareas (solo Tauri) */}
+        <Suspense fallback={null}>
+          <View />
+        </Suspense>
+      </MotionConfig>
     </I18nProvider>
   </StrictMode>,
 );

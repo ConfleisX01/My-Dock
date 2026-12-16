@@ -5,7 +5,8 @@ import * as motion from "motion/react-client";
 import { Check, ClipboardList, Copy, Pin, PinOff, Search, Trash2, X } from "lucide-react";
 import { Button } from "@heroui/react";
 import { PillContainer } from "@/components/PillContainer";
-import { formatAgo } from "@/components/notification/accent";
+import { TimeAgo } from "@/components/TimeAgo";
+import { useFlash } from "@/hooks/useFlash";
 import { fold, pasteClip } from "@/lib/clipboard";
 import { useClipboardStore } from "@/stores/clipboard.store";
 import { useSettingsStore } from "@/stores/settings.store";
@@ -16,14 +17,11 @@ const api = () => window.dockApi?.clipboard;
 const iconButton = "size-6 min-w-0 rounded-full text-pill-fg/45 hover:bg-pill-fg/10 hover:text-pill-fg";
 
 function ClipRow({ item }: { item: ClipItem }) {
-    const [copied, setCopied] = useState(false);
+    const [copied, flashCopied] = useFlash(1200);
     const name = item.kind === "text" ? (item.text ?? "").slice(0, 80) : `Imagen de ${item.width}×${item.height}`;
 
     const copy = async () => {
-        if (await api()?.copy(item.id)) {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1200);
-        }
+        if (await api()?.copy(item.id)) flashCopied();
     };
 
     return (
@@ -49,7 +47,7 @@ function ClipRow({ item }: { item: ClipItem }) {
                 )}
                 <span className="flex items-center gap-1.5 text-[10px] tabular-nums text-pill-fg/40">
                     {item.pinned && <Pin className="size-2.5 text-pill-accent" fill="currentColor" />}
-                    {formatAgo(item.at)}
+                    <TimeAgo at={item.at} />
                     {item.kind === "image" && ` · ${item.width}×${item.height}`}
                     {item.kind === "text" && (item.text?.length ?? 0) > 200 && ` · ${item.text!.length} caracteres`}
                 </span>

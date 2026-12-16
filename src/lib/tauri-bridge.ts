@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { movesIslands } from "@/lib/observe";
 import type { FileDragEvent } from "@/types/taskbar";
 import type { OpenWindow } from "@/types/apps";
 
@@ -90,7 +91,7 @@ function reportHitRegions() {
         frame = requestAnimationFrame(report);
     };
 
-    new MutationObserver(schedule).observe(document.body, {
+    new MutationObserver((records) => movesIslands(records) && schedule()).observe(document.body, {
         childList: true,
         subtree: true,
         attributes: true,

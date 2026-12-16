@@ -208,7 +208,15 @@ function Stopwatch() {
     useEffect(() => {
         const el = display.current;
         if (!el) return;
-        const paint = () => (el.textContent = formatStopwatch(stopwatchElapsed({ startedAt, accumulated })));
+        // Se cambia el texto del nodo que ya hay, no el contenido: cambiar textContent crea un nodo
+        // nuevo en cada fotograma y despierta a los observadores de las islas (zonas de clic y capa)
+        const paint = () => {
+            const text = formatStopwatch(stopwatchElapsed({ startedAt, accumulated }));
+            const node = el.firstChild;
+            if (node?.nodeType === Node.TEXT_NODE) {
+                if (node.nodeValue !== text) node.nodeValue = text;
+            } else el.textContent = text;
+        };
         paint();
         if (startedAt === null) return;
         let frame = requestAnimationFrame(function tick() {
