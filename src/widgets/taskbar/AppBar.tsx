@@ -20,6 +20,7 @@ import { SIZES } from "./bar-size";
 import { DesktopStrip, TaskbarBattery, TaskbarClock } from "./SystemItems";
 import { justDragged, useReorder } from "./useReorder";
 import { usePreview } from "./usePreview";
+import { onPointerIn, onPointerOut } from "@/lib/pointer-out";
 import { WindowPreviews } from "./WindowPreviews";
 import { TrayInline, TrayOverflow } from "./TrayItems";
 import type { DockNotification } from "@/types/notification";
@@ -519,6 +520,15 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
     const preview = usePreview(!menu && !dragging);
 
     useEffect(() => () => clearTimeout(closeTimer.current), []);
+    // Fuera de la barra sin pointerleave: el menú se cierra igual
+    useEffect(
+        () =>
+            onPointerOut(() => {
+                clearTimeout(closeTimer.current);
+                closeTimer.current = setTimeout(() => setMenu(null), MENU_CLOSE_MS);
+            }),
+        []
+    );
 
     const press = () => {
         if (justDragged()) return;
@@ -718,6 +728,14 @@ function TrayArea({ system, size, mouseX, scale }: { system: TaskbarSystem; size
     const [open, setOpen] = useState(false);
     const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     useEffect(() => () => clearTimeout(closeTimer.current), []);
+    useEffect(
+        () =>
+            onPointerOut(() => {
+                clearTimeout(closeTimer.current);
+                closeTimer.current = setTimeout(() => setOpen(false), MENU_CLOSE_MS);
+            }),
+        []
+    );
 
     const icons = show && system.trayIcons?.length ? system.trayIcons : null;
     const along = POPOVER_ALONG[layout.vertical ? "vertical" : "horizontal"][align];
@@ -874,6 +892,22 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
     }, [subscribeNumber]);
 
     useEffect(() => () => clearTimeout(hideTimer.current), []);
+    // El puntero salió de la barra aunque no llegara pointerleave (click-through): sin esto,
+    // con la ocultación automática se quedaba abierta hasta volver a pasar por encima
+    useEffect(() => {
+        const offOut = onPointerOut(() => {
+            mouseX.set(Infinity);
+            setHovering(false);
+            clearTimeout(hideTimer.current);
+            hideTimer.current = setTimeout(() => setRevealed(false), HIDE_DELAY_MS);
+        });
+        // De vuelta (p. ej. la barra apareció bajo el puntero quieto): no se esconde
+        const offIn = onPointerIn(() => clearTimeout(hideTimer.current));
+        return () => {
+            offOut();
+            offIn();
+        };
+    }, [mouseX]);
 
     if (!visible) return null;
 
@@ -1022,7 +1056,8 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         data-drop="bar"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
+                        // Rápido: con mode="wait" la barra no entra hasta que la pestaña ha salido
+                        exit={{ opacity: 0, transition: { duration: 0.08 } }}
                         onPointerEnter={reveal}
                         className={`pointer-events-auto flex ${layout.handle}`}
                     >

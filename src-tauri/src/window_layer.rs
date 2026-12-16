@@ -173,6 +173,11 @@ impl WindowLayer {
         self.apply(&mut state);
     }
 
+    /// La ventana se va a cerrar: deja de moverla hasta que llegue otra
+    pub fn detach(&self) {
+        *self.window.lock().unwrap() = None;
+    }
+
     /// Islas de la UI, en píxeles CSS relativos a la ventana
     pub fn set_islands(&self, rects: &Value) {
         let Some(window) = self.window.lock().unwrap().clone() else { return };

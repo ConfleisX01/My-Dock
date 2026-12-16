@@ -1078,6 +1078,10 @@ pub fn run() {
                     if let Some(thumbnails) = app.try_state::<thumbnails::Thumbnails>() {
                         thumbnails.forget(label);
                     }
+                    // Si se vuelve a crear, que no herede las zonas de la anterior
+                    if let Some(regions) = app.try_state::<Arc<HitRegions>>() {
+                        regions.forget(label);
+                    }
                 }
             }
             if let RunEvent::Exit = event {

@@ -78,7 +78,7 @@ body {
 /* ---------------------------------------------------------------------------
    Aviso de notificación: efectos de llegada.
    Solo transform/opacity (los compone la GPU) y en keyframes de CSS: no modifican el DOM,
-   así que no despiertan los observadores de useClickThrough/useIslandBounds.
+   así que no despiertan los observadores de el click-through/useIslandBounds.
    --------------------------------------------------------------------------- */
 
 /* Caída con rebote (vista previa en Configuración; la isla real usa motion) */

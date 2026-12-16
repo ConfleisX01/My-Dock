@@ -5,8 +5,10 @@
 //! espera en un oneshot con un tiempo límite. Las apps abiertas llegan solas como "running".
 //!
 //! Para la barra de tareas propia (taskbar.rs) el helper informa además de todas las ventanas
-//! abiertas ("windows"): se reenvían a la UI como "apps:windows" con el icono de su app (se pide
-//! una vez por app) y sin la ruta del ejecutable, que solo usa Rust (para fijarla en la barra).
+//! abiertas ("windows"): se reenvían a la UI como "apps:windows" sin la ruta del ejecutable, que
+//! solo usa Rust (para fijarla en la barra). El icono de cada app se pide una vez y viaja aparte,
+//! una sola vez ("apps:window-icon"): la lista cambia a menudo (el foco, los títulos) y repetir
+//! cada icono en base64 en cada ventana y en cada cambio era lo más pesado de la barra.
 
 use crate::helper::Helper;
 use crate::open_with::Opener;
@@ -157,7 +159,7 @@ fn sanitize_windows(list: &Value) -> Vec<OpenWindow> {
 }
 
 /// Lo que ve la UI (OpenWindow en src/types/apps.ts): sin rutas
-fn windows_json(list: &[OpenWindow], icons: &HashMap<String, Option<String>>) -> Value {
+fn windows_json(list: &[OpenWindow]) -> Value {
     Value::Array(
         list.iter()
             .map(|w| {
@@ -169,11 +171,15 @@ fn windows_json(list: &[OpenWindow], icons: &HashMap<String, Option<String>>) ->
                     "pinned": w.pinned,
                     "active": w.active,
                     "minimized": w.minimized,
-                    "iconUrl": icons.get(&w.group).cloned().flatten(),
                 })
             })
             .collect(),
     )
+}
+
+/// Iconos ya conocidos, { grupo: data URL } (los que se están pidiendo o no tienen, no)
+fn icons_json(icons: &HashMap<String, Option<String>>) -> Value {
+    Value::Object(icons.iter().filter_map(|(group, icon)| Some((group.clone(), Value::String(icon.clone()?)))).collect())
 }
 
 #[derive(Default)]
@@ -354,14 +360,18 @@ impl Apps {
         self.helper.send("apps", if on { "windows on" } else { "windows off" });
     }
 
-    /// La lista actual (al abrir la barra, sin esperar al próximo cambio)
+    /// La lista actual y los iconos que ya se tienen (al abrir la barra, sin esperar al próximo cambio)
     pub fn windows(&self) -> Value {
         let windows = self.windows.lock().unwrap();
-        windows_json(&windows.list, &windows.icons)
+        json!({ "windows": windows_json(&windows.list), "icons": icons_json(&windows.icons) })
     }
 
     fn on_windows(self: &Arc<Self>, list: Vec<OpenWindow>) {
         let mut windows = self.windows.lock().unwrap();
+        // El helper puede repetir la misma lista: no se reenvía
+        if windows.list == list {
+            return;
+        }
         let mut missing = Vec::new();
         for w in &list {
             if !windows.icons.contains_key(&w.group) {
@@ -370,7 +380,7 @@ impl Apps {
             }
         }
         windows.list = list;
-        (self.emit)("apps:windows", windows_json(&windows.list, &windows.icons));
+        (self.emit)("apps:windows", windows_json(&windows.list));
         drop(windows);
 
         // Iconos nuevos: uno por app, y al llegar se reenvía la lista
@@ -386,8 +396,9 @@ impl Apps {
                 }
                 let Some(icon) = icon else { return };
                 let mut windows = apps.windows.lock().unwrap();
-                windows.icons.insert(group, Some(icon));
-                (apps.emit)("apps:windows", windows_json(&windows.list, &windows.icons));
+                windows.icons.insert(group.clone(), Some(icon.clone()));
+                drop(windows);
+                (apps.emit)("apps:window-icon", json!({ "group": group, "icon": icon }));
             });
         }
     }
@@ -577,13 +588,15 @@ mod tests {
         assert_eq!(windows[1].icon_sources(), ["shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"]);
         assert_eq!(windows[1].pin_item().unwrap()["kind"], "app");
         assert_eq!(windows[0].pin_item().unwrap(), json!({ "kind": "file", "target": "C:\\Windows\\notepad.exe" }));
-        // La UI no ve rutas ni ids de app; sí el icono si ya llegó
-        let icons = HashMap::from([(windows[0].group.clone(), Some("data:image/png;base64,x".to_string()))]);
-        let ui = windows_json(&windows, &icons);
-        assert!(ui[0].get("exe").is_none() && ui[0].get("appId").is_none());
-        assert_eq!(ui[0]["iconUrl"], "data:image/png;base64,x");
-        assert!(ui[1]["iconUrl"].is_null());
+        // La UI no ve rutas ni ids de app; los iconos van aparte, solo los que ya llegaron
+        let ui = windows_json(&windows);
+        assert!(ui[0].get("exe").is_none() && ui[0].get("appId").is_none() && ui[0].get("iconUrl").is_none());
         assert_eq!(ui[1]["pinned"], "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App");
+        let icons = HashMap::from([
+            (windows[0].group.clone(), Some("data:image/png;base64,x".to_string())),
+            (windows[1].group.clone(), None),
+        ]);
+        assert_eq!(icons_json(&icons), json!({ windows[0].group.clone(): "data:image/png;base64,x" }));
     }
 
     /// De punta a punta con el helper real (helper\bin, compilado con helper/build.ps1):
@@ -640,7 +653,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(3));
         let last = windows.lock().unwrap().last().cloned().expect("el helper no informó de las ventanas");
         for w in last.as_array().unwrap() {
-            println!("ventana: {} | {} | grupo {} | icono: {}", w["name"], w["title"], w["group"], w["iconUrl"].is_string());
+            println!("ventana: {} | {} | grupo {}", w["name"], w["title"], w["group"]);
             assert!(w.get("exe").is_none(), "la ruta no debe llegar a la UI");
         }
         assert!(!last.as_array().unwrap().is_empty());

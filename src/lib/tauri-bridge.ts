@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { FileDragEvent } from "@/types/taskbar";
+import type { OpenWindow } from "@/types/apps";
 
 /**
  * Implementa `window.dockApi` sobre los comandos y eventos de Tauri.
@@ -60,7 +61,7 @@ function loadStore(): Map<string, string> | null {
 // Click-through: la UI informa de las zonas interactivas y Rust consulta el cursor
 // ---------------------------------------------------------------------------
 
-// Mismo criterio que useClickThrough
+// Lo que recibe clics: lo interactivo y los popovers de HeroUI/React Aria (van en un portal)
 const HIT_SELECTOR = "[data-interactive], [data-trigger]";
 
 function reportHitRegions() {
@@ -126,6 +127,13 @@ function subscribe<T>(event: string, callback: (payload: T) => void, current?: (
     };
 }
 
+// Ventanas abiertas (barra de tareas): Rust manda la lista sin iconos y cada icono una sola vez
+// (src-tauri/src/apps.rs); aquí se vuelven a juntar
+type BareWindow = Omit<OpenWindow, "iconUrl">;
+const windowIcons = new Map<string, string>();
+let lastWindows: BareWindow[] = [];
+const withIcons = (list: BareWindow[]): OpenWindow[] => list.map((w) => ({ ...w, iconUrl: windowIcons.get(w.group) ?? null }));
+
 function install() {
     const stored = loadStore();
     const data = stored ?? new Map<string, string>();
@@ -138,10 +146,17 @@ function install() {
         storage: {
             getItem: (key) => data.get(String(key)) ?? null,
             setItem: (key, value) => {
-                data.set(String(key), String(value));
-                if (writable) void invoke("store_set", { key: String(key), value: String(value) });
+                const k = String(key);
+                const v = String(value);
+                // zustand guarda el store entero en cada cambio de estado, también de lo que no se
+                // guarda (p. ej. qué apps están abiertas): sin esto cada uno viajaba a Rust, se
+                // volvía a escribir en disco y la barra de tareas recargaba el store y se repintaba
+                if (data.get(k) === v) return;
+                data.set(k, v);
+                if (writable) void invoke("store_set", { key: k, value: v });
             },
             removeItem: (key) => {
+                if (!data.has(String(key))) return;
                 data.delete(String(key));
                 if (writable) void invoke("store_remove", { key: String(key) });
             },
@@ -211,8 +226,26 @@ function install() {
         activateApp: (item) => invoke("apps_activate", { item }),
         onAppsRunning: (callback) => subscribe("apps:running", callback),
         // Barra de tareas propia: ventanas abiertas (src-tauri/src/apps.rs)
-        listWindows: (on) => invoke("apps_windows", { on }),
-        onWindows: (callback) => subscribe("apps:windows", callback),
+        listWindows: async (on) => {
+            const { windows, icons } = await invoke<{ windows: BareWindow[]; icons: Record<string, string> }>("apps_windows", { on });
+            for (const [group, icon] of Object.entries(icons ?? {})) windowIcons.set(group, icon);
+            lastWindows = windows ?? [];
+            return withIcons(lastWindows);
+        },
+        onWindows: (callback) => {
+            const offList = subscribe("apps:windows", (list: BareWindow[]) => {
+                lastWindows = list;
+                callback(withIcons(list));
+            });
+            const offIcon = subscribe("apps:window-icon", ({ group, icon }: { group: string; icon: string }) => {
+                windowIcons.set(group, icon);
+                if (lastWindows.some((w) => w.group === group)) callback(withIcons(lastWindows));
+            });
+            return () => {
+                offList();
+                offIcon();
+            };
+        },
         windowAction: (action, hwnd) => invoke("apps_window", { action, hwnd }),
         pinWindow: (hwnd) => invoke("apps_pin_window", { hwnd }),
         onPinRequest: (callback) => subscribe("dock:pin", callback),
@@ -293,6 +326,9 @@ function install() {
                     off?.();
                 };
             },
+            // Rust manda el aviso a esta ventana, pero listen lo recibe de cualquiera: se filtra
+            onPointer: (callback) =>
+                subscribe("click-through:pointer", (p: { label: string; inside: boolean }) => p.label === currentLabel() && callback(p.inside)),
             onNumber: (callback) => subscribe("taskbar:number", (p: { index: number; shift: boolean }) => callback(p.index, p.shift)),
             // Directo de ventana a ventana: el orden no pasa por Rust
             reorderPins: (ids) => void emitTo("dock", "dock:pins-order", ids),

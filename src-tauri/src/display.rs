@@ -514,7 +514,7 @@ fn set_bounds(window: &WebviewWindow, area: Rect) {
 
 /// Como showInactive: tao muestra con SW_SHOW (que activa la ventana) salvo al crearla, así que
 /// si el dock se queda con el foco se le devuelve a la app que lo tenía
-fn show_inactive(window: &WebviewWindow) {
+pub(crate) fn show_inactive(window: &WebviewWindow) {
     let previous = unsafe { GetForegroundWindow() }.0 as isize;
     let _ = window.show();
     let w = window.clone();

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { onPointerOut } from "@/lib/pointer-out";
 
 const OPEN_DELAY_MS = 80; // casi al instante; solo filtra pasar volando por encima de la barra
 const CLOSE_DELAY_MS = 300; // margen para ir del icono a las vistas previas
@@ -42,10 +43,13 @@ export function usePreview(enabled: boolean) {
         if (current) show();
         else timer.current = setTimeout(show, OPEN_DELAY_MS);
     };
-    const leave = () => {
+    const leave = useCallback(() => {
         clearTimeout(timer.current);
         timer.current = setTimeout(close, CLOSE_DELAY_MS);
-    };
+    }, [close]);
+
+    // Fuera de la barra sin que llegara pointerleave: se cierran igual
+    useEffect(() => onPointerOut(() => current?.owner === owner && leave()), [owner, leave]);
 
     return { open: enabled && requested, enter, leave, close };
 }
