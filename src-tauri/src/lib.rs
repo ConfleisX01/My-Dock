@@ -563,6 +563,15 @@ fn web_search(query: String) {
     }
 }
 
+/// Abrir en el navegador un enlace guardado por el usuario (Apps por probar): solo http(s)
+#[tauri::command]
+fn open_link(url: String) -> bool {
+    match reqwest::Url::parse(url.trim()) {
+        Ok(url) if matches!(url.scheme(), "https" | "http") => tauri_plugin_opener::open_url(url.as_str(), None::<&str>).is_ok(),
+        _ => false,
+    }
+}
+
 // --- Click-through ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -957,6 +966,7 @@ pub fn run() {
             login_set,
             calendar_fetch,
             web_search,
+            open_link,
             shortcuts_set,
             shortcuts_suspend,
             display_get,

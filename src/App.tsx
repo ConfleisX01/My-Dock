@@ -7,6 +7,7 @@ import { useActivities } from "@/hooks/useActivities";
 import { useCalendar } from "@/hooks/useCalendar";
 import { useClickThrough } from "@/hooks/useClickThrough";
 import { useReminders } from "@/hooks/useReminders";
+import { useAppInbox } from "@/hooks/useAppInbox";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
 import { usePrivacy } from "@/hooks/usePrivacy";
 import { useHue } from "@/hooks/useHue";
@@ -103,6 +104,7 @@ function App() {
   useActivities();
   useTimer();
   useReminders();
+  useAppInbox();
   useCalendar();
   usePrivacy();
   useHue();

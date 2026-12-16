@@ -24,7 +24,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 /** Texto en una línea con botón para copiarlo (para pegarlo en la app del teléfono) */
-function CopyField({ label, value, mono = true }: { label: string; value: string; mono?: boolean }) {
+export function CopyField({ label, value, mono = true }: { label: string; value: string; mono?: boolean }) {
     return (
         <div className="flex items-center gap-2">
             <span className="w-24 shrink-0 text-[10px] text-pill-fg/40">{label}</span>
@@ -36,7 +36,7 @@ function CopyField({ label, value, mono = true }: { label: string; value: string
     );
 }
 
-function QrCode({ text }: { text: string }) {
+export function QrCode({ text }: { text: string }) {
     const [src, setSrc] = useState<string | null>(null);
     useEffect(() => {
         let alive = true;
