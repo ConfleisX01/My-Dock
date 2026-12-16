@@ -149,6 +149,8 @@ declare global {
                 pinFiles: (files: string[]) => Promise<number>;
                 /** Archivos arrastrados sobre la barra */
                 onFileDrag: (callback: (event: FileDragEvent) => void) => () => void;
+                /** El puntero entró en las zonas interactivas de esta barra o salió (aunque no llegue pointerleave) */
+                onPointer?: (callback: (inside: boolean) => void) => () => void;
                 /** Win+1…9 en la barra principal: posición (desde 0) y si iba con Mayús */
                 onNumber: (callback: (index: number, shift: boolean) => void) => () => void;
                 /** Desde la barra: nuevo orden de las apps fijadas (lo guarda el dock) */

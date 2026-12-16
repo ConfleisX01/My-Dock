@@ -5,6 +5,7 @@ import { useStoreSync } from "@/hooks/useStoreSync";
 import { useSystemAccent } from "@/hooks/useSystemAccent";
 import { useTaskbar } from "@/hooks/useTaskbar";
 import { useThemeVars } from "@/hooks/useThemeVars";
+import { emitPointer } from "@/lib/pointer-out";
 import { currentLabel } from "@/lib/tauri-bridge";
 import { useAppsStore } from "@/stores/apps.store";
 import { useDndStore } from "@/stores/dnd.store";
@@ -188,6 +189,9 @@ export function TaskbarApp() {
         }),
         [battery, tray.icons, tray.click]
     );
+
+    // Rust avisa de que el puntero entró en la barra o salió: lo escuchan la barra, sus menús y las vistas previas
+    useEffect(() => taskbar()?.onPointer?.(emitPointer), []);
 
     // Lo que hay que reservar para que las ventanas maximizadas no se metan debajo
     useEffect(() => {

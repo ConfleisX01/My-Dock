@@ -292,6 +292,9 @@ function install() {
                     off?.();
                 };
             },
+            // Rust manda el aviso a esta ventana, pero listen lo recibe de cualquiera: se filtra
+            onPointer: (callback) =>
+                subscribe("click-through:pointer", (p: { label: string; inside: boolean }) => p.label === currentLabel() && callback(p.inside)),
             onNumber: (callback) => subscribe("taskbar:number", (p: { index: number; shift: boolean }) => callback(p.index, p.shift)),
             // Directo de ventana a ventana: el orden no pasa por Rust
             reorderPins: (ids) => void emitTo("dock", "dock:pins-order", ids),

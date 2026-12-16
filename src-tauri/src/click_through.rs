@@ -12,7 +12,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{Runtime, WebviewWindow};
+use tauri::{Emitter, Runtime, WebviewWindow};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -20,6 +20,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, 
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, IsWindow};
 
 const POLL: Duration = Duration::from_millis(16);
+/// Aviso a la ventana de que el puntero entró en sus zonas interactivas o salió de ellas
+/// (`{ label, inside }`). Con el click-through puesto la página puede no enterarse (no le llega
+/// pointerleave) y algo abierto al pasar el puntero (la barra de tareas con ocultación
+/// automática, un menú) se quedaría abierto
+const POINTER: &str = "click-through:pointer";
 
 /// Rectángulo en píxeles CSS relativos a la ventana (getBoundingClientRect)
 #[derive(Deserialize, Clone, Copy, Debug)]
@@ -43,6 +48,11 @@ pub struct HitRegions(Mutex<HashMap<String, Vec<Rect>>>);
 impl HitRegions {
     pub fn set(&self, label: &str, rects: Vec<Rect>) {
         self.0.lock().unwrap().insert(label.to_string(), rects);
+    }
+
+    /// Una ventana que se cierra: sus zonas no deben valer para la siguiente con la misma etiqueta
+    pub fn forget(&self, label: &str) {
+        self.0.lock().unwrap().remove(label);
     }
 
     fn hit(&self, label: &str, x: f64, y: f64) -> bool {
@@ -114,10 +124,11 @@ pub fn start<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>, acc
 
             let inside = regions.hit(&label, x, y);
             let ignore = !inside;
-            if ignoring != Some(ignore) {
-                if window.set_ignore_cursor_events(ignore).is_ok() {
-                    ignoring = Some(ignore);
+            if ignoring != Some(ignore) && window.set_ignore_cursor_events(ignore).is_ok() {
+                if ignoring.is_some() {
+                    let _ = window.emit_to(label.as_str(), POINTER, serde_json::json!({ "label": label, "inside": !ignore }));
                 }
+                ignoring = Some(ignore);
             }
         }
     });

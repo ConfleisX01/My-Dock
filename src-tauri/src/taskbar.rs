@@ -19,6 +19,9 @@
 //! - "Apartarse de las ventanas": la barra se esconde (queda la pestaña) mientras una ventana
 //!   maximizada o que la pise esté en su monitor; aquí solo se decide, la UI la esconde.
 //! - Win+1…9 (win_numbers.rs): abren las apps de la barra en su orden; los resuelve la UI.
+//! - Una barra que deja de hacer falta no se cierra al momento: se esconde y se cierra pasados
+//!   `PARK` segundos si no vuelve a hacer falta. Así desactivarla y activarla seguido no reutiliza
+//!   una ventana con el cierre ya encolado (desaparecía) y volver a mostrarla es instantáneo.
 //!
 //! - Botones de Inicio y de la bandeja: Inicio pulsa la tecla Windows. La bandeja (los iconos
 //!   junto al reloj) solo existe en la barra de Windows, así que se la deja asomar un momento con
@@ -39,8 +42,9 @@ use crate::window_layer::{self, WindowLayer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use crate::win_numbers::WinNumbers;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -71,6 +75,12 @@ const POLL: Duration = Duration::from_millis(250);
 /// Cada cuántas vueltas se le recuerda al helper que vigile (por si se reinició)
 const GUARD_EVERY: u32 = 20;
 const REAPPLY: Duration = Duration::from_millis(50);
+/// Una barra que deja de hacer falta se esconde y se cierra pasado este rato: si vuelve a hacer
+/// falta antes (desactivar y activar, un monitor que parpadea) solo se muestra otra vez, sin
+/// esperar a que cargue la página
+const PARK: Duration = Duration::from_secs(20);
+/// Lo más que se espera a que acabe de cerrarse una barra antes de crear la nueva
+const CLOSING_WAIT: Duration = Duration::from_millis(2000);
 /// Al cerrar, lo más que se espera al candado (el helper la devuelve si no se consigue)
 const SHUTDOWN_WAIT: Duration = Duration::from_millis(1500);
 /// Bandeja: lo mínimo que asoma la barra de Windows y cuánto sin usarla hasta ocultarla otra vez
@@ -573,6 +583,61 @@ fn read_restore(file: &Path) -> Option<bool> {
 
 // --- Gestor ------------------------------------------------------------------------------------
 
+/// Barras escondidas a la espera de cerrarse y barras cerrándose. Candado propio y corto: lo coge
+/// también el hilo principal (nunca se espera a ese hilo con él cogido)
+#[derive(Default)]
+struct Parking {
+    /// Escondidas: etiqueta → turno (si se vuelve a esconder, el cierre pendiente ya no vale)
+    parked: Mutex<HashMap<String, u64>>,
+    /// Con el cierre ya encolado: no se reutilizan
+    closing: Mutex<HashSet<String>>,
+    turn: AtomicU64,
+}
+
+impl Parking {
+    /// Apunta la barra como escondida; None si ya lo estaba o se está cerrando
+    fn park(&self, label: &str) -> Option<u64> {
+        if self.closing.lock().unwrap().contains(label) {
+            return None;
+        }
+        let mut parked = self.parked.lock().unwrap();
+        if parked.contains_key(label) {
+            return None;
+        }
+        let turn = self.turn.fetch_add(1, Ordering::Relaxed) + 1;
+        parked.insert(label.to_string(), turn);
+        Some(turn)
+    }
+
+    /// Vuelve a hacer falta: true si estaba escondida (hay que mostrarla)
+    fn unpark(&self, label: &str) -> bool {
+        self.parked.lock().unwrap().remove(label).is_some()
+    }
+
+    /// Toca cerrarla si sigue escondida desde ese turno
+    fn take_for_closing(&self, label: &str, turn: u64) -> bool {
+        let mut parked = self.parked.lock().unwrap();
+        if parked.get(label) != Some(&turn) {
+            return false;
+        }
+        parked.remove(label);
+        self.closing.lock().unwrap().insert(label.to_string());
+        true
+    }
+
+    fn is_parked(&self, label: &str) -> bool {
+        self.parked.lock().unwrap().contains_key(label)
+    }
+
+    fn is_closing(&self, label: &str) -> bool {
+        self.closing.lock().unwrap().contains(label)
+    }
+
+    fn closed(&self, label: &str) {
+        self.closing.lock().unwrap().remove(label);
+    }
+}
+
 /// Franja reservada como appbar
 #[derive(Clone, Debug, PartialEq)]
 struct Reserved {
@@ -605,6 +670,9 @@ pub struct Taskbar {
     own_pid: u32,
     /// Capa de pantalla completa de cada barra (por su etiqueta)
     layers: Mutex<HashMap<String, Arc<WindowLayer>>>,
+    parking: Arc<Parking>,
+    /// Crear ventanas, de una en una: dos cambios seguidos no intentan crear la misma
+    creating: Mutex<()>,
     numbers: WinNumbers,
     file: PathBuf,
     restore_file: PathBuf,
@@ -639,6 +707,8 @@ pub fn start(app: AppHandle, helper: &Arc<Helper>, app_data: &Path, on_change: i
         helper: Arc::clone(helper),
         own_pid: std::process::id(),
         layers: Mutex::new(layers),
+        parking: Arc::default(),
+        creating: Mutex::new(()),
         numbers,
         file,
         restore_file,
@@ -683,7 +753,7 @@ impl Taskbar {
                     continue;
                 }
                 let mut inner = taskbar.inner.lock().unwrap();
-                taskbar.keep_windows_hidden(&mut inner, tick % GUARD_EVERY == 0);
+                taskbar.keep_windows_hidden(&mut inner, &monitors, tick % GUARD_EVERY == 0);
                 if taskbar.update_covered(&mut inner, &monitors) {
                     (taskbar.on_change)(taskbar.state_of(&inner));
                 }
@@ -830,15 +900,11 @@ impl Taskbar {
         inner.current = wanted.first().map(|(_, m)| m.id);
         inner.covered.retain(|label| wanted.iter().any(|(l, _)| l == label));
 
-        // Las que sobran (desactivada, sin "todos los monitores" o un monitor que ya no está)
+        // Las que sobran (desactivada, sin "todos los monitores" o un monitor que ya no está): se
+        // esconden y, si no vuelven a hacer falta, se cierran luego
         for (label, window) in self.app.webview_windows() {
             if is_bar(&label) && !wanted.iter().any(|(l, _)| *l == label) {
-                self.unreserve(inner, &label);
-                // Encolado detrás de quitar la reserva, que necesita la ventana
-                let w = window.clone();
-                let _ = window.run_on_main_thread(move || {
-                    let _ = w.destroy();
-                });
+                self.park(inner, &label, &window);
             }
         }
         if wanted.is_empty() {
@@ -859,10 +925,21 @@ impl Taskbar {
         for (label, monitor) in &wanted {
             // Las crea update/attach (sin el candado); si aún no está, ya se colocará
             let Some(window) = self.app.get_webview_window(label) else { continue };
+            if self.parking.is_closing(label) {
+                continue;
+            }
             placed = true;
+            let unparked = self.parking.unpark(label);
             self.reserve(inner, label, &window, monitor);
             let area = window_area(monitor, &inner.settings, inner.reserved.get(label));
             set_bounds(&window, area);
+            if unparked {
+                // Detrás de colocarla (la cola del hilo principal va en orden), sin quitar el foco
+                display::show_inactive(&window);
+                if let Some(layer) = self.layers.lock().unwrap().get(label) {
+                    layer.attach(window.clone());
+                }
+            }
             let w = window.clone();
             thread::spawn(move || {
                 thread::sleep(REAPPLY);
@@ -879,6 +956,7 @@ impl Taskbar {
     /// Las barras que faltan según los ajustes y los monitores de ahora. Sin el candado: crear una
     /// ventana espera al hilo principal
     fn ensure_windows(&self) {
+        let _one_at_a_time = self.creating.lock().unwrap();
         let settings = self.inner.lock().unwrap().settings.clone();
         for (label, _) in bars(&display::monitors(), &settings) {
             self.ensure_window(&label);
@@ -887,6 +965,14 @@ impl Taskbar {
 
     /// Crea la ventana de una barra si no existe. Nunca con el candado cogido
     fn ensure_window(&self, label: &str) -> Option<WebviewWindow> {
+        // Una que se está cerrando no sirve: se espera a que se vaya para crear otra con su nombre
+        if self.parking.is_closing(label) {
+            let deadline = Instant::now() + CLOSING_WAIT;
+            while self.app.get_webview_window(label).is_some() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+            }
+            self.parking.closed(label);
+        }
         if let Some(window) = self.app.get_webview_window(label) {
             return Some(window);
         }
@@ -923,6 +1009,45 @@ impl Taskbar {
                 None
             }
         }
+    }
+
+    /// Esconde una barra que sobra y encola su cierre para dentro de un rato
+    fn park(&self, inner: &mut Inner, label: &str, window: &WebviewWindow) {
+        let Some(turn) = self.parking.park(label) else { return };
+        self.unreserve(inner, label);
+        inner.covered.retain(|l| l != label);
+        // Encolado detrás de quitar la reserva, que necesita la ventana
+        let w = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            let _ = w.hide();
+        });
+        println!("[taskbar] {label} escondida; se cierra en {}s si no vuelve a hacer falta", PARK.as_secs());
+
+        let parking = Arc::clone(&self.parking);
+        let layer = self.layers.lock().unwrap().get(label).cloned();
+        // Escondida no hay nada que apartar de la pantalla completa; al volver se engancha otra vez
+        if let Some(layer) = &layer {
+            layer.detach();
+        }
+        let (label, window) = (label.to_string(), window.clone());
+        thread::spawn(move || {
+            thread::sleep(PARK);
+            if !parking.is_parked(&label) {
+                return;
+            }
+            let w = window.clone();
+            // La última palabra, en el hilo principal: si mientras tanto volvió a hacer falta, se queda
+            let _ = window.run_on_main_thread(move || {
+                if !parking.take_for_closing(&label, turn) {
+                    return;
+                }
+                if let Some(layer) = layer {
+                    layer.detach();
+                }
+                println!("[taskbar] {label} cerrada");
+                let _ = w.destroy();
+            });
+        });
     }
 
     // --- Reserva (appbar) ---
@@ -1021,7 +1146,7 @@ impl Taskbar {
 
     /// Cada medio segundo: el Explorador puede volver a mostrarla (al reiniciarse, al cambiar la
     /// ocultación automática desde Configuración de Windows...)
-    fn keep_windows_hidden(&self, inner: &mut Inner, remind: bool) {
+    fn keep_windows_hidden(&self, inner: &mut Inner, all: &[Monitor], remind: bool) {
         if inner.hidden_windows.is_none() {
             return;
         }
@@ -1039,8 +1164,7 @@ impl Taskbar {
             println!("[taskbar] bandeja sin usar: la barra de Windows se oculta otra vez");
             inner.hidden_hwnds.clear(); // fuerza a ocultarla ya
         }
-        let all = display::monitors();
-        let wanted = bars(&all, &inner.settings);
+        let wanted = bars(all, &inner.settings);
         let monitors: Vec<&Monitor> = wanted.iter().map(|(_, m)| m).collect();
         let current = windows_taskbars_on(&monitors);
         let changed = current != inner.hidden_hwnds;
