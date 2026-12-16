@@ -25,17 +25,20 @@ export function useVolumeWheel() {
     const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const hudTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-    useEffect(() => () => {
-        clearTimeout(flushTimer.current);
-        clearTimeout(hudTimer.current);
-    }, []);
-
+    // Solo usa refs: vale la de cualquier render
     const flush = () => {
         flushTimer.current = undefined;
         const delta = pending.current;
         pending.current = 0;
         if (delta) window.dockApi?.mediaCommand(`volume ${delta > 0 ? "+" : "-"}${Math.abs(delta)}`);
     };
+
+    useEffect(() => () => {
+        // Lo que quedaba por mandar se manda (la UI ya lo mostraba)
+        clearTimeout(flushTimer.current);
+        flush();
+        clearTimeout(hudTimer.current);
+    }, []);
 
     const onWheel = (e: WheelEvent) => {
         // deltaMode 1 = líneas (algunos ratones): ~33 px por línea

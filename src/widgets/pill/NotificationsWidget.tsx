@@ -6,7 +6,8 @@ import * as motion from "motion/react-client";
 import { Button } from "@heroui/react";
 import { PillContainer } from "@/components/PillContainer";
 import { AppAvatar } from "@/components/notification/AppAvatar";
-import { formatAgo, useAccent } from "@/components/notification/accent";
+import { useAccent } from "@/components/notification/accent";
+import { TimeAgo } from "@/components/TimeAgo";
 import { DND_OPTIONS, dndUntilLabel, endDnd, startDnd } from "@/lib/dnd";
 import { openNotificationApp } from "@/lib/notifications";
 import { useDndStore } from "@/stores/dnd.store";
@@ -50,7 +51,7 @@ function NotificationItem({ notification, inGroup = false }: { notification: Doc
                             {notification.source}
                         </span>
                     )}
-                    <span className="shrink-0 tabular-nums text-pill-fg/40">{formatAgo(notification.receivedAt)}</span>
+                    <span className="shrink-0 tabular-nums text-pill-fg/40"><TimeAgo at={notification.receivedAt} /></span>
                     {(notification.count ?? 1) > 1 && (
                         <span className="rounded-full bg-pill-fg/15 px-1.5 text-pill-fg/80">×{notification.count}</span>
                     )}
@@ -118,7 +119,7 @@ function NotificationGroup({ items, open, onToggle }: {
                     >
                         {items.length}
                     </span>
-                    <span className="shrink-0 tabular-nums text-pill-fg/40">{formatAgo(latest.receivedAt)}</span>
+                    <span className="shrink-0 tabular-nums text-pill-fg/40"><TimeAgo at={latest.receivedAt} /></span>
                     <ChevronDown className={`size-3.5 shrink-0 text-pill-fg/40 transition-transform ${open ? "rotate-180" : ""}`} />
                 </button>
                 <Button

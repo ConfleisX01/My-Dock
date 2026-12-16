@@ -48,7 +48,14 @@ function useBrightnessSender() {
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const pending = useRef<number | null>(null);
 
-    useEffect(() => () => clearTimeout(timer.current), []);
+    // Al cerrar la píldora en mitad de un arrastre, el último brillo también llega
+    useEffect(
+        () => () => {
+            clearTimeout(timer.current);
+            if (pending.current !== null) sendHue({ cmd: "brightness", value: pending.current });
+        },
+        []
+    );
 
     return (value: number) => {
         const target = Math.min(100, Math.max(1, Math.round(value)));

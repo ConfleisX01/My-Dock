@@ -14,7 +14,7 @@ const title = (icon: TrayIconInfo) => icon.tip.split("\n")[0].trim() || "Icono d
 function TrayButton({ icon, tip, onClick }: { icon: TrayIconInfo; tip: string; onClick: OnTrayClick }) {
     return (
         <div className="group relative flex">
-            <span className={`pointer-events-none absolute z-20 ${tip} max-w-64 whitespace-pre-line rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+            <span className={`pointer-events-none absolute z-20 ${tip} max-w-64 whitespace-pre-line rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200`}>
                 {icon.tip.trim() || title(icon)}
             </span>
             <button

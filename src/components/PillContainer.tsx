@@ -115,11 +115,16 @@ function useAutoClose(id: string, isOpen: boolean) {
 
         let hovering = hoveredNow(id);
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let focusTimer: ReturnType<typeof setTimeout> | undefined;
+        // Ya cerrada: un update que llegue tarde (p. ej. el del foco al pulsar para cerrarla) no
+        // debe dejar programado otro cierre, que cerraría la píldora al volver a abrirla
+        let disposed = false;
 
         const engaged = () => hovering || editingIn(id) || keyboardIn(id);
 
         // Reinicia la cuenta completa cada vez que se deja de usar
         const update = () => {
+            if (disposed) return;
             clearTimeout(timer);
             timer = undefined;
             const inUse = engaged();
@@ -151,7 +156,10 @@ function useAutoClose(id: string, isOpen: boolean) {
         };
 
         // Tras focusin/focusout, document.activeElement aún no se ha actualizado
-        const onFocusChange = () => setTimeout(update);
+        const onFocusChange = () => {
+            clearTimeout(focusTimer);
+            focusTimer = setTimeout(update);
+        };
 
         update();
 
@@ -164,7 +172,9 @@ function useAutoClose(id: string, isOpen: boolean) {
         window.addEventListener("blur", onFocusChange);
 
         return () => {
+            disposed = true;
             clearTimeout(timer);
+            clearTimeout(focusTimer);
             setEngaged(id, false);
             document.removeEventListener("pointerover", onPointerOver);
             document.documentElement.removeEventListener("mouseleave", onLeaveWindow);

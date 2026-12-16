@@ -43,7 +43,7 @@ function useMinute() {
 
 function Tip({ tip, children }: { tip: string; children: ReactNode }) {
     return (
-        <span className={`pointer-events-none absolute z-20 ${tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100`}>
+        <span className={`pointer-events-none absolute z-20 ${tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200`}>
             {children}
         </span>
     );
