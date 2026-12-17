@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { movesIslands } from "@/lib/observe";
+import { ISLAND_OBSERVER_OPTIONS, movesIslands } from "@/lib/observe";
 import type { FileDragEvent } from "@/types/taskbar";
 import type { OpenWindow } from "@/types/apps";
 
@@ -91,12 +91,7 @@ function reportHitRegions() {
         frame = requestAnimationFrame(report);
     };
 
-    new MutationObserver((records) => movesIslands(records) && schedule()).observe(document.body, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["class", "style"],
-    });
+    new MutationObserver((records) => movesIslands(records) && schedule()).observe(document.body, ISLAND_OBSERVER_OPTIONS);
     document.addEventListener("transitionend", schedule, true);
     document.addEventListener("animationend", schedule, true);
     document.addEventListener("scroll", schedule, true);

@@ -79,7 +79,7 @@ export function WindowPreviews({ windows, name, icon, vertical, position, style,
     return (
         <div data-interactive data-popover data-no-drag style={style} className={`absolute z-30 ${position}`}>
             <div
-                className={`pill-scope flex ${vertical ? "flex-col" : "flex-row"} items-center gap-1 rounded-2xl border border-(--pill-border) pill-surface p-1.5 text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl`}
+                className={`pill-scope relative flex ${vertical ? "flex-col" : "flex-row"} items-center gap-1 rounded-2xl border border-(--pill-border) pill-surface p-1.5 text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl`}
             >
                 {list.map((w) => {
                     const live = painted.includes(w.hwnd);

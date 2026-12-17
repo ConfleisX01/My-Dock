@@ -456,7 +456,7 @@ function BarMenu({ title, items }: { title: string; items: MenuItem[] }) {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.15 }}
-                className="pill-scope flex w-64 flex-col gap-0.5 rounded-2xl border border-(--pill-border) pill-surface p-1.5 text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl"
+                className="pill-scope relative flex w-64 flex-col gap-0.5 rounded-2xl border border-(--pill-border) pill-surface p-1.5 text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl"
             >
                 <p className="truncate px-2 pb-1 pt-0.5 text-[10px] font-medium uppercase tracking-wide opacity-50">{title}</p>
                 <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto" onWheel={(e) => e.stopPropagation()}>
@@ -1065,7 +1065,7 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         onPointerEnter={reveal}
                         className={`pointer-events-auto flex ${layout.handle}`}
                     >
-                        <span className={`${layout.handleBar} rounded-full border border-(--pill-border) pill-surface backdrop-blur-xl`} />
+                        <span className={`relative ${layout.handleBar} rounded-full border border-(--pill-border) pill-surface backdrop-blur-xl`} />
                     </motion.div>
                 )}
             </AnimatePresence>

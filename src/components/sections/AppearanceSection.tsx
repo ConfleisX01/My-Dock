@@ -1,10 +1,10 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { Bell, Check, Clock, Disc3, Monitor, Music, Paintbrush } from "lucide-react";
 import { Button } from "@heroui/react";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
 import { hexToHsl, hslToHex } from "@/lib/color";
-import { PRESETS, SYSTEM_PRESET_ID, systemTheme, type PillTheme } from "@/lib/themes";
+import { PRESETS, SYSTEM_PRESET_ID, glassStyle, systemTheme, type PillTheme } from "@/lib/themes";
 import { SectionHeader } from "./SectionHeader";
 import { ResetButton, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
@@ -28,11 +28,20 @@ function pillBackground(pill: PillTheme) {
     return `linear-gradient(135deg, ${base}, ${withAlpha(pill.gradient, pill.backgroundOpacity)})`;
 }
 
-const pillStyle = (pill: PillTheme, highlight = false) => ({
-    background: highlight ? withAlpha(pill.highlight, pill.highlightOpacity) : pillBackground(pill),
-    borderColor: withAlpha(pill.border, pill.borderOpacity),
-    color: pill.text,
-});
+function pillStyle(pill: PillTheme, highlight = false) {
+    const base = highlight ? withAlpha(pill.highlight, pill.highlightOpacity) : pillBackground(pill);
+    // Cristal: los mismos brillos, bordes de luz y sombras que en el dock (la luz, en reposo)
+    const glass = pill.material === "glass" ? glassStyle(pill) : null;
+    return {
+        background: glass ? `${glass.restLight}, ${glass.gloss}, ${base}` : base,
+        borderColor: withAlpha(pill.border, pill.borderOpacity),
+        color: pill.text,
+        boxShadow: glass?.shadow,
+        textShadow: glass?.textShadow,
+        // Borde de luz (clase glass-rim); "none" para no heredar el del tema actual
+        "--pill-rim": glass?.rim ?? "none",
+    } as CSSProperties;
+}
 
 // Segundo color propuesto al activar el degradado: el mismo fondo girado 40° en el círculo cromático
 function suggestGradient(background: string) {
@@ -51,16 +60,16 @@ function DockPreview({ pill, size = "sm" }: { pill: PillTheme; size?: "sm" | "lg
 
     return (
         <div className={`flex w-full items-center justify-between ${lg ? "gap-2" : "gap-1"}`}>
-            <div className={`flex items-center rounded-full border ${h} ${lg ? "gap-2 px-3.5 text-xs" : "gap-1 px-2 text-[8px]"}`} style={pillStyle(pill)}>
+            <div className={`glass-rim relative flex items-center rounded-full border ${h} ${lg ? "gap-2 px-3.5 text-xs" : "gap-1 px-2 text-[8px]"}`} style={pillStyle(pill)}>
                 <Clock className={icon} />
                 <span className="tabular-nums">12:30</span>
             </div>
             <div className={`flex items-center ${lg ? "gap-2" : "gap-1"}`}>
-                <div className={`flex items-center rounded-full border ${h} ${lg ? "gap-2 px-3.5 text-xs" : "gap-1 px-2 text-[8px]"}`} style={pillStyle(pill, true)}>
+                <div className={`glass-rim relative flex items-center rounded-full border ${h} ${lg ? "gap-2 px-3.5 text-xs" : "gap-1 px-2 text-[8px]"}`} style={pillStyle(pill, true)}>
                     <Music className={icon} />
                     {lg && <span>Reproduciendo</span>}
                 </div>
-                <div className={`relative flex aspect-square items-center justify-center rounded-full border ${h}`} style={pillStyle(pill)}>
+                <div className={`glass-rim relative flex aspect-square items-center justify-center rounded-full border ${h}`} style={pillStyle(pill)}>
                     <Bell className={icon} />
                     {/* Contador de notificaciones: muestra el acento */}
                     <span
@@ -169,6 +178,21 @@ function GradientField() {
     );
 }
 
+function MaterialField() {
+    const glass = useThemeStore((s) => s.pill.material === "glass");
+    const setPill = useThemeStore((s) => s.setPill);
+
+    return (
+        <SettingsRow label="Cristal líquido" hint="Bordes con brillo, reflejo y una luz que sigue al puntero sobre las píldoras">
+            <SettingsSwitch
+                label="Cristal líquido"
+                isSelected={glass}
+                onChange={(on) => setPill({ material: on ? "glass" : "solid" })}
+            />
+        </SettingsRow>
+    );
+}
+
 export function AppearanceSection() {
     const pill = useThemeStore((s) => s.pill);
     const presetId = useThemeStore((s) => s.presetId);
@@ -242,7 +266,12 @@ export function AppearanceSection() {
                     <Fragment key={f.color}>
                         <ColorField {...f} />
                         {/* Justo después del fondo, que es al que acompaña */}
-                        {f.color === "background" && <GradientField />}
+                        {f.color === "background" && (
+                            <>
+                                <GradientField />
+                                <MaterialField />
+                            </>
+                        )}
                     </Fragment>
                 ))}
             </SettingsGroup>

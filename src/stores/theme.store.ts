@@ -41,12 +41,14 @@ export const useThemeStore = create<ThemeState>()(
         {
             name: "my-dock:theme",
             storage: dockStorage,
-            // Temas guardados antes de existir un campo (p. ej. `accent`): se completa con el
-            // valor de su preset, o con el del tema por defecto si era personalizado
+            // Un preset sin tocar se toma tal como está definido ahora: si se mejora (p. ej. el
+            // cristal), quien lo usa lo recibe. Un tema personalizado (o el de Windows) conserva sus
+            // colores; los campos que no existían al guardarlo (p. ej. `material`) salen del tema
+            // por defecto
             merge: (persisted, current) => {
                 const p = (persisted ?? {}) as Partial<ThemeState>;
-                const base = PRESETS.find((preset) => preset.id === p.presetId)?.pill ?? DEFAULT_PRESET.pill;
-                return { ...current, ...p, pill: { ...base, ...p.pill } };
+                const preset = PRESETS.find((candidate) => candidate.id === p.presetId);
+                return { ...current, ...p, pill: preset ? preset.pill : { ...DEFAULT_PRESET.pill, ...p.pill } };
             },
         }
     )

@@ -67,7 +67,7 @@ export function TrayOverflow({ icons, position, style, onClick, onWindows }: {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.15 }}
-                className="pill-scope flex w-max flex-col gap-1 rounded-2xl border border-(--pill-border) pill-surface p-1.5 text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl"
+                className="pill-scope relative flex w-max flex-col gap-1 rounded-2xl border border-(--pill-border) pill-surface p-1.5 text-(--pill-fg) shadow-2xl shadow-black/40 backdrop-blur-xl"
             >
                 <p className="px-1.5 pt-0.5 text-[10px] font-medium uppercase tracking-wide opacity-50">Iconos ocultos</p>
                 {icons.length > 0 ? (

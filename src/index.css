@@ -46,10 +46,55 @@ body {
 }
 
 /* Fondo de las superficies del tema: color y, si el tema lo tiene, degradado encima.
-   Como utilidad de Tailwind (y no CSS suelto) para que otras clases bg-* puedan sustituirla */
+   Como utilidad de Tailwind (y no CSS suelto) para que otras clases bg-* puedan sustituirla.
+   Con el material de cristal (ver glassStyle en lib/themes.ts) lleva además brillos encima del
+   fondo (--pill-gloss), bordes de luz y sombra (--pill-glass-shadow) y sombra en el texto. Las
+   sombras van en --tw-inset-shadow: se suman a shadow-* y a los anillos de foco de Tailwind */
 @utility pill-surface {
+  /* Punto de luz del cristal: se declara aquí (y no en :root) para que use la posición del puntero
+     que useGlassLight pone en esta superficie. Con un tema sólido su intensidad es 0 */
+  --glass-light-layer: radial-gradient(circle 90px at var(--glass-x, 15%) var(--glass-y, -20%), rgb(255 255 255 / var(--glass-light, var(--pill-glass-light, 0))), transparent 70%);
   background-color: var(--pill-bg);
-  background-image: var(--pill-bg-image, none);
+  background-image: var(--glass-light-layer), var(--pill-gloss, none), var(--pill-bg-image, none);
+  --tw-inset-shadow: var(--pill-glass-shadow, 0 0 #0000);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
+  text-shadow: var(--pill-text-shadow, none);
+}
+
+/* Píldora resaltada (p. ej. música sonando): el color de resaltado con el mismo acabado */
+@utility pill-highlight {
+  /* Punto de luz del cristal: se declara aquí (y no en :root) para que use la posición del puntero
+     que useGlassLight pone en esta superficie. Con un tema sólido su intensidad es 0 */
+  --glass-light-layer: radial-gradient(circle 90px at var(--glass-x, 15%) var(--glass-y, -20%), rgb(255 255 255 / var(--glass-light, var(--pill-glass-light, 0))), transparent 70%);
+  background-color: var(--pill-highlight);
+  background-image: var(--glass-light-layer), var(--pill-gloss, none);
+  --tw-inset-shadow: var(--pill-glass-shadow, 0 0 #0000);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
+  text-shadow: var(--pill-text-shadow, none);
+}
+
+/* Luz del cristal: cada superficie usa las suyas. Sin herencia, moverla al pasar el puntero no
+   obliga a recalcular el estilo de todo lo que hay dentro */
+@property --glass-x { syntax: "*"; inherits: false; }
+@property --glass-y { syntax: "*"; inherits: false; }
+@property --glass-light { syntax: "*"; inherits: false; }
+@property --glass-light-layer { syntax: "*"; inherits: false; }
+
+/* Cristal líquido: borde de luz con degradado (muy brillante en dos esquinas opuestas, tenue en los
+   lados). Un anillo de 1 px por dentro del borde: el pseudoelemento cubre la superficie y la
+   máscara deja solo su contorno, así sigue el redondeo (también mientras se anima). Las superficies
+   tienen posición propia; glass-rim sirve para las vistas previas de Configuración */
+.pill-surface::before,
+.pill-highlight::before,
+.glass-rim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--pill-rim, none);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
 }
 
 /* Dentro de una píldora (o de algo que abre en un portal), los componentes de HeroUI toman

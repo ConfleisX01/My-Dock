@@ -51,6 +51,9 @@ const AWAY: Record<OthersEffect, typeof NORMAL> = {
 };
 const fade = { type: "tween", duration: 0.25, ease: "easeOut" } as const;
 
+// Luz y brillos del cristal (vacíos con un tema sólido), sin el degradado del tema
+const GLASS_LAYERS = "var(--glass-light-layer, none), var(--pill-gloss, none)";
+
 const mix = (color: string, amount: number, base: string) => `color-mix(in srgb, ${color} ${amount}%, ${base})`;
 
 // Variables y colores de una píldora con color propio. Solo colores de fondo y borde (no
@@ -60,13 +63,14 @@ function tintStyle(tint: string, highlight: boolean, isOpen: boolean): Record<st
         "--pill-accent": tint,
         "--pill-on-accent": onColor(tint),
     };
-    // Sin el degradado del tema: taparía el color de fondo teñido
+    // Sin el degradado del tema (taparía el color de fondo teñido), pero con los brillos del
+    // cristal si el tema los tiene (son translúcidos)
     if (isOpen) {
-        style.backgroundImage = "none";
+        style.backgroundImage = GLASS_LAYERS;
         style.backgroundColor = mix(tint, 18, "var(--pill-bg)");
         style.borderColor = mix(tint, 35, "var(--pill-border)");
     } else if (highlight) {
-        style.backgroundImage = "none";
+        style.backgroundImage = GLASS_LAYERS;
         style.backgroundColor = mix(tint, 30, "var(--pill-bg)");
         style.borderColor = mix(tint, 45, "var(--pill-border)");
     }
@@ -317,7 +321,7 @@ export function PillContainer({
                     transition={{ layout: spring, default: fade }}
                     style={{ borderRadius: isOpen ? 20 : 100, ...(tint ? tintStyle(tint, highlight, isOpen) : {}) }}
                     className={`pill-scope relative flex items-center border border-(--pill-border) text-(--pill-fg) cursor-pointer overflow-hidden outline-none transition-[color,background-color,border-color,box-shadow] duration-500 focus-visible:ring-2 focus-visible:ring-pill-accent focus-visible:ring-offset-2 focus-visible:ring-offset-transparent ${
-                        highlight ? "bg-(--pill-highlight)" : "pill-surface"
+                        highlight ? "pill-highlight" : "pill-surface"
                     } ${shape} ${className}`}
                 >
                     <motion.div layout="position" className="flex items-center gap-2">

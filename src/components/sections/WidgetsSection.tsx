@@ -46,7 +46,7 @@ function LayoutPreview({ items }: { items: PillLayoutItem[] }) {
                     <span
                         key={i.id}
                         title={META[i.id]?.label}
-                        className="flex size-7 items-center justify-center rounded-full border border-(--pill-border) pill-surface text-(--pill-fg)"
+                        className="relative flex size-7 items-center justify-center rounded-full border border-(--pill-border) pill-surface text-(--pill-fg)"
                     >
                         <Icon className="size-3.5" />
                     </span>

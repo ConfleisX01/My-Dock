@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { luminance, mixHex, onColor } from "@/lib/color";
-import type { PillTheme } from "@/lib/themes";
+import { glassStyle, type PillTheme } from "@/lib/themes";
+import { useGlassLight } from "@/hooks/useGlassLight";
 import { useThemeStore } from "@/stores/theme.store";
 
 const withAlpha = (hex: string, opacity: number) =>
@@ -53,5 +54,14 @@ export function useThemeVars() {
         root.setProperty("--pill-on-accent", onAccent);
         root.setProperty("--accent", pill.accent);
         root.setProperty("--accent-foreground", onAccent);
+        // Cristal líquido: brillos, bordes de luz y sombra del texto (vacíos con un tema sólido)
+        const glass = pill.material === "glass" ? glassStyle(pill) : null;
+        root.setProperty("--pill-gloss", glass?.gloss ?? "none");
+        root.setProperty("--pill-rim", glass?.rim ?? "none");
+        root.setProperty("--pill-glass-light", String(glass?.lightAlpha ?? 0));
+        root.setProperty("--pill-glass-shadow", glass?.shadow ?? "0 0 #0000");
+        root.setProperty("--pill-text-shadow", glass?.textShadow ?? "none");
     }, [pill]);
+
+    useGlassLight(pill.material === "glass");
 }
