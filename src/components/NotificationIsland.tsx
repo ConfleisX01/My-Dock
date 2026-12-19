@@ -8,7 +8,7 @@ import { IslandSurface } from "@/components/notification/IslandSurface";
 import { useAccent } from "@/components/notification/accent";
 import { TimeAgo } from "@/components/TimeAgo";
 import { OBSERVE_SKIP } from "@/lib/observe";
-import { openNotificationApp } from "@/lib/notifications";
+import { canOpenNotification, openNotificationApp } from "@/lib/notifications";
 import { useNotificationMetaStore } from "@/stores/notification-meta.store";
 import { useNotificationStore } from "@/stores/notification.store";
 import { useSettingsStore, type NotificationEffect } from "@/stores/settings.store";
@@ -436,7 +436,7 @@ function ExpandedView({ notification, icon, accent, sticky, total, queued, onDis
 }) {
     // Evita que los clics en los botones colapsen la isla
     const stop = (e: MouseEvent) => e.stopPropagation();
-    const canOpen = !!notification.appId;
+    const canOpen = canOpenNotification(notification);
 
     return (
         <div className="flex flex-col gap-3 p-4">

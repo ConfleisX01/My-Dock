@@ -18,6 +18,8 @@ export interface DockNotification {
     origin?: NotificationOrigin;
     appId?: string; // AppUserModelId de Windows: icono y abrir la app
     windowsIds?: string[]; // ids en el centro de notificaciones de Windows (varias si se agruparon)
+    // Recibido del teléfono: lo que se abre (null = la carpeta), o se muestra en su carpeta con `reveal`
+    share?: { id: string | null; reveal?: boolean; image?: boolean };
 }
 
 // Cómo trata el dock las notificaciones de una app

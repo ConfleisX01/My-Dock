@@ -7,7 +7,8 @@
 //!
 //! Además lleva el store de ajustes (store.rs) para que la UI arranque con los ajustes reales y
 //! el helper .NET (helper.rs) con los módulos portados: multimedia (media.rs), notificaciones
-//! (notifications.rs, más el servidor de la red local en remote.rs), la barra de apps (apps.rs) y
+//! (notifications.rs, más el servidor de la red local en remote.rs, que también comparte imágenes
+//! con el teléfono: share.rs), la barra de apps (apps.rs) y
 //! el historial del portapapeles (clipboard.rs). También una sola instancia con relevo en
 //! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
 //! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
@@ -24,12 +25,16 @@ mod display;
 mod game_mode;
 mod games;
 mod helper;
+mod http_shortcuts;
 mod hue;
 mod media;
+mod multipart;
 mod notifications;
 mod open_with;
 mod paths;
 mod remote;
+mod share;
+mod share_text;
 mod shortcuts;
 mod single_instance;
 mod store;
@@ -50,6 +55,7 @@ use games::Games;
 use helper::Helper;
 use hue::Hue;
 use remote::Remote;
+use share::{Share, Target};
 use media::Media;
 use notifications::WindowsNotifications;
 use shortcuts::Shortcuts;
@@ -243,6 +249,128 @@ async fn remote_allow_firewall(app: AppHandle) -> Value {
     })
     .await
     .unwrap_or_else(|_| json!({ "ok": false, "error": "No se pudo crear la regla", "info": null }))
+}
+
+// Compartir archivos con el teléfono (share.rs). Los diálogos de Windows esperan a que el usuario
+// elija: comandos asíncronos
+
+fn share_module(app: &AppHandle) -> Arc<Share> {
+    Arc::clone(&app.state::<Arc<Share>>())
+}
+
+/// { settings, folder, defaultFolder, filesFolder, defaultFilesFolder, offered, received }
+#[tauri::command]
+async fn share_get(app: AppHandle) -> Value {
+    share_module(&app).state()
+}
+
+#[tauri::command]
+async fn share_set(app: AppHandle, patch: Value) -> Value {
+    share_module(&app).update(&patch)
+}
+
+/// Carpeta donde se guarda lo que llega del teléfono: `target` "images" o "files" (el resto)
+#[tauri::command]
+async fn share_pick_folder(app: AppHandle, window: WebviewWindow, target: Option<String>) -> Value {
+    let share = share_module(&app);
+    let target = Target::from_name(target.as_deref());
+    let title = match target {
+        Target::Images => "Carpeta para las imágenes del teléfono",
+        Target::Files => "Carpeta para los archivos del teléfono",
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title(title)
+        .set_directory(share.folder(target))
+        .set_parent(&window)
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder);
+        });
+    match rx.await.ok().flatten().map(|folder| folder.into_path()) {
+        Some(Ok(folder)) => share.set_folder(target, &folder),
+        _ => share.state(),
+    }
+}
+
+/// Archivos de la PC para el teléfono. { added, skipped, state }
+#[tauri::command]
+async fn share_add_files(app: AppHandle, window: WebviewWindow) -> Value {
+    let share = share_module(&app);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Archivos para el teléfono")
+        .set_parent(&window)
+        .pick_files(move |files| {
+            let _ = tx.send(files);
+        });
+    let paths: Vec<PathBuf> = rx.await.ok().flatten().unwrap_or_default().into_iter().filter_map(|f| f.into_path().ok()).collect();
+    let (added, skipped) = tauri::async_runtime::spawn_blocking({
+        let share = Arc::clone(&share);
+        move || share.offer(&paths)
+    })
+    .await
+    .unwrap_or((0, 0));
+    json!({ "ok": true, "added": added, "skipped": skipped, "state": share.state() })
+}
+
+/// Lo que haya en el portapapeles (una captura o archivos copiados), para el teléfono.
+/// `label`: nombre para una captura. { ok, added, error?, state }
+#[tauri::command]
+async fn share_add_clipboard(app: AppHandle, label: String) -> Value {
+    let share = share_module(&app);
+    let result = tauri::async_runtime::spawn_blocking({
+        let share = Arc::clone(&share);
+        move || share.offer_clipboard(&label)
+    })
+    .await
+    .unwrap_or_else(|_| Err("No se pudo leer el portapapeles".into()));
+    match result {
+        Ok(added) => json!({ "ok": true, "added": added, "state": share.state() }),
+        Err(error) => json!({ "ok": false, "added": 0, "error": error, "state": share.state() }),
+    }
+}
+
+/// Deja de ofrecer un archivo al teléfono (todos con null)
+#[tauri::command]
+async fn share_remove(app: AppHandle, id: Option<String>) -> Value {
+    share_module(&app).remove(id.as_deref())
+}
+
+/// Abre un archivo (o lo muestra en su carpeta con `reveal`); sin id, la carpeta de lo recibido
+/// (`target` "images" o "files"). Solo ids que conoce share.rs, nunca una ruta de la UI. Un
+/// programa o script nunca se ejecuta desde aquí: se muestra en su carpeta
+#[tauri::command]
+async fn share_open(app: AppHandle, id: Option<String>, reveal: bool, target: Option<String>) -> bool {
+    let share = share_module(&app);
+    let result = match id {
+        Some(id) => match share.path_of(&id) {
+            Some(path) if reveal || share::is_program(&path) => tauri_plugin_opener::reveal_item_in_dir(path),
+            Some(path) => tauri_plugin_opener::open_path(path, None::<&str>),
+            None => return false,
+        },
+        None => {
+            let folder = share.folder(Target::from_name(target.as_deref()));
+            let _ = std::fs::create_dir_all(&folder);
+            tauri_plugin_opener::open_path(folder, None::<&str>)
+        }
+    };
+    result.is_ok()
+}
+
+/// Miniatura para Configuración: http://dockshare.localhost/<id>
+fn share_preview_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
+    let id = path.trim_start_matches('/');
+    match app.try_state::<Arc<Share>>().and_then(|share| share.preview(id)) {
+        Some(preview) => Response::builder()
+            .header(header::CONTENT_TYPE, preview.1)
+            .header(header::CACHE_CONTROL, "max-age=3600")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(preview.0.clone())
+            .unwrap(),
+        None => Response::builder().status(404).body(Vec::new()).unwrap(),
+    }
 }
 
 /// Solo se abren apps que el propio helper ha reportado (nunca una ruta arbitraria de la UI)
@@ -908,6 +1036,12 @@ pub fn run() {
             let path = request.uri().path().to_string();
             std::thread::spawn(move || responder.respond(cover_response(&app, &path)));
         })
+        // Miniaturas de las imágenes compartidas con el teléfono (decodificarlas lleva su tiempo)
+        .register_asynchronous_uri_scheme_protocol(share::SCHEME, |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || responder.respond(share_preview_response(&app, &path)));
+        })
         // La UI lee los ajustes con un XHR síncrono a http://dockstore.localhost/ antes de arrancar
         .register_uri_scheme_protocol("dockstore", |ctx, _request| {
             let body = ctx
@@ -937,6 +1071,13 @@ pub fn run() {
             remote_info,
             remote_regenerate_token,
             remote_allow_firewall,
+            share_get,
+            share_set,
+            share_pick_folder,
+            share_add_files,
+            share_add_clipboard,
+            share_remove,
+            share_open,
             open_app,
             open_settings,
             register_helper_identity,
@@ -1034,8 +1175,22 @@ pub fn run() {
             single_instance::watch_takeover(app.handle().clone());
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
+            // Lo que llega del teléfono: por defecto, las imágenes en Imágenes\My Dock y el resto en
+            // Descargas\My Dock
+            let pictures = app.path().picture_dir().unwrap_or_else(|_| app_data.clone());
+            let downloads = app.path().download_dir().unwrap_or_else(|_| app_data.clone());
+            let (changed, notify) = (app.handle().clone(), app.handle().clone());
+            let share = Share::new(
+                &app_data,
+                share::Folders { images: pictures.join("My Dock"), files: downloads.join("My Dock") },
+                move |state| {
+                    let _ = changed.emit_to(DOCK, "dock:share", state);
+                },
+                move |n| notifications::push(&notify, &n),
+            );
             let handle = app.handle().clone();
-            app.manage(remote::start(&app_data, move |n| notifications::push(&handle, &n)));
+            app.manage(remote::start(&app_data, Arc::clone(&share), move |n| notifications::push(&handle, &n)));
+            app.manage(share);
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             app.manage(WindowListUsers::default());

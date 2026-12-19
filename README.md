@@ -27,9 +27,9 @@ Dock de islas para Windows hecho con [Tauri 2](https://v2.tauri.app/) + React: p
 | `npm run dist:tauri` | Genera el instalador NSIS en `src-tauri\target\release\bundle\nsis` |
 | `npm run build` | Comprueba los tipos y compila la UI en `dist/` |
 | `npm run lint` | ESLint |
-| `npm run bits -- SplitText Aurora` | Copia componentes de [React Bits](https://reactbits.dev) en `src/components/react-bits/` e instala sus dependencias (variante TS + Tailwind por defecto; `--dry-run` para ver qué haría) |
 | `cd src-tauri; cargo test --lib` | Pruebas del backend (las marcadas `#[ignore]` leen el sistema real) |
 | `helper/build.ps1` | Compila el helper .NET en `helper/bin` (necesario antes de `dist:tauri`) |
+| `npm run bits -- SplitText Aurora` | Copia componentes de [React Bits](https://reactbits.dev) en `src/components/react-bits/` e instala sus dependencias (variante TS + Tailwind por defecto; `--dry-run` para ver qué haría) |
 
 ## Puesta en marcha
 
@@ -146,18 +146,77 @@ Otras ayudas:
 - `.\helper\send-test-toast.ps1 -Title "Hola" -Message "Prueba"` envía una notificación de Windows de prueba (en Windows PowerShell 5.1).
 - Cada módulo se puede ejecutar suelto para ver su salida: `helper\bin\NotificationHelper.exe --media` (también `--window`, `--apps`, `--clipboard`; sin argumentos, notificaciones). En modo suelto las órdenes van sin prefijo (`toggle`, `next`…) y el código de salida 2 significa permiso denegado.
 
-## Avisos desde el teléfono (red local)
+## El teléfono en la red local: archivos, textos y avisos
 
-El dock abre un servidor en el puerto `47200` que acepta avisos de la red local: `POST /notify` con `Authorization: Bearer <token>` y un JSON `{ "title", "message", "source", "variant" }` (desde la propia PC no hace falta el token). En `GET /` sirve una página para enviarlos a mano desde el teléfono.
+El dock abre un servidor en el puerto `47200` para el teléfono (que tiene que estar en la misma red Wi-Fi). En `GET /` sirve una página con tres pestañas, **Archivos**, **Texto** y **Aviso**. Todo se configura en *Configuración › Teléfono*:
 
-Todo se configura en *Configuración › Notificaciones › Avisos desde el teléfono*:
-
-- **Estado del servidor** con la IP de la PC, o el motivo si no pudo abrir el puerto (por ejemplo, porque otro programa lo está usando).
+- **Conexión:** el estado del servidor con la IP de la PC (o el motivo si no pudo abrir el puerto), la regla del firewall y un **código QR** con la página y el token. Se escanea con la cámara del teléfono y el token queda guardado en él. También están la URL y el token para copiarlos, y un botón para cambiar el token.
 - **Firewall de Windows:** sin una regla de entrada, Windows bloquea lo que llega del teléfono. *Permitir* crea la regla `My Dock - notificaciones del telefono` (TCP 47200, solo redes privadas) con `netsh`, y Windows pide permiso de administrador. Si tu red figura como pública, cámbiala a privada en la configuración de Windows.
-- **Código QR** con la página y el token: se escanea con la cámara del teléfono, que tiene que estar en la misma red Wi-Fi. También están la URL y el token para copiarlos, y un botón para cambiar el token.
-- **Reenvío automático:** con *Enlace Móvil* los avisos del teléfono pasan por el centro de notificaciones de Windows y el dock los muestra sin usar este servidor. En Android también vale una app de automatización (MacroDroid, Tasker…) con «Notificación recibida» → «Petición HTTP»; la sección muestra los datos que hay que copiar.
 
 El token se guarda en `remote-notifications.json` dentro de la carpeta de datos del dock.
+
+### Compartir con el teléfono
+
+Viene desactivado: se activa en *Configuración › Teléfono › Compartir con el teléfono*. Ese interruptor abre los archivos, los textos, los enlaces y el portapapeles; los avisos van aparte.
+
+#### Archivos
+
+- **Del teléfono a la PC:** en la pestaña *Archivos*, *Elegir archivos* sube uno o varios de cualquier tipo, con su progreso. Las imágenes van a `Imágenes\My Dock` y el resto a `Descargas\My Dock` (las dos carpetas se pueden cambiar). Lo que llega junto se avisa en una sola notificación; un clic abre el archivo o, si son varios, muestra el último en su carpeta.
+- **De la PC al teléfono:** en *Para el teléfono*, *Añadir…* elige archivos de la PC y *Pegar* ofrece lo que haya en el portapapeles (una captura o archivos copiados en el Explorador). Aparecen en la pestaña *Archivos* del teléfono: las imágenes se ven y se descargan, el resto se descarga al tocarlo. Los archivos no se copian ni se mueven: quitarlos de la lista no los borra.
+- **Seguridad:**
+  - Las imágenes se reconocen por su contenido, no por el nombre.
+  - El resto conserva su extensión y llega marcado como **descargado de internet** (`Zone.Identifier`, como los navegadores): Windows avisa antes de abrirlo y Office lo abre en vista protegida.
+  - Los **programas y scripts** (`.exe`, `.msi`, `.bat`, `.ps1`, `.lnk`…) se rechazan, salvo que se permitan en los ajustes; abrirlos desde el dock solo los muestra en su carpeta.
+  - Al teléfono, lo que no es imagen, audio, vídeo o texto le llega siempre como descarga, y nada se abre con el origen de la página (`Content-Security-Policy: sandbox`).
+- **Ajustes:** las dos carpetas, el tamaño máximo por archivo (25 MB a 2 GB), aceptar programas, avisar al recibir, copiar al portapapeles lo último recibido (una imagen se pega como imagen; otro archivo, en el Explorador o en un chat) y cuánto tiempo siguen disponibles en el teléfono los de la PC (1 hora a siempre). Se guardan en `remote-share.json`.
+
+#### Textos, enlaces y portapapeles
+
+En la pestaña *Texto* de la página:
+
+- **Copiar en la PC:** el texto queda en el portapapeles de la PC (y en el historial del dock), listo para `Ctrl+V`. El aviso dice qué llegó («Enlace de youtube.com», «Texto de 120 caracteres»), nunca el texto, porque el historial de avisos se guarda en disco.
+- **Abrir en la PC:** abre en el navegador de la PC el primer enlace `http(s)` del texto («Mira esto: https://…» también vale). Otros esquemas (`file:`, `javascript:`…) se rechazan.
+- **Portapapeles de la PC:** *Traer lo copiado* muestra el texto o la imagen que tengas copiados en la PC, con *Copiar*, *Abrir enlace* o *Descargar*. Viene **apagado**, y lo que una app pidió no guardar (gestores de contraseñas: los formatos `ExcludeClipboardContentFromMonitorProcessing` y `CanIncludeInClipboardHistory`) nunca se entrega.
+
+Cada parte tiene su interruptor en *Configuración › Teléfono › Textos y enlaces* (recibir textos y abrir enlaces vienen encendidos; leer el portapapeles, apagado).
+
+#### Desde el menú Compartir de Android
+
+Con la app gratuita [HTTP Shortcuts](https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts), My Dock aparece al compartir desde cualquier app, sin abrir la página:
+
+| Atajo | Qué hace |
+|---|---|
+| Enviar a la PC | Al compartir fotos o cualquier archivo: los envía todos en una sola petición («✓ 3 archivos enviados a la PC») |
+| Copiar en la PC | Al compartir un enlace o un texto (p. ej. desde Chrome): lo copia en la PC |
+| Abrir en la PC | Al compartir un enlace: lo abre en el navegador de la PC |
+| Portapapeles de la PC | Se abre desde la app o la pantalla de inicio: copia en el teléfono el texto copiado en la PC |
+
+Los atajos se importan ya configurados (dirección y token) con el QR de *Configuración › Teléfono › Desde el menú Compartir* o con *Añadir los atajos* en la página del teléfono, que abren `https://http-shortcuts.rmy.ch/import?url=…`. Las respuestas salen en un aviso. Los textos llegan por una variable global de HTTP Shortcuts marcada para recibir lo compartido; abiertos a mano, «Copiar» y «Abrir» piden el texto. Si cambias el token o la IP de la PC (o tenías solo «Enviar a la PC»), se vuelven a importar y se actualizan los mismos atajos.
+
+#### Rutas
+
+Todas con el token, **también desde la propia PC**: así una web abierta en la PC no puede escribir en las carpetas ni en el portapapeles.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /share` | `{ enabled, maxBytes, items, texts, blocked }`: lo que ofrece la PC, qué partes de *Texto* están activas y las extensiones que rechaza |
+| `POST /share/upload` | Sube archivos: uno con el cuerpo en bruto (el nombre en `X-File-Name`, con `encodeURIComponent`) o varios como `multipart/form-data` (cada parte con `filename`, como `curl -F`) |
+| `GET /share/file/<id>` | Uno de los ofrecidos; `?thumb=1` da la miniatura de una imagen y `?download=1` lo descarga con su nombre |
+| `POST /share/copy` | El cuerpo (texto UTF-8, hasta 256 KB) al portapapeles de la PC |
+| `POST /share/open` | Abre en el navegador de la PC el primer enlace `http(s)` del cuerpo |
+| `GET /share/clipboard` | Lo copiado en la PC: `{ kind: "text", text }`, `{ kind: "image", width, height }`, `{ kind: "private" }` o `{ kind: "empty" }` |
+| `GET /share/clipboard.png` | La imagen copiada en la PC |
+| `GET /share/http-shortcuts.zip` | Los atajos de HTTP Shortcuts con la dirección que usó el teléfono y el token ([http_shortcuts.rs](src-tauri/src/http_shortcuts.rs)) |
+
+Con `?reply=text` responden una línea de texto en vez de JSON (lo que muestra el aviso de HTTP Shortcuts); `/share/clipboard?reply=text` responde el texto copiado tal cual.
+
+Una imagen se reconoce por sus primeros bytes (JPEG, PNG, GIF, WebP, BMP, HEIC o AVIF) y su extensión sale de ahí, no del nombre que manda el teléfono; el resto conserva la suya si es razonable (letras y números, hasta 16). El nombre se limpia (sin carpetas, caracteres inválidos, flujos de NTFS ni nombres reservados de Windows) y no pisa nada: si ya existe, se guarda como `foto (1).jpg`. Al teléfono solo se le dan ids, nunca rutas. El código está en [share.rs](src-tauri/src/share.rs) (archivos), [share_text.rs](src-tauri/src/share_text.rs) (textos, enlaces y portapapeles) y la página en [remote-page.html](src-tauri/src/remote-page.html).
+
+### Avisos
+
+`POST /notify` con `Authorization: Bearer <token>` y un JSON `{ "title", "message", "source", "variant" }` (desde la propia PC no hace falta el token). La pestaña *Aviso* de la página los envía a mano.
+
+Para el **reenvío automático**: con *Enlace Móvil* los avisos del teléfono pasan por el centro de notificaciones de Windows y el dock los muestra sin usar este servidor. En Android también vale una app de automatización (MacroDroid, Tasker…) con «Notificación recibida» → «Petición HTTP»; *Configuración › Teléfono* muestra los datos que hay que copiar.
 
 ## Apps por probar (desde el teléfono, fuera de casa)
 

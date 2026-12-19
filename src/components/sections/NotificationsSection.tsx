@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import {
     BellRing, CheckCircle2, Clock3, FileAudio, Flag, Layers, ListChecks, LoaderCircle, MessageSquare, Moon, Play, RefreshCcw, Repeat2, Settings2,
-    ShieldAlert, Sparkles, Trash2, Upload, Volume2, XCircle,
+    ShieldAlert, Smartphone, Sparkles, Trash2, Upload, Volume2, XCircle,
 } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { AppAvatar } from "@/components/notification/AppAvatar";
@@ -12,11 +12,11 @@ import { playNotificationSound } from "@/lib/sound";
 import { useDndStore } from "@/stores/dnd.store";
 import { useNotificationMetaStore } from "@/stores/notification-meta.store";
 import { useNotificationStore, type KnownApp } from "@/stores/notification.store";
+import { useScreenPanelStore } from "@/stores/screen-panel.store";
 import { DEFAULT_NOTIFICATIONS, useSettingsStore, type NotificationEffect } from "@/stores/settings.store";
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import type { AppRuleLevel, NotificationsStatus } from "@/types/notification";
-import { PhoneNotifications } from "./PhoneNotifications";
 import { SectionHeader } from "./SectionHeader";
 import { ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
@@ -456,7 +456,14 @@ export function NotificationsSection() {
                 </SettingsRow>
             </SettingsGroup>
 
-            <PhoneNotifications />
+            {/* La conexión (QR, token, firewall) es la misma que la de los archivos: está en Teléfono */}
+            <SettingsGroup title="Avisos desde el teléfono">
+                <SettingsRow label="Enviar avisos desde el teléfono" hint="El QR, el token y cómo automatizarlo están en Teléfono" icon={Smartphone}>
+                    <Button size="sm" variant="ghost" onPress={() => useScreenPanelStore.getState().setSection("phone")} className="h-7 px-3 text-xs">
+                        Abrir
+                    </Button>
+                </SettingsRow>
+            </SettingsGroup>
 
             <WindowsReplacement />
 
