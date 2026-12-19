@@ -27,6 +27,7 @@ Dock de islas para Windows hecho con [Tauri 2](https://v2.tauri.app/) + React: p
 | `npm run dist:tauri` | Genera el instalador NSIS en `src-tauri\target\release\bundle\nsis` |
 | `npm run build` | Comprueba los tipos y compila la UI en `dist/` |
 | `npm run lint` | ESLint |
+| `npm run bits -- SplitText Aurora` | Copia componentes de [React Bits](https://reactbits.dev) en `src/components/react-bits/` e instala sus dependencias (variante TS + Tailwind por defecto; `--dry-run` para ver qué haría) |
 | `cd src-tauri; cargo test --lib` | Pruebas del backend (las marcadas `#[ignore]` leen el sistema real) |
 | `helper/build.ps1` | Compila el helper .NET en `helper/bin` (necesario antes de `dist:tauri`) |
 

@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "desktop:tauri": "tauri dev",
-    "dist:tauri": "tauri build --config src-tauri/tauri.bundle.conf.json"
+    "dist:tauri": "tauri build --config src-tauri/tauri.bundle.conf.json",
+    "bits": "node scripts/react-bits.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
