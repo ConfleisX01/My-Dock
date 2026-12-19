@@ -15,18 +15,38 @@
 //! Windows, se queda encima de las ventanas normales y solo se aparta de una ventana en pantalla
 //! completa que la tape (un juego o un vídeo en su monitor).
 //!
-//! El dock sobrevive a Win+D por ir siempre encima y fuera de la barra de tareas.
+//! "Mostrar escritorio" (Win+D, o la esquina de la barra): Windows minimiza lo que se puede
+//! minimizar (el dock y la barra no tienen botón de minimizar) y sube el escritorio por encima de
+//! todo, también de lo que va siempre encima. Cuando el escritorio pasa al frente, la ventana se
+//! vuelve a subir a mano por encima de él (y, si Windows llegó a minimizarla, se restaura). Ir
+//! siempre encima no basta: tao no hace nada si cree que ya lo está.
 
 use crate::display::Rect;
 use crate::helper::Helper;
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GW_HWNDPREV, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongW, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos, ShowWindow, WS_EX_TOPMOST,
+};
 
-/// Escritorio y barra de tareas: con ellos activos el dock vuelve a estar encima
-const SHELL_CLASSES: [&str; 4] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+/// El escritorio: activo, la ventana vuelve a subirse por encima de él (ver arriba)
+const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
+
+/// Barra de tareas de Windows: con ella activa la ventana vuelve a estar encima
+const TASKBAR_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+
+/// Explorer puede terminar de subir el escritorio después de activarlo, y el aviso del helper
+/// llega con algo de retraso: tras subirse encima de él, se repite un par de veces
+const REASSERT_AFTER: [Duration; 2] = [Duration::from_millis(150), Duration::from_millis(600)];
+
+/// Ventanas que se miran por encima de la propia para saber si el escritorio la tapa
+const MAX_ABOVE: usize = 64;
 
 /// Interfaz pasajera del sistema (Alt+Tab, vista de tareas, menú Inicio, búsqueda...): no cambia
 /// nada, para que el dock no parpadee mientras cambias de ventana
@@ -97,6 +117,8 @@ enum Decision {
     Behind(isize),
     /// Otra vez siempre encima
     Front,
+    /// El escritorio pasó al frente (este hwnd): subirse encima de él, aunque ya se fuera siempre encima
+    AboveDesktop(isize),
     /// Nada que cambiar (o estado de paso: llegará otro evento enseguida)
     Keep,
 }
@@ -116,13 +138,24 @@ struct State {
     foreground: Option<Foreground>,
     /// hwnd de la ventana detrás de la que está el dock (None = encima de todo)
     behind_of: Option<isize>,
+    /// Escritorio por encima del que ya se subió mientras sigue activo (los cambios de las islas
+    /// no lo repiten)
+    above_desktop: Option<isize>,
+}
+
+fn is_desktop(fg: &Foreground) -> bool {
+    DESKTOP_CLASSES.contains(&fg.class_name.as_str())
 }
 
 fn decide(state: &State, own_pid: u32, mode: Mode) -> Decision {
+    if let Some(desktop) = state.foreground.as_ref().filter(|fg| is_desktop(fg)) {
+        return if state.above_desktop == Some(desktop.hwnd) { Decision::Keep } else { Decision::AboveDesktop(desktop.hwnd) };
+    }
+
     let go_behind = match &state.foreground {
-        // Nada activo, el escritorio, la barra de tareas o el propio dock
+        // Nada activo, la barra de tareas o el propio dock
         None => false,
-        Some(fg) if fg.pid == own_pid || SHELL_CLASSES.contains(&fg.class_name.as_str()) => false,
+        Some(fg) if fg.pid == own_pid || TASKBAR_CLASSES.contains(&fg.class_name.as_str()) => false,
         Some(fg) if fg.minimized || fg.cloaked || TRANSIENT_CLASSES.contains(&fg.class_name.as_str()) => {
             return Decision::Keep;
         }
@@ -146,11 +179,19 @@ pub struct WindowLayer {
     state: Mutex<State>,
     /// La ventana a mover (la barra de tareas puede cerrarse y volver a crearse)
     window: Mutex<Option<WebviewWindow>>,
+    /// Cambia con cada decisión: los reintentos de AboveDesktop se cancelan si llega otra
+    epoch: Arc<AtomicU64>,
 }
 
 /// Se suscribe al módulo "window" del helper; hay que llamarlo antes de `helper.start()`
 pub fn start(helper: &Arc<Helper>, mode: Mode) -> Arc<WindowLayer> {
-    let layer = Arc::new(WindowLayer { own_pid: std::process::id(), mode, state: Mutex::default(), window: Mutex::new(None) });
+    let layer = Arc::new(WindowLayer {
+        own_pid: std::process::id(),
+        mode,
+        state: Mutex::default(),
+        window: Mutex::new(None),
+        epoch: Arc::new(AtomicU64::new(0)),
+    });
     let l = Arc::clone(&layer);
     helper.on("window", move |msg| {
         if msg["type"] != "foreground" {
@@ -170,12 +211,14 @@ impl WindowLayer {
         *self.window.lock().unwrap() = Some(window);
         let mut state = self.state.lock().unwrap();
         state.behind_of = None;
+        state.above_desktop = None;
         self.apply(&mut state);
     }
 
     /// La ventana se va a cerrar: deja de moverla hasta que llegue otra
     pub fn detach(&self) {
         *self.window.lock().unwrap() = None;
+        self.epoch.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Islas de la UI, en píxeles CSS relativos a la ventana
@@ -197,7 +240,15 @@ impl WindowLayer {
 
     fn apply(&self, state: &mut State) {
         let Some(window) = self.window.lock().unwrap().clone() else { return };
-        match decide(state, self.own_pid, self.mode) {
+        // Activa otra ventana: la próxima vez que pase al frente el escritorio habrá que subirse otra vez
+        if !state.foreground.as_ref().is_some_and(is_desktop) {
+            state.above_desktop = None;
+        }
+        let decision = decide(state, self.own_pid, self.mode);
+        if decision != Decision::Keep {
+            self.epoch.fetch_add(1, Ordering::SeqCst);
+        }
+        match decision {
             Decision::Keep => {}
             Decision::Behind(other) => {
                 state.behind_of = Some(other);
@@ -216,8 +267,67 @@ impl WindowLayer {
                 state.behind_of = None;
                 let _ = window.set_always_on_top(true);
             }
+            Decision::AboveDesktop(desktop) => {
+                state.behind_of = None;
+                state.above_desktop = Some(desktop);
+                // Por si venía de estar detrás de otra (tao apunta que vuelve a ir siempre encima);
+                // si ya lo estaba no hace nada, de ahí la subida a mano
+                let _ = window.set_always_on_top(true);
+                raise(&window, "al activarse el escritorio");
+                let epoch = self.epoch.load(Ordering::SeqCst);
+                let current = Arc::clone(&self.epoch);
+                thread::spawn(move || {
+                    for delay in REASSERT_AFTER {
+                        thread::sleep(delay);
+                        if current.load(Ordering::SeqCst) != epoch {
+                            return; // ya se decidió otra cosa
+                        }
+                        raise(&window, "de nuevo");
+                    }
+                });
+            }
         }
     }
+}
+
+/// ¿Hay una ventana del escritorio visible por encima de esta?
+fn covered_by_desktop(hwnd: HWND) -> bool {
+    let mut current = hwnd;
+    for _ in 0..MAX_ABOVE {
+        let Ok(above) = (unsafe { GetWindow(current, GW_HWNDPREV) }) else { return false };
+        if above.0.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 32];
+        let len = unsafe { GetClassNameW(above, &mut buf) }.max(0) as usize;
+        let class = String::from_utf16_lossy(&buf[..len]);
+        if DESKTOP_CLASSES.contains(&class.as_str()) && unsafe { IsWindowVisible(above) }.as_bool() {
+            return true;
+        }
+        current = above;
+    }
+    false
+}
+
+/// Encima de todo otra vez, sin activarse; si Windows la había minimizado, se restaura. Apunta
+/// en el registro lo que tuvo que arreglar (para saber qué hizo Windows con ella)
+fn raise(window: &WebviewWindow, when: &'static str) {
+    let w = window.clone();
+    let label = window.label().to_string();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(hwnd) = w.hwnd() else { return };
+        let iconic = unsafe { IsIconic(hwnd) }.as_bool();
+        let topmost = (unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32) & WS_EX_TOPMOST.0 != 0;
+        let covered = covered_by_desktop(hwnd);
+        if iconic {
+            let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        }
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
+        if iconic || !topmost || covered {
+            println!("[capa] {label}: vuelve encima {when} (minimizada: {iconic}, siempre encima: {topmost}, tapada por el escritorio: {covered})");
+        }
+    });
 }
 
 #[cfg(test)]
@@ -236,7 +346,7 @@ mod tests {
     }
 
     fn with(foreground: Option<Foreground>, islands: Vec<Rect>, behind_of: Option<isize>) -> State {
-        State { islands, foreground, behind_of }
+        State { islands, foreground, behind_of, ..State::default() }
     }
 
     #[test]
@@ -284,9 +394,8 @@ mod tests {
         assert_eq!(decide(&with(Some(full.clone()), vec![], Some(2)), ME, Mode::Islands), Decision::Keep);
         assert_eq!(decide(&with(Some(full), vec![], Some(1)), ME, Mode::Islands), Decision::Behind(2));
 
-        // Se movió y ya no estorba, el escritorio, la barra de tareas, el propio dock o nada: encima
+        // Se movió y ya no estorba, la barra de tareas, el propio dock o nada: encima
         assert_eq!(decide(&with(Some(fg(1, "App", below_islands)), vec![island], Some(1)), ME, Mode::Islands), Decision::Front);
-        assert_eq!(decide(&with(Some(fg(3, "WorkerW", over_island)), vec![island], Some(1)), ME, Mode::Islands), Decision::Front);
         assert_eq!(decide(&with(Some(fg(3, "Shell_TrayWnd", over_island)), vec![island], Some(1)), ME, Mode::Islands), Decision::Front);
         let mut dock = fg(4, "Tauri Window", over_island);
         dock.pid = ME;
@@ -301,6 +410,25 @@ mod tests {
         let mut cloaked = fg(1, "App", over_island);
         cloaked.cloaked = true;
         assert_eq!(decide(&with(Some(cloaked), vec![island], Some(1)), ME, Mode::Islands), Decision::Keep);
+    }
+
+    #[test]
+    fn desktop_in_front() {
+        let island = rect(0, 0, 300, 40);
+        let desktop = rect(0, 0, 1920, 1080);
+        // Win+D: el escritorio tapa también lo que va siempre encima. Encima de él otra vez, aunque
+        // ya se estuviera encima (sin escritorio de por medio no haría falta) y en los dos modos
+        for mode in [Mode::Islands, Mode::Fullscreen] {
+            assert_eq!(decide(&with(Some(fg(3, "WorkerW", desktop)), vec![island], None), ME, mode), Decision::AboveDesktop(3));
+            assert_eq!(decide(&with(Some(fg(4, "Progman", desktop)), vec![island], Some(1)), ME, mode), Decision::AboveDesktop(4));
+        }
+        // Ya se subió encima de ese escritorio: los cambios de las islas no lo repiten
+        let mut state = with(Some(fg(3, "WorkerW", desktop)), vec![island], None);
+        state.above_desktop = Some(3);
+        assert_eq!(decide(&state, ME, Mode::Islands), Decision::Keep);
+        // Otra ventana del escritorio (Progman tras WorkerW, p. ej.): de nuevo
+        state.foreground = Some(fg(5, "WorkerW", desktop));
+        assert_eq!(decide(&state, ME, Mode::Islands), Decision::AboveDesktop(5));
     }
 
     #[test]

@@ -13,7 +13,7 @@
 use crate::helper::Helper;
 use crate::open_with::Opener;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -126,6 +126,34 @@ fn opener_for(window: &OpenWindow) -> Option<Opener> {
     }
 }
 
+/// Apps fijadas vigiladas, por ventana
+#[derive(Default)]
+struct Watched {
+    by_owner: BTreeMap<String, Vec<String>>,
+    /// Lo último enviado al helper
+    sent: Vec<String>,
+}
+
+impl Watched {
+    /// Todas sin repetir (como el helper: sin distinguir mayúsculas), en un orden estable
+    fn union(&self) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.by_owner
+            .values()
+            .flatten()
+            .filter(|t| seen.insert(t.to_lowercase()))
+            .take(MAX_WATCHED)
+            .cloned()
+            .collect()
+    }
+}
+
+/// Las ventanas del propio dock no se muestran como apps abiertas en su barra: Windows no las
+/// enseña en la suya (tao las quita con ITaskbarList), pero el helper no puede saberlo
+fn is_own_window(window: &OpenWindow, own_exe: Option<&str>) -> bool {
+    own_exe.is_some_and(|own| window.exe.as_deref().is_some_and(|exe| exe.to_lowercase() == own))
+}
+
 /// FNV-1a: id corto y estable del grupo (la UI no ve la ruta)
 fn group_id(key: &str) -> String {
     let hash = key.to_lowercase().bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
@@ -199,8 +227,11 @@ pub struct Apps {
     /// Apps instaladas y cuándo se leyeron. Mutex asíncrono: si llegan dos peticiones de la
     /// lista a la vez, la segunda espera a la primera y usa su resultado
     cache: tokio::sync::Mutex<Option<(Instant, Value)>>,
-    /// Apps fijadas que se vigilan (se reenvían si el helper se reinicia)
-    watched: Mutex<Vec<String>>,
+    /// Apps fijadas que vigila cada ventana (el dock y cada barra de tareas). El helper recibe la
+    /// unión: que una ventana deje de vigilar (barra oculta, desmontada) no apaga las demás
+    watched: Mutex<Watched>,
+    /// Ejecutable del dock, en minúsculas: sus ventanas no son apps abiertas de la barra
+    own_exe: Option<String>,
     windows: Mutex<Windows>,
     /// Avisa a las ventanas de la app: (evento, datos)
     emit: Box<dyn Fn(&'static str, Value) + Send + Sync>,
@@ -220,6 +251,7 @@ fn start_with(helper: &Arc<Helper>, emit: impl Fn(&'static str, Value) + Send + 
         pending: Mutex::default(),
         cache: tokio::sync::Mutex::new(None),
         watched: Mutex::default(),
+        own_exe: std::env::current_exe().ok().map(|exe| exe.to_string_lossy().to_lowercase()),
         windows: Mutex::default(),
         emit: Box::new(emit),
     });
@@ -235,12 +267,14 @@ impl Apps {
             return;
         }
         if msg["type"] == "windows" {
-            self.on_windows(sanitize_windows(&msg["windows"]));
+            let mut list = sanitize_windows(&msg["windows"]);
+            list.retain(|w| !is_own_window(w, self.own_exe.as_deref()));
+            self.on_windows(list);
             return;
         }
         // Helper (re)iniciado: vuelve a vigilar las apps fijadas y, si la pedía, la lista de ventanas
         if msg["type"] == "status" && msg["status"] == "ready" {
-            let watched = self.watched.lock().unwrap().clone();
+            let watched = self.watched.lock().unwrap().sent.clone();
             if !watched.is_empty() {
                 self.helper.send("apps", &format!("watch {}", json!(watched)));
             }
@@ -288,18 +322,42 @@ impl Apps {
         self.icon(path).await
     }
 
-    /// Vigila qué apps fijadas están abiertas; el resultado llega como "apps:running"
-    pub fn watch(&self, targets: &[Value]) {
-        let watched: Vec<String> = targets
+    /// La ventana `owner` vigila estas apps fijadas (vacío = ninguna); el resultado llega como
+    /// "apps:running"
+    pub fn watch(&self, owner: &str, targets: &[Value]) {
+        let targets: Vec<String> = targets
             .iter()
             .filter_map(Value::as_str)
             .filter(|t| is_watch_target(t))
             .take(MAX_WATCHED)
             .map(str::to_owned)
             .collect();
+        let mut watched = self.watched.lock().unwrap();
+        if targets.is_empty() {
+            watched.by_owner.remove(owner);
+        } else {
+            watched.by_owner.insert(owner.to_string(), targets);
+        }
+        self.send_watched(&mut watched);
+    }
+
+    /// La ventana `owner` se cerró sin avisar: deja de contar lo que vigilaba
+    pub fn forget_watch(&self, owner: &str) {
+        let mut watched = self.watched.lock().unwrap();
+        if watched.by_owner.remove(owner).is_some() {
+            self.send_watched(&mut watched);
+        }
+    }
+
+    /// Envía al helper la unión de lo que vigilan las ventanas, si cambió
+    fn send_watched(&self, watched: &mut Watched) {
+        let union = watched.union();
+        if union == watched.sent {
+            return;
+        }
         // JSON en una línea: serde_json escapa cualquier salto que pudiera colarse
-        self.helper.send("apps", &format!("watch {}", json!(watched)));
-        *self.watched.lock().unwrap() = watched;
+        self.helper.send("apps", &format!("watch {}", json!(union)));
+        watched.sent = union;
     }
 
     /// Apps instaladas: [{ id, name, icon }]. El puente las ordena por nombre con
@@ -599,6 +657,31 @@ mod tests {
         assert_eq!(icons_json(&icons), json!({ windows[0].group.clone(): "data:image/png;base64,x" }));
     }
 
+    #[test]
+    fn watched_by_window() {
+        let mut watched = Watched::default();
+        watched.by_owner.insert("dock".into(), vec!["Brave".into(), "C:\\x\\app.exe".into()]);
+        watched.by_owner.insert("taskbar".into(), vec!["brave".into(), "Discord".into()]);
+        // Sin repetir (sin distinguir mayúsculas)
+        assert_eq!(watched.union(), ["Brave", "C:\\x\\app.exe", "Discord"]);
+        // Una ventana que deja de vigilar no se lleva lo de las demás
+        watched.by_owner.remove("dock");
+        assert_eq!(watched.union(), ["brave", "Discord"]);
+    }
+
+    #[test]
+    fn own_windows() {
+        let list = sanitize_windows(&json!([
+            { "hwnd": "1", "title": "My Dock", "exe": "C:\\Dev\\my-dock\\target\\debug\\My-Dock.exe" },
+            { "hwnd": "2", "title": "Documento", "exe": "C:\\Windows\\notepad.exe" },
+            { "hwnd": "3", "title": "Sin proceso" },
+        ]));
+        let own = Some("c:\\dev\\my-dock\\target\\debug\\my-dock.exe");
+        let shown: Vec<_> = list.iter().filter(|w| !is_own_window(w, own)).map(|w| w.hwnd.as_str()).collect();
+        assert_eq!(shown, ["2", "3"]);
+        assert!(!is_own_window(&list[0], None));
+    }
+
     /// De punta a punta con el helper real (helper\bin, compilado con helper/build.ps1):
     ///   cargo test --lib -- --ignored --nocapture
     #[test]
@@ -643,7 +726,7 @@ mod tests {
 
         // Al vigilar, el helper responde con las que están abiertas. El Explorador no cuenta (es
         // el shell), así que llega vacío: aquí se comprueba el canal, el filtrado lo cubre `running`
-        apps.watch(&[json!("C:\\Windows\\explorer.exe")]);
+        apps.watch("dock", &[json!("C:\\Windows\\explorer.exe")]);
         std::thread::sleep(Duration::from_secs(3));
         println!("running: {:?}", running.lock().unwrap().last());
         assert!(!running.lock().unwrap().is_empty(), "el helper no informó de las apps abiertas");

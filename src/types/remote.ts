@@ -1,4 +1,4 @@
-// Avisos desde el teléfono por la red local (src-tauri/src/remote.rs)
+// Conexión con el teléfono por la red local: avisos e imágenes (src-tauri/src/remote.rs)
 
 export interface RemoteInfo {
     listening: boolean; // el servidor está abierto

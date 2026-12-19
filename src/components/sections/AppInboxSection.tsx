@@ -4,7 +4,7 @@ import { Button } from "@heroui/react";
 import { useNow } from "@/hooks/useNow";
 import { isValidTopic, newTopic, normalizeServer, parseAppMessage, topicUrl, DEFAULT_NTFY_SERVER } from "@/lib/app-inbox";
 import { useAppInboxStore, type InboxApp, type InboxConnection } from "@/stores/app-inbox.store";
-import { CopyField, QrCode } from "./PhoneNotifications";
+import { CopyField, QrCode } from "./PhoneConnection";
 import { SectionHeader } from "./SectionHeader";
 import { SettingsSwitch } from "./SettingsControls";
 

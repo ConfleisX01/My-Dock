@@ -7,6 +7,7 @@ import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueScanResult, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { RemoteFirewallResult, RemoteInfo } from "@/types/remote";
+import type { ShareAddResult, SharePatch, ShareState, ShareTarget } from "@/types/share";
 import type { UpdaterState } from "@/types/updater";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
@@ -77,13 +78,32 @@ declare global {
                 /** Cambios de estado; llama también con el actual al suscribirse */
                 onStatus: (callback: (state: UpdaterState) => void) => () => void;
             };
-            /** Avisos desde el teléfono por la red local */
+            /** Conexión con el teléfono por la red local (avisos e imágenes) */
             remote?: {
                 info: () => Promise<RemoteInfo | null>;
                 /** Token nuevo: el anterior deja de valer */
                 regenerateToken: () => Promise<RemoteInfo | null>;
                 /** Crea la regla del firewall de Windows (pide permiso de administrador) */
                 allowFirewall: () => Promise<RemoteFirewallResult>;
+            };
+            /** Archivos entre el teléfono y la PC por la red local (mismo servidor y token) */
+            share?: {
+                get: () => Promise<ShareState | null>;
+                set: (patch: SharePatch) => Promise<ShareState | null>;
+                /** Diálogo de Windows para elegir la carpeta de las imágenes o del resto de lo recibido */
+                pickFolder: (target: ShareTarget) => Promise<ShareState | null>;
+                /** Diálogo de Windows para ofrecer archivos de la PC al teléfono */
+                addFiles: () => Promise<ShareAddResult>;
+                /** Ofrece lo que haya en el portapapeles (una captura o archivos copiados); `label`: nombre de la captura */
+                addClipboard: (label: string) => Promise<ShareAddResult>;
+                /** Deja de ofrecer un archivo (todos con null); el archivo no se borra */
+                remove: (id: string | null) => Promise<ShareState | null>;
+                /**
+                 * Abre un archivo (o lo muestra en su carpeta con `reveal`; un programa, siempre así);
+                 * null abre la carpeta de lo recibido (`target`, por defecto la de las imágenes)
+                 */
+                open: (id: string | null, reveal?: boolean, target?: ShareTarget) => void;
+                onChange: (callback: (state: ShareState) => void) => () => void;
             };
             hue?: {
                 setEnabled: (enabled: boolean) => void;

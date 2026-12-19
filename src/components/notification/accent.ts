@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { AlarmClock, Bell, CalendarDays, Gamepad2, Mail, MessageCircle, MessagesSquare, Moon, Music, Send, Smartphone, Timer, type LucideIcon } from "lucide-react";
 import { hslToHex, rgbToHsl } from "@/lib/color";
 import type { DockNotification, NotificationVariant } from "@/types/notification";
@@ -123,14 +123,41 @@ export function useImageColor(src?: string) {
     return result?.src === src ? result.color : null;
 }
 
+/**
+ * Color dominante de varias imágenes a la vez (mismo orden; null como en useImageColor). Las que
+ * no estén en caché se calculan juntas y se repinta una sola vez al tenerlas.
+ */
+export function useImageColors(srcs: (string | undefined)[]) {
+    const [, repaint] = useReducer((n: number) => n + 1, 0);
+    // Las data URL no llevan saltos de línea: sirven de separador para usar la lista como dependencia
+    const key = srcs.filter(Boolean).join("\n");
+
+    useEffect(() => {
+        const missing = [...new Set(key.split("\n"))].filter((src) => src && !imageColors.has(src));
+        if (missing.length === 0) return;
+        let alive = true;
+        void Promise.all(missing.map((src) => dominantColor(src).then((color) => remember(src, color)))).then(
+            () => alive && repaint()
+        );
+        return () => {
+            alive = false;
+        };
+    }, [key]);
+
+    return srcs.map((src) => (src ? imageColors.get(src) ?? null : null));
+}
+
 /** Marca conocida > tipo del aviso > color del icono real > color estable por nombre */
-export function useAccent(notification: Pick<DockNotification, "source" | "variant">, icon?: string) {
-    const iconColor = useImageColor(icon);
+export function accentOf(notification: Pick<DockNotification, "source" | "variant">, iconColor: string | null) {
     const brand = brandOf(notification.source);
     if (brand) return brand.color;
     const variant = notification.variant && VARIANT_COLORS[notification.variant];
     if (variant) return variant;
     return iconColor ?? hashColor(notification.source ?? "Sistema");
+}
+
+export function useAccent(notification: Pick<DockNotification, "source" | "variant">, icon?: string) {
+    return accentOf(notification, useImageColor(icon));
 }
 
 // ---------------------------------------------------------------------------

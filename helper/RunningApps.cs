@@ -5,8 +5,9 @@ using System.Text.Json;
 
 /// <summary>
 /// Qué apps fijadas en la barra del dock tienen ventanas abiertas (y cuál está activa), con el
-/// mismo criterio que la barra de tareas de Windows: el AppUserModelID de cada ventana o, si no
-/// lo tiene, el ejecutable de su proceso.
+/// mismo criterio que la barra de tareas de Windows: el AppUserModelID de cada ventana (el que le
+/// da el shell, que incluye el que se pone su proceso) o, si no lo tiene, el ejecutable de su
+/// proceso.
 ///
 /// La UI envía los "targets" de las apps fijadas (ids de shell:AppsFolder o rutas a .exe/.lnk).
 /// Cada uno se resuelve una vez a sus AppUserModelIDs y ejecutables posibles; luego se recorren
@@ -389,10 +390,42 @@ internal static class RunningApps
         // Un hwnd puede reutilizarse para otra ventana: se comprueba el proceso
         if (WindowCache.TryGetValue(hwnd, out var cached) && cached.Pid == pid) return cached;
 
-        // Sin AppUserModelID en la ventana, el del proceso (lo tienen las apps empaquetadas de la Store)
-        var info = new WindowInfo(pid, WindowAppId(hwnd) ?? ProcessAppId(pid), ProcessPath(pid));
+        // El del shell (como la barra de Windows); sin él, el de la ventana o el del proceso (lo
+        // tienen las apps empaquetadas de la Store)
+        var info = new WindowInfo(pid, ShellAppId(hwnd) ?? WindowAppId(hwnd) ?? ProcessAppId(pid), ProcessPath(pid));
         WindowCache[hwnd] = info;
         return info;
+    }
+
+    /// <summary>
+    /// AppUserModelID explícito de la ventana según el shell: el que la barra de tareas de Windows
+    /// usa para agrupar. Además del de la propia ventana, incluye el que se pone su proceso
+    /// (SetCurrentProcessExplicitAppUserModelID, lo que hacen las apps de Electron como Discord,
+    /// VS Code o NZXT CAM): sin él, la ventana de Discord (Discord.exe) no casaba con su acceso
+    /// directo (Update.exe) y salía duplicada junto a la app fijada. null si no tiene uno explícito
+    /// (el shell la agrupa por su ejecutable, como ya se hace aquí) o si el shell no responde.
+    /// </summary>
+    private static string? ShellAppId(IntPtr hwnd)
+    {
+        if (_resolverFailed) return null;
+        IntPtr id = IntPtr.Zero;
+        try
+        {
+            _resolver ??= (IApplicationResolver)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_AppResolver, throwOnError: true)!)!;
+            if (_resolver.GetAppIDForWindow(hwnd, out id, out _, out var isExplicit, out _) != 0 || isExplicit == 0) return null;
+            var text = id == IntPtr.Zero ? null : Marshal.PtrToStringUni(id);
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
+        catch
+        {
+            // Sin el resolvedor del shell se sigue con la propiedad de la ventana y la del proceso
+            _resolverFailed = true;
+            return null;
+        }
+        finally
+        {
+            if (id != IntPtr.Zero) Marshal.FreeCoTaskMem(id);
+        }
     }
 
     // AppUserModelID explícito de la ventana (el que usa la barra de tareas para agrupar)
@@ -495,6 +528,22 @@ internal static class RunningApps
         [PreserveSig] int GetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
         // SetValue, Commit: no se usan
     }
+
+    // IApplicationResolver: el componente del shell que decide el AppUserModelID de cada ventana.
+    // No está documentado, pero es estable desde Windows 8 (lo usan Windhawk y 7+ Taskbar
+    // Tweaker). Solo se declaran los métodos hasta el que se usa: el orden fija la tabla virtual
+    [ComImport, Guid("DE25675A-72DE-44B4-9373-05170450C140"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IApplicationResolver
+    {
+        [PreserveSig] int GetAppIDForShortcut(IntPtr item, out IntPtr appId);
+        [PreserveSig] int GetAppIDForShortcutObject(IntPtr link, IntPtr item, out IntPtr appId);
+        [PreserveSig] int GetAppIDForWindow(IntPtr hwnd, out IntPtr appId, out int pinningPrevented, out int explicitAppId, out int embeddedShortcutValid);
+    }
+
+    private static readonly Guid CLSID_AppResolver = new("660B90C8-73A9-4B58-8CAE-355B7F55341B");
+    // Se crea una vez, en el hilo STA de AppsMode (donde corre todo esto)
+    private static IApplicationResolver? _resolver;
+    private static bool _resolverFailed;
 
     // ---- Win32 ----
 

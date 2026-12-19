@@ -13,7 +13,9 @@ export function AppAvatar({ icon, source, accent, size = 40, pop = false }: {
     const style = { width: size, height: size, borderRadius: size * 0.3 };
 
     const content = icon ? (
-        <span className="flex shrink-0 items-center justify-center bg-current/10 p-[15%]" style={style}>
+        // Margen en px: un padding en % se calcula sobre el ancho del contenedor, no del icono (en
+        // una tarjeta de 300 px daba 45 px por lado y el logo se quedaba sin sitio)
+        <span className="flex shrink-0 items-center justify-center bg-current/10" style={{ ...style, padding: Math.round(size * 0.15) }}>
             <img src={icon} alt="" className="size-full object-contain" draggable={false} />
         </span>
     ) : (

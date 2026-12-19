@@ -1,21 +1,23 @@
-//! Servidor de notificaciones de la red local.
+//! Servidor de la red local para el teléfono: avisos, imágenes, textos y portapapeles.
 //!
 //!   POST http://<ip-de-la-pc>:47200/notify
 //!   Headers: Content-Type: application/json
 //!            Authorization: Bearer <token>      (no hace falta desde la propia PC)
 //!   Body:    { "title": "...", "message": "...", "source": "...", "variant": "success" }
 //!
-//!   GET  http://<ip-de-la-pc>:47200/?token=<token>   -> página para enviar avisos desde el teléfono
+//!   GET  http://<ip-de-la-pc>:47200/?token=<token>   -> página para el teléfono (imágenes, texto y avisos)
+//!   /share...                                         -> compartir (share.rs y share_text.rs; token siempre)
 //!
 //! Escucha en todas las interfaces para que el teléfono llegue por la IP de la PC, pero solo
 //! acepta IPs de la red local.
 //!
-//! Configuración › Notificaciones lo muestra (Remote::info: dirección, token y si hay regla en el
+//! Configuración › Teléfono lo muestra (Remote::info: dirección, token y si hay regla en el
 //! firewall de Windows), cambia el token y crea la regla del firewall (pide permiso de
 //! administrador): sin ella, Windows bloquea lo que llega del teléfono.
 
 use crate::notifications::normalize;
 use crate::paths;
+use crate::share::{self, Share};
 use base64::Engine;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -37,12 +39,12 @@ const MAX_BODY: u64 = 10 * 1024;
 const RATE_LIMIT: u32 = 20;
 const RATE_WINDOW: Duration = Duration::from_secs(10);
 
-// Página para enviar avisos desde el teléfono
+// Página para el teléfono: imágenes, textos, enlaces, portapapeles y avisos
 const REMOTE_PAGE: &str = include_str!("remote-page.html");
 /// Qué hacer con un aviso aceptado (en la app: enviarlo a la UI)
 type OnNotification = Arc<dyn Fn(Value) + Send + Sync>;
 
-const PAGE_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'";
+const PAGE_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'";
 
 // --- Seguridad -----------------------------------------------------------------------------------
 
@@ -158,11 +160,11 @@ fn add_firewall_rule() -> Result<(), String> {
     if code == 0 { Ok(()) } else { Err(format!("netsh no pudo crear la regla (código {code})")) }
 }
 
-fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
+pub(crate) fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
     req.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str())
 }
 
-fn query_param<'a>(url: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn query_param<'a>(url: &'a str, name: &str) -> Option<&'a str> {
     // El token es base64url: no necesita decodificación de porcentajes
     url.split_once('?')?.1.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
 }
@@ -192,16 +194,16 @@ impl RateLimiter {
 
 // --- Respuestas ------------------------------------------------------------------------------------
 
-fn h(name: &str, value: &str) -> Header {
+pub(crate) fn h(name: &str, value: &str) -> Header {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).unwrap()
 }
 
-fn respond_json(req: Request, status: u16, body: Value) {
+pub(crate) fn respond_json(req: Request, status: u16, body: Value) {
     let res = Response::from_string(body.to_string()).with_status_code(status).with_header(h("Content-Type", "application/json"));
     let _ = req.respond(res);
 }
 
-fn respond_empty(req: Request, status: u16) {
+pub(crate) fn respond_empty(req: Request, status: u16) {
     let _ = req.respond(Response::empty(status));
 }
 
@@ -259,7 +261,7 @@ impl Remote {
     }
 }
 
-pub fn start(app_data: &Path, on_notification: impl Fn(Value) + Send + Sync + 'static) -> Arc<Remote> {
+pub fn start(app_data: &Path, share: Arc<Share>, on_notification: impl Fn(Value) + Send + Sync + 'static) -> Arc<Remote> {
     let file = paths::data_file(app_data, "remote-notifications.json");
     let remote = Arc::new(Remote { token: RwLock::new(load_token(&file)), file, listening: Mutex::new(None) });
     let on_notification: OnNotification = Arc::new(on_notification);
@@ -282,23 +284,23 @@ pub fn start(app_data: &Path, on_notification: impl Fn(Value) + Send + Sync + 's
         *shared.listening.lock().unwrap() = Some(Ok(()));
         println!("[notificaciones] http://127.0.0.1:{PORT}/notify (local, sin token)");
         if let Some(ip) = local_address() {
-            println!("[notificaciones] desde el teléfono: http://{ip}:{PORT}/ (el token está en Configuración › Notificaciones)");
+            println!("[notificaciones] desde el teléfono: http://{ip}:{PORT}/ (el token está en Configuración › Teléfono)");
         }
 
-        serve(&server, &shared.token, &on_notification);
+        serve(&server, &shared.token, &share, &on_notification);
     });
     remote
 }
 
-fn serve(server: &Server, token: &RwLock<String>, on_notification: &OnNotification) {
+fn serve(server: &Server, token: &RwLock<String>, share: &Arc<Share>, on_notification: &OnNotification) {
     let mut limiter = RateLimiter::default();
     for req in server.incoming_requests() {
         let token = token.read().unwrap().clone();
-        handle(on_notification, &token, &mut limiter, req);
+        handle(on_notification, share, &token, &mut limiter, req);
     }
 }
 
-fn handle(on_notification: &OnNotification, token: &str, limiter: &mut RateLimiter, req: Request) {
+fn handle(on_notification: &OnNotification, share: &Arc<Share>, token: &str, limiter: &mut RateLimiter, req: Request) {
     let Some(remote) = req.remote_addr().map(|a| a.ip()) else { return };
 
     // 1) Solo red local
@@ -306,7 +308,8 @@ fn handle(on_notification: &OnNotification, token: &str, limiter: &mut RateLimit
         return respond_empty(req, 403);
     }
 
-    let path = req.url().split('?').next().unwrap_or("/");
+    let path = req.url().split('?').next().unwrap_or("/").to_owned();
+    let path = path.as_str();
 
     // 2) Página para el teléfono (el token lo pide la propia página al enviar)
     if *req.method() == Method::Get && path == "/" {
@@ -319,11 +322,21 @@ fn handle(on_notification: &OnNotification, token: &str, limiter: &mut RateLimit
         return;
     }
 
+    // 3) Compartir (imágenes, textos, portapapeles): con token siempre, también desde la propia PC
+    //    (sin él, una web abierta en la PC podría escribir archivos o el portapapeles con un POST
+    //    que no pasa por CORS)
+    if path == "/share" || path.starts_with("/share/") {
+        if !safe_eq(&read_token(&req), token) {
+            return share::respond_error(req, 401, json!({ "error": "Token inválido: vuelve a escanear el código QR del dock" }));
+        }
+        return share::route(share, req, path, token);
+    }
+
     if *req.method() != Method::Post || path != "/notify" {
         return respond_empty(req, 404);
     }
 
-    // 3) Token obligatorio salvo desde la propia PC
+    // 4) Token obligatorio salvo desde la propia PC
     let local = is_loopback(remote);
     if !local && !safe_eq(&read_token(&req), token) {
         return respond_json(req, 401, json!({ "error": "Token inválido" }));
@@ -393,16 +406,23 @@ mod tests {
         assert_eq!(query_param("/", "token"), None);
     }
 
-    /// Petición HTTP real contra el servidor; devuelve (código, cuerpo)
-    fn request(addr: std::net::SocketAddr, raw: &str) -> (u16, String) {
+    /// Petición HTTP real contra el servidor; devuelve (código, cabeceras, cuerpo)
+    fn exchange(addr: std::net::SocketAddr, raw: &[u8]) -> (u16, String, Vec<u8>) {
         use std::io::Write;
         let mut stream = std::net::TcpStream::connect(addr).unwrap();
-        stream.write_all(raw.as_bytes()).unwrap();
-        let mut response = String::new();
-        let _ = stream.read_to_string(&mut response);
-        let code = response.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-        let body = response.split_once("\r\n\r\n").map(|(_, b)| b.to_owned()).unwrap_or_default();
-        (code, body)
+        stream.write_all(raw).unwrap();
+        let mut response = Vec::new();
+        let _ = stream.read_to_end(&mut response);
+        let split = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(response.len());
+        let head = String::from_utf8_lossy(&response[..split]).into_owned();
+        let code = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+        let body = response.get(split + 4..).unwrap_or_default().to_vec();
+        (code, head, body)
+    }
+
+    fn request(addr: std::net::SocketAddr, raw: &str) -> (u16, String) {
+        let (code, _, body) = exchange(addr, raw.as_bytes());
+        (code, String::from_utf8_lossy(&body).into_owned())
     }
 
     fn get(addr: std::net::SocketAddr, path: &str) -> (u16, String) {
@@ -415,15 +435,30 @@ mod tests {
         request(addr, &format!("POST /notify HTTP/1.1\r\nHost: x\r\n{ct}Content-Length: {len}\r\nConnection: close\r\n\r\n{body}"))
     }
 
-    #[test]
-    fn http_server() {
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("my-dock-remote-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Servidor en un puerto libre; devuelve su dirección y lo que llega como aviso
+    fn spawn_server(share: Arc<Share>) -> (std::net::SocketAddr, Arc<Mutex<Vec<Value>>>) {
         let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
         let addr = server.server_addr().to_ip().unwrap();
-        let received = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let received = Arc::new(Mutex::new(Vec::<Value>::new()));
         let sink = Arc::clone(&received);
         let on: OnNotification = Arc::new(move |n| sink.lock().unwrap().push(n));
-        let s = Arc::clone(&server);
-        std::thread::spawn(move || serve(&s, &RwLock::new("token-de-prueba-123".into()), &on));
+        std::thread::spawn(move || serve(&server, &RwLock::new(TOKEN.into()), &share, &on));
+        (addr, received)
+    }
+
+    const TOKEN: &str = "token-de-prueba-123";
+
+    #[test]
+    fn http_server() {
+        let dir = temp_dir("notify");
+        let (addr, received) = spawn_server(Share::new(&dir, crate::share::tests::folders(&dir), |_| {}, |_| {}));
 
         // Aviso válido desde la propia PC: sin token
         let (code, body) = post(addr, Some("application/json"), r#"{"title":"Hola","message":"Desde el test","variant":"success"}"#);
@@ -450,6 +485,290 @@ mod tests {
 
         // Solo el primer aviso válido llegó a la UI
         assert_eq!(received.lock().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn upload(addr: std::net::SocketAddr, token: Option<&str>, name: &str, body: &[u8]) -> (u16, String) {
+        let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+        let len = body.len();
+        let mut raw = format!(
+            "POST /share/upload HTTP/1.1\r\nHost: x\r\n{auth}X-File-Name: {name}\r\nContent-Type: image/png\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+        )
+        .into_bytes();
+        raw.extend_from_slice(body);
+        let (code, _, body) = exchange(addr, &raw);
+        (code, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    fn post_form(addr: std::net::SocketAddr, path: &str, boundary: &str, form: &[u8]) -> (u16, String) {
+        let len = form.len();
+        let mut raw = format!(
+            "POST {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\nContent-Type: multipart/form-data; boundary={boundary}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+        )
+        .into_bytes();
+        raw.extend_from_slice(form);
+        let (code, _, body) = exchange(addr, &raw);
+        (code, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    fn get_with(addr: std::net::SocketAddr, path: &str, headers: &str) -> (u16, String, Vec<u8>) {
+        exchange(addr, format!("GET {path} HTTP/1.1\r\nHost: x\r\n{headers}Connection: close\r\n\r\n").as_bytes())
+    }
+
+    #[test]
+    fn text_routes() {
+        use crate::share_text::{Clip, tests::FakeDesktop};
+        let dir = temp_dir("text");
+        let desktop = Arc::new(FakeDesktop::default());
+        let notified = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let sink = Arc::clone(&notified);
+        let share = Share::with_desktop(&dir, crate::share::tests::folders(&dir), |_| {}, move |n| sink.lock().unwrap().push(n), Box::new(Arc::clone(&desktop)));
+        let (addr, _) = spawn_server(Arc::clone(&share));
+        let auth = format!("Authorization: Bearer {TOKEN}\r\n");
+        let send = |path: &str, auth: &str, body: &str| {
+            let len = body.len();
+            request(addr, &format!("POST {path} HTTP/1.1\r\nHost: x\r\n{auth}Content-Type: text/plain; charset=utf-8\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{body}"))
+        };
+        let fetch = |path: &str| {
+            let (code, head, body) = get_with(addr, path, &auth);
+            (code, head, String::from_utf8_lossy(&body).into_owned())
+        };
+        let set_clip = |clip: Clip| *desktop.clip.lock().unwrap() = Some(clip);
+
+        // Token siempre, también desde la propia PC; y nada sin el interruptor general
+        assert_eq!(send("/share/copy", "", "hola").0, 401);
+        assert_eq!(get(addr, "/share/clipboard").0, 401);
+        assert_eq!(send("/share/copy", &auth, "hola").0, 403);
+        share.update(&json!({ "enabled": true }));
+
+        // Copiar: con saltos de línea de Windows; el aviso dice qué llegó, no el texto
+        let (code, body) = send("/share/copy?reply=text", &auth, "línea 1\nlínea 2");
+        assert_eq!((code, body.as_str()), (200, "✓ Copiado en la PC"));
+        assert_eq!(*desktop.copied.lock().unwrap(), ["línea 1\r\nlínea 2"]);
+        let notice = notified.lock().unwrap().pop().unwrap();
+        assert_eq!(notice["message"], "Texto de 15 caracteres · pégalo con Ctrl+V");
+        assert_eq!(send("/share/copy", &auth, "  \n ").0, 400);
+        let (code, body) = send("/share/copy?reply=text", &auth, &"x".repeat(256 * 1024 + 1));
+        assert_eq!((code, body.as_str()), (413, "✗ El texto pasa de 256 KB"));
+        assert_eq!(desktop.copied.lock().unwrap().len(), 1);
+
+        // Abrir: el primer enlace http(s) del texto; nada de otros esquemas
+        let (code, body) = send("/share/open?reply=text", &auth, "Mira esto https://example.com/a?b=1.");
+        assert_eq!((code, body.as_str()), (200, "✓ Abierto en la PC"));
+        let (code, body) = send("/share/open", &auth, "example.org");
+        assert_eq!(code, 200);
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["url"], "https://example.org/");
+        assert_eq!(*desktop.opened.lock().unwrap(), ["https://example.com/a?b=1", "https://example.org/"]);
+        let (code, body) = send("/share/open?reply=text", &auth, "javascript:alert(1)");
+        assert_eq!((code, body.as_str()), (400, "✗ No hay ningún enlace en el texto"));
+        assert_eq!(send("/share/open", &auth, "file:///C:/Windows/win.ini").0, 400);
+        assert_eq!(desktop.opened.lock().unwrap().len(), 2);
+
+        // Cada parte con su ajuste
+        share.update(&json!({ "receiveText": false, "openLinks": false }));
+        let (code, body) = send("/share/copy?reply=text", &auth, "hola");
+        assert_eq!((code, body.as_str()), (403, "✗ Recibir textos está desactivado en la PC"));
+        assert_eq!(send("/share/open", &auth, "https://example.com").0, 403);
+        assert_eq!((desktop.copied.lock().unwrap().len(), desktop.opened.lock().unwrap().len()), (1, 2));
+
+        // Leer el portapapeles: apagado de fábrica
+        set_clip(Clip::Text("secreto".into()));
+        let (code, _, body) = fetch("/share/clipboard");
+        assert_eq!(code, 403);
+        assert!(!body.contains("secreto"));
+        let (_, _, list) = fetch("/share");
+        assert_eq!(serde_json::from_str::<Value>(&list).unwrap()["texts"], json!({ "copy": false, "open": false, "clipboard": false }));
+        share.update(&json!({ "readClipboard": true }));
+
+        set_clip(Clip::Text("hola\r\nmundo".into()));
+        let (code, _, body) = fetch("/share/clipboard");
+        assert_eq!(code, 200);
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({ "kind": "text", "text": "hola\nmundo", "truncated": false }));
+        let (code, head, body) = fetch("/share/clipboard?reply=text");
+        assert_eq!((code, body.as_str()), (200, "hola\nmundo"));
+        assert!(head.contains("text/plain"));
+
+        // Lo de un gestor de contraseñas no sale
+        set_clip(Clip::Private);
+        let (code, _, body) = fetch("/share/clipboard");
+        assert_eq!((code, serde_json::from_str::<Value>(&body).unwrap()["kind"].as_str()), (200, Some("private")));
+        let (code, _, body) = fetch("/share/clipboard?reply=text");
+        assert_eq!((code, body.as_str()), (409, "✗ Lo copiado en la PC es privado (de un gestor de contraseñas)"));
+        assert_eq!(fetch("/share/clipboard.png").0, 404);
+
+        set_clip(Clip::Image(image::RgbaImage::from_pixel(10, 5, image::Rgba([1, 2, 3, 255]))));
+        let (code, _, body) = fetch("/share/clipboard");
+        assert_eq!((code, serde_json::from_str::<Value>(&body).unwrap()), (200, json!({ "kind": "image", "width": 10, "height": 5 })));
+        assert_eq!(fetch("/share/clipboard?reply=text").0, 409);
+        let (code, head, png) = get_with(addr, "/share/clipboard.png", &auth);
+        assert_eq!(code, 200);
+        assert!(head.contains("image/png") && head.contains("no-store"));
+        let decoded = image::load_from_memory(&png).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (10, 5));
+
+        set_clip(Clip::Empty);
+        assert_eq!(fetch("/share/clipboard").2, r#"{"kind":"empty"}"#);
+        let (code, _, body) = fetch("/share/clipboard?reply=text");
+        assert_eq!((code, body.as_str()), (404, "✗ No hay texto copiado en la PC"));
+        set_clip(Clip::Busy);
+        assert_eq!(fetch("/share/clipboard").0, 503);
+        assert_eq!(fetch("/share/clipboard.png").0, 503);
+
+        share.update(&json!({ "readClipboard": false }));
+        assert_eq!(fetch("/share/clipboard.png").0, 403);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn share_routes() {
+        let dir = temp_dir("share");
+        let folder = dir.join("Recibidas");
+        let files = dir.join("Archivos");
+        let notified = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let sink = Arc::clone(&notified);
+        let share = Share::new(&dir, crate::share::tests::folders(&dir), |_| {}, move |n| sink.lock().unwrap().push(n));
+        let (addr, _) = spawn_server(Arc::clone(&share));
+        let auth = format!("Authorization: Bearer {TOKEN}\r\n");
+        let png = {
+            let image = image::RgbaImage::from_pixel(64, 32, image::Rgba([10, 120, 200, 255]));
+            let mut out = std::io::Cursor::new(Vec::new());
+            image.write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+
+        // Token siempre, también desde la propia PC; y desactivado de fábrica
+        assert_eq!(get(addr, "/share").0, 401);
+        assert_eq!(upload(addr, None, "a.png", &png).0, 401);
+        let (code, _, body) = get_with(addr, "/share", &auth);
+        assert_eq!(code, 403);
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["disabled"], true);
+
+        share.update(&json!({ "enabled": true }));
+        let (code, _, body) = get_with(addr, "/share", &format!("X-Dock-Token: {TOKEN}\r\n"));
+        assert_eq!(code, 200);
+        let list = serde_json::from_slice::<Value>(&body).unwrap();
+        assert_eq!(list["maxBytes"], 100 * 1024 * 1024);
+        assert!(list["items"].as_array().unwrap().is_empty());
+        assert!(list["blocked"].as_array().unwrap().contains(&json!("exe")), "la página avisa antes de enviar un programa");
+
+        // Subida: el nombre llega con encodeURIComponent, sin carpetas, y la extensión sale del contenido
+        let (code, body) = upload(addr, Some(TOKEN), "..%5C..%5Ccaf%C3%A9%201.jpg", &png);
+        assert_eq!(code, 201, "{body}");
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["name"], "café 1.png");
+        let saved = folder.join("café 1.png");
+        assert_eq!(std::fs::read(&saved).unwrap(), png);
+        assert_eq!(upload(addr, Some(TOKEN), "a.png", &png).0, 201);
+        assert!(folder.join("a.png").exists());
+        assert_eq!(upload(addr, Some(TOKEN), "a.png", &png).0, 201);
+        assert!(folder.join("a (1).png").exists());
+
+        // Lo que no es una imagen va a la otra carpeta, con su extensión; los programas, no
+        let (code, body) = upload(addr, Some(TOKEN), "dibujo.svg", b"<svg onload=alert(1)>");
+        assert_eq!(code, 201, "{body}");
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["image"], false);
+        assert!(files.join("dibujo.svg").exists() && !folder.join("dibujo.svg").exists());
+        let (code, body) = upload(addr, Some(TOKEN), "instalar.exe", b"MZ\x90\x00");
+        assert_eq!(code, 415, "{body}");
+        assert!(serde_json::from_str::<Value>(&body).unwrap()["error"].as_str().unwrap().contains("programas"));
+        let names = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
+        assert_eq!(names(&folder).len(), 3, "{:?}", names(&folder));
+        assert_eq!(names(&files).len(), 1, "sin restos del programa: {:?}", names(&files));
+
+        // Las cuatro llegaron seguidas: un solo aviso, que muestra la última en su carpeta
+        std::thread::sleep(Duration::from_millis(2000));
+        let notes = notified.lock().unwrap().clone();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(notes[0]["title"], "4 archivos recibidos");
+        assert_eq!(notes[0]["share"]["reveal"], true);
+        assert_eq!(share.state()["received"].as_array().unwrap().len(), 4);
+
+        // Descargas: solo lo que la PC ofrece, por id
+        share.offer(std::slice::from_ref(&saved));
+        let (_, _, body) = get_with(addr, "/share", &auth);
+        let id = serde_json::from_slice::<Value>(&body).unwrap()["items"][0]["id"].as_str().unwrap().to_owned();
+        let (code, head, body) = get_with(addr, &format!("/share/file/{id}?token={TOKEN}"), "");
+        assert_eq!(code, 200);
+        assert!(head.contains("image/png"), "{head}");
+        assert_eq!(body, png);
+        let (code, head, _) = get_with(addr, &format!("/share/file/{id}?download=1&token={TOKEN}"), "");
+        assert_eq!(code, 200);
+        assert!(head.contains("filename*=UTF-8''caf%C3%A9%201.png"), "{head}");
+        assert!(head.contains("Content-Security-Policy: sandbox"), "{head}");
+        let (code, head, body) = get_with(addr, &format!("/share/file/{id}?thumb=1"), &auth);
+        assert_eq!(code, 200);
+        assert!(head.contains("image/jpeg"), "{head}");
+        assert!(body.starts_with(&[0xFF, 0xD8, 0xFF]));
+
+        // Otro archivo: siempre como descarga (un SVG o un HTML no se abren con el origen de la página)
+        share.offer(&[files.join("dibujo.svg")]);
+        let (_, _, body) = get_with(addr, "/share", &auth);
+        let item = serde_json::from_slice::<Value>(&body).unwrap()["items"][0].clone();
+        assert_eq!((item["name"].as_str(), item["image"].as_bool()), (Some("dibujo.svg"), Some(false)));
+        let svg_id = item["id"].as_str().unwrap();
+        let (code, head, body) = get_with(addr, &format!("/share/file/{svg_id}"), &auth);
+        assert_eq!(code, 200);
+        assert!(head.contains("application/octet-stream") && head.contains("attachment;") && head.contains("sandbox"), "{head}");
+        assert_eq!(body, b"<svg onload=alert(1)>");
+        assert_eq!(get_with(addr, &format!("/share/file/{svg_id}?thumb=1"), &auth).0, 404);
+        assert_eq!(get_with(addr, &format!("/share/file/{id}"), "").0, 401);
+        assert_eq!(get_with(addr, &format!("/share/file/{}", "0".repeat(32)), &auth).0, 404);
+        assert_eq!(get_with(addr, "/share/file/..%5C..%5Cwin.ini", &auth).0, 404);
+        assert_eq!(get_with(addr, "/share/otra", &auth).0, 404);
+
+        share.update(&json!({ "allowPrograms": true }));
+        let (_, _, body) = get_with(addr, "/share", &auth);
+        assert!(serde_json::from_slice::<Value>(&body).unwrap()["blocked"].as_array().unwrap().is_empty());
+        share.update(&json!({ "allowPrograms": false }));
+
+        // Varios a la vez como form-data, como HTTP Shortcuts (\r\n antes del primer delimitador)
+        let mut form = Vec::new();
+        for (name, content) in [("playa.png", png.as_slice()), ("notas.txt", b"hola".as_slice()), ("ñandú.png", png.as_slice())] {
+            let head = format!("\r\n--B0und\r\nContent-Disposition: form-data; name=\"files[]\"; filename=\"{name}\"\r\nContent-Type: image/png\r\n\r\n");
+            form.extend_from_slice(head.as_bytes());
+            form.extend_from_slice(content);
+        }
+        form.extend_from_slice(b"\r\n--B0und--\r\n");
+        let (code, body) = post_form(addr, "/share/upload?reply=text", "B0und", &form);
+        assert_eq!(code, 201);
+        assert_eq!(body, "✓ 3 archivos enviados a la PC");
+        assert_eq!(std::fs::read(folder.join("ñandú.png")).unwrap(), png);
+        assert_eq!(std::fs::read(files.join("notas.txt")).unwrap(), b"hola");
+        let (code, body) = post_form(addr, "/share/upload", "B0und", &form);
+        assert_eq!(code, 201);
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["files"][0]["name"], "playa (1).png");
+        assert_eq!(body["files"][1]["name"], "notas (1).txt");
+        assert_eq!(body["files"][2]["name"], "ñandú (1).png");
+        assert!(body["errors"].as_array().unwrap().is_empty());
+        assert_eq!(body["complete"], true);
+        let photos_only = b"\r\n--B0und\r\nContent-Disposition: form-data; name=\"files[]\"; filename=\"a.png\"\r\n\r\n";
+        let photos_only = [photos_only.as_slice(), &png, b"\r\n--B0und--\r\n"].concat();
+        assert_eq!(post_form(addr, "/share/upload?reply=text", "B0und", &photos_only), (201, "✓ 1 imagen enviada a la PC".to_owned()));
+        let script = b"\r\n--B0und\r\nContent-Disposition: form-data; name=\"files[]\"; filename=\"x.ps1\"\r\n\r\nRemove-Item\r\n--B0und--\r\n";
+        assert_eq!(post_form(addr, "/share/upload?reply=text", "B0und", script), (415, "✗ x.ps1: es un programa (la PC no los acepta)".to_owned()));
+        assert_eq!(post_form(addr, "/share/upload?reply=text", "B0und", b"--B0und--").1, "✗ No llegó ningún archivo");
+        let (code, _, body) = get_with(addr, "/share?reply=text", "");
+        assert_eq!(code, 401);
+        assert!(String::from_utf8_lossy(&body).starts_with("✗ Token inválido"));
+
+        // El atajo de Android, con la dirección que usó el teléfono y el token
+        let raw = format!("GET /share/http-shortcuts.zip HTTP/1.1\r\nHost: 192.168.0.9:47200\r\n{auth}Connection: close\r\n\r\n");
+        let (code, head, zip) = exchange(addr, raw.as_bytes());
+        assert_eq!(code, 200);
+        assert!(head.contains("application/zip"), "{head}");
+        assert!(zip.starts_with(b"PK\x03\x04"));
+        let text = String::from_utf8_lossy(&zip);
+        assert!(text.contains("http://192.168.0.9:47200/share/upload?reply=text"), "{text}");
+        assert!(text.contains(&format!("Bearer {TOKEN}")));
+        let raw = format!("GET /share/http-shortcuts.zip HTTP/1.1\r\nHost: evil\"host\r\n{auth}Connection: close\r\n\r\n");
+        assert_eq!(exchange(addr, raw.as_bytes()).0, 400);
+
+        // Desactivado: nada
+        share.update(&json!({ "enabled": false }));
+        assert_eq!(get_with(addr, &format!("/share/file/{id}"), &auth).0, 403);
+        assert_eq!(upload(addr, Some(TOKEN), "b.png", &png).0, 403);
+        assert!(get_with(addr, "/share?reply=text", &auth).1.contains("text/plain"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

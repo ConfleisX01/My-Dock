@@ -4,62 +4,223 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f0f12">
-<title>My Dock · Enviar aviso</title>
+<title>My Dock</title>
 <style>
-  :root { color-scheme: dark; --bg:#0f0f12; --card:#1a1a20; --line:#2a2a33; --fg:#f2f2f5; --muted:#9a9aa6; --accent:#7c6cff; }
+  :root { color-scheme: dark; --bg:#0f0f12; --card:#1a1a20; --line:#2a2a33; --fg:#f2f2f5; --muted:#9a9aa6; --accent:#7c6cff; --ok:#4ade80; --err:#f87171; }
   * { box-sizing: border-box; }
+  [hidden] { display:none !important; }
   body { margin:0; min-height:100dvh; background:var(--bg); color:var(--fg);
          font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
          padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
-  main { max-width:480px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+  main { max-width:520px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
   h1 { font-size:20px; margin:8px 0 0; }
-  p.sub { margin:0; color:var(--muted); font-size:14px; }
+  h2 { font-size:16px; margin:0; }
+  p { margin:0; }
+  .sub, .muted { color:var(--muted); font-size:14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:16px; display:flex; flex-direction:column; gap:12px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+
+  .tabs { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; padding:4px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
+  .tabs button { background:transparent; color:var(--muted); padding:10px; border-radius:10px; font-weight:600; }
+  .tabs button[aria-selected="true"] { background:var(--bg); color:var(--fg); }
+
   label { display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--muted); }
-  input, textarea, select { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line);
+  input, textarea { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line);
          border-radius:12px; padding:12px; width:100%; outline:none; }
-  input:focus, textarea:focus, select:focus { border-color:var(--accent); }
+  input:focus, textarea:focus { border-color:var(--accent); }
   textarea { resize:vertical; min-height:90px; }
   .variants { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; }
   .variants input { display:none; }
   .variants span { display:block; text-align:center; padding:10px 0; border-radius:10px; border:1px solid var(--line);
          font-size:12px; color:var(--muted); cursor:pointer; }
   .variants input:checked + span { color:var(--fg); border-color:var(--c); background:color-mix(in srgb, var(--c) 18%, transparent); }
-  button { font:inherit; font-weight:600; border:0; border-radius:14px; padding:14px; background:var(--accent); color:#fff; cursor:pointer; }
+  button, .btn { font:inherit; font-weight:600; border:0; border-radius:14px; padding:14px; background:var(--accent); color:#fff;
+         cursor:pointer; text-align:center; text-decoration:none; }
   button:disabled { opacity:.5; }
-  #status { min-height:20px; font-size:14px; text-align:center; color:var(--muted); }
-  #status.ok { color:#4ade80; } #status.err { color:#f87171; }
+  button.alt, .btn.alt { background:color-mix(in srgb, var(--accent) 22%, var(--card)); color:var(--fg); }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  button.ghost { background:transparent; color:var(--muted); padding:6px 10px; font-weight:500; font-size:14px; }
+  .status { min-height:20px; font-size:14px; text-align:center; color:var(--muted); }
+  .ok { color:var(--ok) !important; } .err { color:var(--err) !important; }
   details { font-size:13px; color:var(--muted); }
   details .card { margin-top:8px; }
+
+  /* Enviar a la PC */
+  .pick { position:relative; align-items:center; justify-content:center; gap:4px; padding:26px 12px; border:1.5px dashed var(--line);
+          border-radius:16px; text-align:center; cursor:pointer; color:var(--fg); }
+  .pick.over { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent); }
+  .pick input { position:absolute; inset:0; opacity:0; cursor:pointer; }
+  .pick b { font-size:16px; }
+  .queue:empty { display:none; }
+  .queue { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .queue li { display:grid; grid-template-columns:1fr auto; gap:4px 8px; font-size:13px; }
+  .queue .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .queue .state { color:var(--muted); }
+  .bar { grid-column:1 / -1; height:4px; border-radius:2px; background:var(--line); overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .15s; }
+  .queue li.done .bar i { background:var(--ok); }
+  .queue li.failed .bar i { background:var(--err); width:100% !important; }
+
+  /* Desde la PC */
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .tile { padding:0; border-radius:12px; overflow:hidden; background:var(--bg); border:1px solid var(--line); aspect-ratio:1;
+          position:relative; font-weight:400; }
+  .tile img { width:100%; height:100%; object-fit:cover; display:block; }
+  .tile.file { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; color:var(--muted); text-decoration:none; }
+  .tile.file b { font-size:15px; letter-spacing:.5px; color:var(--fg); max-width:90%; overflow:hidden; text-overflow:ellipsis; }
+  .tile.file svg { width:30px; height:30px; opacity:.7; margin-bottom:14px; }
+  .tile span { position:absolute; inset:auto 0 0 0; padding:14px 6px 4px; font-size:11px; color:#fff; text-align:left;
+               background:linear-gradient(transparent, rgba(0,0,0,.75)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  /* Menú Compartir (Android) */
+  details.card { display:block; font-size:16px; color:var(--fg); }
+  details.card > .body { display:flex; flex-direction:column; gap:12px; margin-top:12px; }
+  summary.title { cursor:pointer; color:var(--fg); }
+  summary.title h2 { display:inline; }
+  .steps { margin:0; padding-left:20px; color:var(--muted); font-size:14px; display:flex; flex-direction:column; gap:4px; }
+  .steps a, details a { color:var(--accent); }
+  .copy { display:flex; gap:8px; }
+  .copy input { font-size:12px; padding:10px; }
+  .copy button { padding:10px 14px; font-size:14px; white-space:nowrap; }
+
+  /* Texto */
+  .clip img { display:block; width:100%; max-height:50vh; object-fit:contain; border-radius:12px; background:var(--bg); border:1px solid var(--line); }
+  #clipText { font-size:14px; min-height:120px; }
+  #textStatus:empty, #clipStatus:empty { display:none; }
+
+  .viewer { position:fixed; inset:0; z-index:10; background:rgba(0,0,0,.92); display:flex; flex-direction:column;
+            padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); gap:12px; }
+  .viewer img { flex:1; min-height:0; width:100%; object-fit:contain; }
+  .viewer .actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .viewer .actions button { background:var(--card); }
+  .viewer p { text-align:center; font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 </style>
 </head>
 <body>
 <main>
   <div>
-    <h1>Enviar aviso al dock</h1>
-    <p class="sub">Aparecerá como notificación emergente en la PC.</p>
+    <h1>My Dock</h1>
+    <p class="sub">Archivos, textos y avisos entre este teléfono y la PC.</p>
   </div>
 
-  <form id="form" class="card" autocomplete="off">
-    <label>Título
-      <input name="title" maxlength="80" placeholder="Ej. Llegó el paquete">
-    </label>
-    <label>Mensaje
-      <textarea name="message" maxlength="300" placeholder="Escribe el mensaje…"></textarea>
-    </label>
-    <label>Origen
-      <input name="source" maxlength="40" placeholder="Teléfono">
-    </label>
-    <div class="variants" role="radiogroup" aria-label="Tipo">
-      <label><input type="radio" name="variant" value="default" checked><span style="--c:#a1a1aa">Normal</span></label>
-      <label><input type="radio" name="variant" value="info"><span style="--c:#60a5fa">Info</span></label>
-      <label><input type="radio" name="variant" value="success"><span style="--c:#4ade80">Éxito</span></label>
-      <label><input type="radio" name="variant" value="warning"><span style="--c:#fbbf24">Aviso</span></label>
-      <label><input type="radio" name="variant" value="danger"><span style="--c:#f87171">Error</span></label>
+  <nav class="tabs" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="true">Archivos</button>
+    <button type="button" role="tab" id="tab-text" aria-controls="text" aria-selected="false">Texto</button>
+    <button type="button" role="tab" id="tab-notify" aria-controls="notify" aria-selected="false">Aviso</button>
+  </nav>
+
+  <!-- Archivos y Texto necesitan «Compartir con el teléfono» -->
+  <div id="shareOff" class="card" hidden>
+    <h2>Compartir con el teléfono está desactivado</h2>
+    <p class="muted">Actívalo en la PC: Configuración › Teléfono › Compartir con el teléfono.</p>
+    <button type="button" id="retry">Volver a comprobar</button>
+  </div>
+
+  <!-- Archivos -->
+  <section id="files" role="tabpanel" aria-labelledby="tab-files" style="display:flex; flex-direction:column; gap:14px">
+      <div class="card">
+        <div class="row"><h2>Enviar a la PC</h2><span id="limit" class="muted"></span></div>
+        <label class="pick" id="drop">
+          <input id="picker" type="file" multiple>
+          <b>Elegir archivos</b>
+          <span class="muted">Fotos, vídeos, documentos… varios a la vez</span>
+        </label>
+        <ul id="queue" class="queue"></ul>
+      </div>
+
+      <div class="card">
+        <div class="row"><h2>Desde la PC</h2><button type="button" id="refresh" class="ghost">Actualizar</button></div>
+        <div id="grid" class="grid"></div>
+        <p id="empty" class="muted">Aún no hay nada. En la PC: Configuración › Teléfono › Para el teléfono.</p>
+      </div>
+  </section>
+
+  <!-- Texto -->
+  <section id="text" role="tabpanel" aria-labelledby="tab-text" style="display:flex; flex-direction:column; gap:14px" hidden>
+    <div class="card">
+      <h2>Enviar a la PC</h2>
+      <textarea id="textIn" rows="4" placeholder="Escribe o pega un texto o un enlace" aria-label="Texto para la PC"></textarea>
+      <div class="pair">
+        <button type="button" id="copyPc">Copiar en la PC</button>
+        <button type="button" id="openPc" class="alt">Abrir en la PC</button>
+      </div>
+      <p id="textNote" class="muted" hidden></p>
+      <div id="textStatus" class="status" role="status"></div>
     </div>
-    <button id="send" type="submit">Enviar</button>
-    <div id="status" role="status"></div>
-  </form>
+
+    <div class="card clip">
+      <h2>Portapapeles de la PC</h2>
+      <p id="clipOff" class="muted" hidden>Desactivado. Actívalo en la PC: Configuración › Teléfono › Leer el portapapeles.</p>
+      <button type="button" id="fetchClip">Traer lo copiado</button>
+      <div id="clipTextBox" style="display:flex; flex-direction:column; gap:8px" hidden>
+        <textarea id="clipText" readonly aria-label="Texto copiado en la PC"></textarea>
+        <div class="pair">
+          <button type="button" id="clipCopy" class="alt">Copiar</button>
+          <a id="clipOpen" class="btn alt" target="_blank" rel="noopener noreferrer" hidden>Abrir enlace</a>
+        </div>
+      </div>
+      <div id="clipImageBox" style="display:flex; flex-direction:column; gap:8px" hidden>
+        <img id="clipImg" alt="Imagen copiada en la PC">
+        <a id="clipDownload" class="btn alt" download>Descargar</a>
+      </div>
+      <div id="clipStatus" class="status" role="status"></div>
+    </div>
+  </section>
+
+  <details id="androidCard" class="card" hidden>
+    <summary class="title"><h2>Desde el menú Compartir</h2></summary>
+    <div class="body">
+    <p class="muted">Con la app gratuita HTTP Shortcuts, My Dock aparece al compartir desde la galería, el navegador o cualquier otra app:</p>
+    <ul class="steps">
+      <li><b>Enviar a la PC</b>: fotos, vídeos, documentos y cualquier otro archivo.</li>
+      <li><b>Copiar en la PC</b> y <b>Abrir en la PC</b>: un enlace o un texto.</li>
+      <li><b>Portapapeles de la PC</b>: trae lo copiado en la PC (ábrelo desde la app o ponlo en la pantalla de inicio).</li>
+    </ul>
+    <ol class="steps">
+      <li>Instala <a href="https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts" target="_blank" rel="noopener">HTTP Shortcuts</a>.</li>
+      <li>Toca <b>Añadir los atajos</b> y confirma la importación en la app.</li>
+      <li>Comparte una foto, un archivo o un enlace › <b>HTTP Shortcuts</b>, y elige el atajo.</li>
+    </ol>
+    <a id="importLink" class="btn" href="#">Añadir los atajos</a>
+    <p class="muted">¿Ya los tenías? Vuelve a añadirlos: se actualizan, no se duplican.</p>
+    <details>
+      <summary>¿Se abrió una página web en vez de la app?</summary>
+      <div class="card">
+        <p>En HTTP Shortcuts: menú ⋮ › Importar/Exportar › Importar desde URL, y pega esta dirección:</p>
+        <div class="copy">
+          <input id="importSource" readonly>
+          <button type="button" id="copyImport">Copiar</button>
+        </div>
+      </div>
+    </details>
+    </div>
+  </details>
+  <div id="shareStatus" class="status" role="status"></div>
+
+  <!-- Aviso -->
+  <section id="notify" role="tabpanel" aria-labelledby="tab-notify" hidden>
+    <form id="form" class="card" autocomplete="off">
+      <p class="muted">Aparecerá como notificación emergente en la PC.</p>
+      <label>Título
+        <input name="title" maxlength="80" placeholder="Ej. Llegó el paquete">
+      </label>
+      <label>Mensaje
+        <textarea name="message" maxlength="300" placeholder="Escribe el mensaje…"></textarea>
+      </label>
+      <label>Origen
+        <input name="source" maxlength="40" placeholder="Teléfono">
+      </label>
+      <div class="variants" role="radiogroup" aria-label="Tipo">
+        <label><input type="radio" name="variant" value="default" checked><span style="--c:#a1a1aa">Normal</span></label>
+        <label><input type="radio" name="variant" value="info"><span style="--c:#60a5fa">Info</span></label>
+        <label><input type="radio" name="variant" value="success"><span style="--c:#4ade80">Éxito</span></label>
+        <label><input type="radio" name="variant" value="warning"><span style="--c:#fbbf24">Aviso</span></label>
+        <label><input type="radio" name="variant" value="danger"><span style="--c:#f87171">Error</span></label>
+      </div>
+      <button id="send" type="submit">Enviar</button>
+      <div id="status" class="status" role="status"></div>
+    </form>
+  </section>
 
   <details id="tokenBox">
     <summary>Token de acceso</summary>
@@ -71,52 +232,389 @@
   </details>
 </main>
 
+<div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="Imagen" hidden>
+  <img id="viewerImg" alt="">
+  <p id="viewerName"></p>
+  <p>Mantén pulsada la imagen para guardarla en la galería</p>
+  <div class="actions">
+    <button type="button" id="viewerClose">Cerrar</button>
+    <a id="viewerDownload" class="btn" download>Descargar</a>
+  </div>
+</div>
+
 <script>
 (() => {
-  const KEY = "my-dock:token";
+  const KEY = "my-dock:token", TAB = "my-dock:tab";
   const $ = (id) => document.getElementById(id);
-  const form = $("form"), status = $("status"), tokenInput = $("token"), sendBtn = $("send");
+  const tokenInput = $("token");
 
-  const read = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
-  const save = (t) => { try { localStorage.setItem(KEY, t); } catch {} };
+  const read = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
   // El token puede venir en la URL (?token=...): se guarda y se quita de la barra de direcciones
   const fromUrl = new URLSearchParams(location.search).get("token");
-  if (fromUrl) { save(fromUrl); history.replaceState(null, "", location.pathname); }
-  tokenInput.value = fromUrl || read();
+  if (fromUrl) { save(KEY, fromUrl); history.replaceState(null, "", location.pathname); }
+  tokenInput.value = fromUrl || read(KEY);
   if (!tokenInput.value) $("tokenBox").open = true;
-  tokenInput.addEventListener("change", () => save(tokenInput.value.trim()));
+  const token = () => tokenInput.value.trim();
+  tokenInput.addEventListener("change", () => { save(KEY, token()); loadShare(); });
+  const askToken = () => { $("tokenBox").open = true; };
 
-  const setStatus = (text, kind = "") => { status.textContent = text; status.className = kind; };
+  const setStatus = (el, text, kind = "") => { el.textContent = text; el.className = "status " + kind; };
+  const decimal = (n) => n.toFixed(1).replace(/\.0$/, "");
+  const sizeLabel = (n) => n >= 1073741824 ? decimal(n / 1073741824) + " GB" : n >= 1048576 ? decimal(n / 1048576) + " MB" : Math.ceil(n / 1024) + " KB";
+  const withToken = (path, extra = "") => path + "?" + extra + "token=" + encodeURIComponent(token());
+  const fileUrl = (id, extra = "") => withToken("/share/file/" + id, extra);
+  const auth = () => ({ "Authorization": "Bearer " + token() });
 
+  // Sin HTTPS no hay navigator.clipboard: queda el método antiguo
+  function copyFrom(field, button) {
+    field.focus();
+    field.select();
+    field.setSelectionRange(0, field.value.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    const label = button.dataset.label || (button.dataset.label = button.textContent);
+    button.textContent = ok ? "Copiado ✓" : "Mantén pulsado para copiar";
+    setTimeout(() => { button.textContent = label; }, 2000);
+    field.blur();
+  }
+
+  // --- Pestañas ---
+  const tabs = { files: $("tab-files"), text: $("tab-text"), notify: $("tab-notify") };
+  let current = "files";
+  // Estado de «Compartir con el teléfono»: null mientras no se sabe
+  let share = null;
+
+  // Archivos y Texto dependen de que compartir esté activado en la PC; Aviso, no
+  function layout() {
+    const sharing = current !== "notify", off = share?.off === true;
+    for (const key of Object.keys(tabs)) $(key).hidden = key !== current || (sharing && off);
+    $("shareOff").hidden = !(sharing && off);
+    $("androidCard").hidden = !(sharing && share?.on && isAndroid);
+    shareStatus.hidden = !sharing;
+  }
+
+  function showTab(name) {
+    current = name in tabs ? name : "files";
+    for (const [key, button] of Object.entries(tabs)) button.setAttribute("aria-selected", String(key === current));
+    save(TAB, current);
+    layout();
+    if (current !== "notify") loadShare();
+  }
+  for (const key of Object.keys(tabs)) tabs[key].addEventListener("click", () => showTab(key));
+
+  // --- Menú Compartir (Android): HTTP Shortcuts importa los atajos de esta PC, con su dirección y el token ---
+  const isAndroid = /Android/i.test(navigator.userAgent), SHORTCUT = "my-dock:shortcuts:2";
+  // Abierta hasta que se añaden los atajos (otra vez si hay atajos nuevos); después, plegada
+  $("androidCard").open = !read(SHORTCUT);
+  $("importLink").addEventListener("click", () => save(SHORTCUT, "1"));
+  function updateImportLink() {
+    const source = location.origin + withToken("/share/http-shortcuts.zip");
+    $("importSource").value = source;
+    $("importLink").href = "https://http-shortcuts.rmy.ch/import?url=" + encodeURIComponent(source);
+  }
+  $("copyImport").addEventListener("click", () => copyFrom($("importSource"), $("copyImport")));
+
+  // --- Lo que ofrece la PC (y los ajustes de compartir) ---
+  const shareStatus = $("shareStatus"), grid = $("grid");
+  // blocked: extensiones que la PC rechaza (programas y scripts), para avisar sin enviar nada
+  let maxBytes = 0, blocked = [], shown = "", loading = false;
+
+  async function loadShare() {
+    if (loading) return;
+    loading = true;
+    try {
+      const res = await fetch("/share", { headers: auth(), cache: "no-store" });
+      const body = await res.json().catch(() => ({}));
+      share = { on: res.ok, off: res.status === 403 && body.disabled === true };
+      layout();
+      if (res.status === 401) { askToken(); return setStatus(shareStatus, "Falta el token o no es válido", "err"); }
+      if (!res.ok) return setStatus(shareStatus, share.off ? "" : (body.error || "Error " + res.status), "err");
+      setStatus(shareStatus, "");
+      maxBytes = body.maxBytes || 0;
+      blocked = body.blocked || [];
+      updateImportLink();
+      $("limit").textContent = maxBytes ? "hasta " + sizeLabel(maxBytes) + " c/u" : "";
+      renderGrid(body.items || []);
+      renderTexts(body.texts || {});
+    } catch {
+      setStatus(shareStatus, "No se pudo conectar con la PC. ¿Está en la misma red Wi-Fi?", "err");
+    } finally {
+      loading = false;
+    }
+  }
+
+  function renderGrid(items) {
+    const key = items.map((i) => i.id).join(",") + "|" + token();
+    $("empty").hidden = items.length > 0;
+    if (key === shown) return;
+    shown = key;
+    grid.replaceChildren(...items.map((item) => item.image === false ? fileTile(item) : imageTile(item)));
+  }
+
+  // Lo que no es una imagen se descarga al tocarlo
+  function fileTile(item) {
+    const tile = document.createElement("a");
+    tile.className = "tile file";
+    tile.title = item.name + " · " + sizeLabel(item.size);
+    tile.href = fileUrl(item.id, "download=1&");
+    tile.setAttribute("download", item.name);
+    tile.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+    const ext = document.createElement("b");
+    ext.textContent = item.name.includes(".") ? item.name.split(".").pop().toUpperCase().slice(0, 6) : "";
+    const name = document.createElement("span");
+    name.textContent = item.name;
+    tile.append(ext, name);
+    return tile;
+  }
+
+  function imageTile(item) {
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "tile";
+    tile.title = item.name;
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.alt = item.name;
+    img.src = fileUrl(item.id, "thumb=1&");
+    const name = document.createElement("span");
+    name.textContent = item.name;
+    tile.append(img, name);
+    tile.addEventListener("click", () => openViewer(item));
+    return tile;
+  }
+
+  const viewer = $("viewer");
+  function openViewer(item) {
+    $("viewerImg").src = fileUrl(item.id);
+    $("viewerImg").alt = item.name;
+    $("viewerName").textContent = item.name + " · " + sizeLabel(item.size);
+    $("viewerDownload").href = fileUrl(item.id, "download=1&");
+    $("viewerDownload").setAttribute("download", item.name);
+    viewer.hidden = false;
+  }
+  function closeViewer() { viewer.hidden = true; $("viewerImg").removeAttribute("src"); }
+  $("viewerClose").addEventListener("click", closeViewer);
+  document.addEventListener("keydown", (e) => e.key === "Escape" && closeViewer());
+
+  $("refresh").addEventListener("click", () => { shown = ""; loadShare(); });
+  $("retry").addEventListener("click", loadShare);
+  setInterval(() => { if (!document.hidden && current === "files" && viewer.hidden) loadShare(); }, 8000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && current !== "notify") loadShare(); });
+
+  // --- Archivos: enviar a la PC (de dos en dos, con progreso) ---
+  const queue = [], queueList = $("queue");
+  let active = 0;
+
+  function addFiles(files) {
+    for (const file of files) {
+      const li = document.createElement("li");
+      const name = document.createElement("span"); name.className = "name"; name.textContent = file.name || "archivo";
+      const state = document.createElement("span"); state.className = "state"; state.textContent = sizeLabel(file.size);
+      const bar = document.createElement("div"); bar.className = "bar"; bar.append(document.createElement("i"));
+      li.append(name, state, bar);
+      queueList.prepend(li);
+      const job = { file, li, state, fill: bar.firstChild, tries: 0 };
+      const ext = (file.name || "").toLowerCase().replace(/[. ]+$/, "").split(".");
+      if (ext.length > 1 && blocked.includes(ext.pop())) fail(job, "La PC no acepta programas ni scripts");
+      else if (!file.size) fail(job, "Está vacío");
+      else if (maxBytes && file.size > maxBytes) fail(job, "Pasa de " + sizeLabel(maxBytes));
+      else queue.push(job);
+    }
+    pump();
+  }
+
+  function fail(job, text) { job.li.className = "failed"; job.state.textContent = text; job.state.className = "state err"; }
+
+  function pump() {
+    while (active < 2 && queue.length) upload(queue.shift());
+  }
+
+  function upload(job) {
+    active++;
+    job.state.textContent = "Enviando…";
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/share/upload");
+    xhr.setRequestHeader("Authorization", "Bearer " + token());
+    xhr.setRequestHeader("X-File-Name", encodeURIComponent(job.file.name || "archivo"));
+    xhr.setRequestHeader("Content-Type", job.file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) job.fill.style.width = (e.loaded / e.total * 100) + "%"; };
+    xhr.onload = () => {
+      let body = {};
+      try { body = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status === 201) {
+        job.li.className = "done";
+        job.fill.style.width = "100%";
+        job.state.textContent = "✓ Enviado";
+        job.state.className = "state ok";
+        if (body.name && body.name !== job.file.name) job.li.firstChild.textContent = body.name;
+      } else if (xhr.status === 503 && job.tries++ < 5) {
+        job.state.textContent = "En espera…";
+        setTimeout(() => { queue.unshift(job); pump(); }, 1500);
+      } else {
+        if (xhr.status === 401) askToken();
+        if (xhr.status === 403) loadShare();
+        fail(job, body.error || "Error " + xhr.status);
+      }
+      done();
+    };
+    xhr.onerror = () => { fail(job, "Sin conexión con la PC"); done(); };
+    xhr.send(job.file);
+  }
+
+  function done() { active--; pump(); }
+
+  $("picker").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+  const drop = $("drop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles([...e.dataTransfer.files]); });
+
+  // --- Texto: a la PC ---
+  const textIn = $("textIn"), textStatus = $("textStatus"), copyPc = $("copyPc"), openPc = $("openPc");
+  const MAX_TEXT = 256 * 1024;
+  let texts = {};
+
+  function renderTexts(next) {
+    texts = next;
+    copyPc.disabled = texts.copy === false;
+    openPc.disabled = texts.open === false;
+    const off = [texts.copy === false && "copiar", texts.open === false && "abrir enlaces"].filter(Boolean);
+    $("textNote").hidden = off.length === 0;
+    $("textNote").textContent = off.length ? "En la PC está desactivado " + off.join(" y ") + " (Configuración › Teléfono)." : "";
+    $("clipOff").hidden = texts.clipboard !== false;
+    $("fetchClip").hidden = texts.clipboard === false;
+  }
+
+  async function sendText(action) {
+    const text = textIn.value;
+    if (!text.trim()) return setStatus(textStatus, "Escribe o pega algo primero", "err");
+    if (new Blob([text]).size > MAX_TEXT) return setStatus(textStatus, "El texto pasa de 256 KB", "err");
+    copyPc.disabled = openPc.disabled = true;
+    setStatus(textStatus, "Enviando…");
+    try {
+      const res = await fetch("/share/" + action, {
+        method: "POST",
+        headers: { ...auth(), "Content-Type": "text/plain; charset=utf-8" },
+        body: text,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setStatus(textStatus, action === "copy" ? "✓ Copiado en la PC: pégalo con Ctrl+V" : "✓ Abierto en la PC", "ok");
+      } else {
+        if (res.status === 401) askToken();
+        setStatus(textStatus, body.error || "Error " + res.status, "err");
+      }
+    } catch {
+      setStatus(textStatus, "No se pudo conectar con la PC", "err");
+    } finally {
+      renderTexts(texts);
+      loadShare(); // por si cambiaron los ajustes en la PC
+    }
+  }
+  copyPc.addEventListener("click", () => sendText("copy"));
+  openPc.addEventListener("click", () => sendText("open"));
+
+  // --- Texto: lo copiado en la PC ---
+  const clipStatus = $("clipStatus"), clipText = $("clipText"), clipImg = $("clipImg");
+
+  // Un solo enlace http(s): se puede abrir aquí
+  function webLink(text) {
+    const value = text.trim();
+    if (!value || /\s/.test(value)) return "";
+    try {
+      const url = new URL(value);
+      return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+    } catch { return ""; }
+  }
+
+  function clearClip() {
+    $("clipTextBox").hidden = $("clipImageBox").hidden = true;
+    clipText.value = "";
+    clipImg.removeAttribute("src");
+  }
+
+  async function fetchClip() {
+    $("fetchClip").disabled = true;
+    setStatus(clipStatus, "Trayendo…");
+    try {
+      const res = await fetch("/share/clipboard", { headers: auth(), cache: "no-store" });
+      const body = await res.json().catch(() => ({}));
+      clearClip();
+      if (!res.ok) {
+        if (res.status === 401) askToken();
+        if (res.status === 403) loadShare();
+        return setStatus(clipStatus, body.error || "Error " + res.status, "err");
+      }
+      if (body.kind === "text") {
+        clipText.value = body.text;
+        const link = webLink(body.text);
+        $("clipOpen").hidden = !link;
+        if (link) $("clipOpen").href = link;
+        $("clipTextBox").hidden = false;
+        setStatus(clipStatus, body.truncated ? "Es muy largo: solo llegó el principio" : "");
+      } else if (body.kind === "image") {
+        const url = withToken("/share/clipboard.png", "t=" + Date.now() + "&");
+        clipImg.src = url;
+        $("clipDownload").href = url;
+        const d = new Date(), two = (n) => String(n).padStart(2, "0");
+        const stamp = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + "." + two(d.getMinutes()) + "." + two(d.getSeconds());
+        $("clipDownload").setAttribute("download", "Portapapeles " + stamp + ".png");
+        $("clipImageBox").hidden = false;
+        setStatus(clipStatus, "Imagen de " + body.width + " × " + body.height);
+      } else if (body.kind === "private") {
+        setStatus(clipStatus, "Lo copiado en la PC es privado (de un gestor de contraseñas): no se puede traer");
+      } else {
+        setStatus(clipStatus, "No hay texto ni imagen copiados en la PC");
+      }
+    } catch {
+      setStatus(clipStatus, "No se pudo conectar con la PC", "err");
+    } finally {
+      $("fetchClip").disabled = false;
+    }
+  }
+  $("fetchClip").addEventListener("click", fetchClip);
+  $("clipCopy").addEventListener("click", () => copyFrom(clipText, $("clipCopy")));
+  clipImg.addEventListener("error", () => {
+    if (!clipImg.getAttribute("src")) return;
+    $("clipImageBox").hidden = true;
+    setStatus(clipStatus, "La imagen ya no está en el portapapeles de la PC", "err");
+  });
+
+  // --- Aviso ---
+  const form = $("form"), status = $("status"), sendBtn = $("send");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(form));
-    if (!data.title.trim() && !data.message.trim()) return setStatus("Escribe un título o un mensaje", "err");
+    if (!data.title.trim() && !data.message.trim()) return setStatus(status, "Escribe un título o un mensaje", "err");
     if (!data.source.trim()) data.source = "Teléfono";
 
     sendBtn.disabled = true;
-    setStatus("Enviando…");
+    setStatus(status, "Enviando…");
     try {
       const res = await fetch("/notify", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tokenInput.value.trim() },
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token() },
         body: JSON.stringify(data),
       });
       if (res.ok) {
-        setStatus("Enviado ✓", "ok");
+        setStatus(status, "Enviado ✓", "ok");
         form.elements.title.value = ""; form.elements.message.value = "";
       } else {
         const body = await res.json().catch(() => ({}));
-        if (res.status === 401) $("tokenBox").open = true;
-        setStatus(body.error || ("Error " + res.status), "err");
+        if (res.status === 401) askToken();
+        setStatus(status, body.error || ("Error " + res.status), "err");
       }
     } catch {
-      setStatus("No se pudo conectar con la PC", "err");
+      setStatus(status, "No se pudo conectar con la PC", "err");
     } finally {
       sendBtn.disabled = false;
     }
   });
+
+  showTab(read(TAB) || "files");
 })();
 </script>
 </body>

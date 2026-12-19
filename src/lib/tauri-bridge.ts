@@ -188,11 +188,22 @@ function install() {
         onNotification: (callback) => subscribe("dock:notification", callback),
         getNotificationsInfo: () => invoke("notifications_info"),
         removeWindowsNotifications: (ids) => void invoke("notifications_remove", { ids }),
-        // Avisos desde el teléfono (src-tauri/src/remote.rs)
+        // Conexión con el teléfono (src-tauri/src/remote.rs)
         remote: {
             info: () => invoke("remote_info"),
             regenerateToken: () => invoke("remote_regenerate_token"),
             allowFirewall: () => invoke("remote_allow_firewall"),
+        },
+        // Imágenes con el teléfono (src-tauri/src/share.rs)
+        share: {
+            get: () => invoke("share_get"),
+            set: (patch) => invoke("share_set", { patch }),
+            pickFolder: (target) => invoke("share_pick_folder", { target }),
+            addFiles: () => invoke("share_add_files"),
+            addClipboard: (label) => invoke("share_add_clipboard", { label }),
+            remove: (id) => invoke("share_remove", { id }),
+            open: (id, reveal = false, target = "images") => void invoke("share_open", { id, reveal, target }),
+            onChange: (callback) => subscribe("dock:share", callback),
         },
         onNotificationRemoved: (callback) => subscribe("dock:notification-removed", callback),
         // Actualizaciones automáticas (src-tauri/src/updater.rs)

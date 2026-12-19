@@ -88,10 +88,50 @@ function AutoForwardGuide({ notifyUrl, token }: { notifyUrl: string; token: stri
 }
 
 /**
- * Avisos desde el teléfono por la red local: estado del servidor, regla del firewall de Windows,
- * QR con la dirección (y el token) para abrir la página en el teléfono, y cómo automatizarlo.
+ * El menú Compartir de Android con HTTP Shortcuts (archivos, textos y enlaces): el QR abre la app
+ * con los atajos de esta PC (src-tauri/src/http_shortcuts.rs) listos para importar
  */
-export function PhoneNotifications() {
+function ShareMenuGuide({ base, token, shareEnabled }: { base: string; token: string; shareEnabled: boolean }) {
+    const source = `${base}/share/http-shortcuts.zip?token=${token}`;
+    const importUrl = `https://http-shortcuts.rmy.ch/import?url=${encodeURIComponent(source)}`;
+    return (
+        <details className="group px-3 py-2.5 text-[11px] leading-relaxed text-pill-fg/55">
+            <summary className="cursor-pointer select-none text-pill-fg/75 marker:text-pill-fg/40">Desde el menú Compartir del teléfono (Android)</summary>
+            <div className="mt-2 flex gap-4">
+                {shareEnabled && <QrCode text={importUrl} />}
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <p>
+                        Con la app gratuita <b className="text-pill-fg/80">HTTP Shortcuts</b>, My Dock aparece al compartir desde cualquier app, sin abrir la
+                        página: <b className="text-pill-fg/80">Enviar a la PC</b> (fotos y archivos), <b className="text-pill-fg/80">Copiar en la PC</b> y{" "}
+                        <b className="text-pill-fg/80">Abrir en la PC</b> (enlaces y textos). Además, <b className="text-pill-fg/80">Portapapeles de la PC</b>{" "}
+                        trae al teléfono lo que tengas copiado.
+                    </p>
+                    {shareEnabled ? (
+                        <ol className="list-decimal space-y-0.5 pl-4">
+                            <li>Instala HTTP Shortcuts en el teléfono (Google Play).</li>
+                            <li>Escanea este código con la cámara: se abre la app con los atajos de esta PC; confirma la importación.</li>
+                            <li>Comparte fotos, archivos o un enlace › HTTP Shortcuts, y elige el atajo. Un aviso dice cómo fue.</li>
+                        </ol>
+                    ) : (
+                        <p className="text-amber-500">Primero activa «Compartir con el teléfono» (arriba).</p>
+                    )}
+                    <p>
+                        También está en la página del teléfono. Si cambias el token, cambia la IP de la PC o ya tenías solo «Enviar a la PC», vuelve a
+                        importarlos: se actualizan los mismos atajos, sin duplicarse.
+                    </p>
+                    {shareEnabled && <CopyField label="Importar desde URL" value={source} />}
+                </div>
+            </div>
+        </details>
+    );
+}
+
+/**
+ * Conexión con el teléfono por la red local (archivos, textos y avisos): estado del servidor, regla del
+ * firewall de Windows, QR con la dirección (y el token) para abrir la página en el teléfono, y
+ * cómo automatizar los avisos.
+ */
+export function PhoneConnection({ shareEnabled = false }: { shareEnabled?: boolean }) {
     const api = window.dockApi?.remote;
     const [info, setInfo] = useState<RemoteInfo | null>(null);
     const [loading, setLoading] = useState(true);
@@ -147,7 +187,7 @@ export function PhoneNotifications() {
 
     return (
         <SettingsGroup
-            title="Avisos desde el teléfono"
+            title="Conexión"
             action={
                 <Button isIconOnly size="sm" variant="ghost" aria-label="Volver a comprobar" onPress={() => void refresh()} isDisabled={loading} className="size-6 min-w-0 text-pill-fg/45">
                     <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
@@ -200,7 +240,7 @@ export function PhoneNotifications() {
                                 </p>
                                 <p>
                                     Con el teléfono en la <b className="text-pill-fg/80">misma red Wi-Fi</b> que la PC, escanea el código con la cámara: se abre
-                                    una página para enviar avisos al dock y el token queda guardado en el teléfono.
+                                    una página para pasar archivos y textos y enviar avisos al dock, y el token queda guardado en el teléfono.
                                 </p>
                                 <CopyField label="Página" value={`${base}/`} />
                                 <div className="flex items-center gap-2">
@@ -217,7 +257,7 @@ export function PhoneNotifications() {
                         </div>
                     )}
 
-                    <SettingsRow label="Cambiar el token" hint="Los teléfonos que tenían el anterior dejan de poder enviar" icon={KeyRound}>
+                    <SettingsRow label="Cambiar el token" hint="Los teléfonos que tenían el anterior dejan de poder conectar" icon={KeyRound}>
                         {confirmToken ? (
                             <>
                                 <Button size="sm" variant="ghost" onPress={() => setConfirmToken(false)} className="h-7 px-3 text-xs">Cancelar</Button>
@@ -231,6 +271,7 @@ export function PhoneNotifications() {
                         )}
                     </SettingsRow>
 
+                    {base && <ShareMenuGuide base={base} token={info.token} shareEnabled={shareEnabled} />}
                     {base && <AutoForwardGuide notifyUrl={`${base}/notify`} token={info.token} />}
                 </>
             )}
