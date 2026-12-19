@@ -6,38 +6,63 @@ import * as motion from "motion/react-client";
 import { Button } from "@heroui/react";
 import { PillContainer } from "@/components/PillContainer";
 import { AppAvatar } from "@/components/notification/AppAvatar";
+import { AppFilter, type AppGroup } from "@/components/notification/AppFilter";
 import { useAccent } from "@/components/notification/accent";
 import { TimeAgo } from "@/components/TimeAgo";
+import { fadeEdges, useScrollEdges } from "@/hooks/useScrollEdges";
 import { DND_OPTIONS, dndUntilLabel, endDnd, startDnd } from "@/lib/dnd";
-import { openNotificationApp } from "@/lib/notifications";
+import { canOpenNotification, openNotificationApp, openNotificationLabel } from "@/lib/notifications";
 import { useDndStore } from "@/stores/dnd.store";
 import { useNotificationMetaStore } from "@/stores/notification-meta.store";
 import { useNotificationStore } from "@/stores/notification.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { appKey, type DockNotification } from "@/types/notification";
 
+// Medidas fijas de la lista. Cada tarjeta mide siempre lo mismo, diga lo que diga el aviso, y nada
+// se encoge: con muchas apps la lista llega a su alto máximo y aparece el scroll, en vez de
+// aplastar (y cortar) las tarjetas para que quepan.
+const CARD_H = 72; // app y hora + título + una línea de mensaje
+const HEADER_H = 24; // cabecera de un grupo
+const EDGE_H = 6; // cada borde de la pila de un grupo plegado
+const GAP = 6;
+const VISIBLE_CARDS = 4;
+const LIST_MAX_H = VISIBLE_CARDS * CARD_H + (VISIBLE_CARDS - 1) * GAP;
+
 // Bordes que asoman bajo un grupo plegado (opacidad de cada uno, de delante hacia atrás)
 const STACK_EDGES = [0.7, 0.4];
 
-// Dentro de un grupo, la app ya aparece en su cabecera: el aviso no repite icono ni nombre
+const enter = { opacity: 0, y: -8 };
+const shown = { opacity: 1, y: 0 };
+const leave = { opacity: 0, x: 24, transition: { duration: 0.15 } };
+
+// Dentro de un grupo (o con una app elegida), la app ya está a la vista: el aviso no repite
+// icono ni nombre
 function NotificationItem({ notification, inGroup = false }: { notification: DockNotification; inGroup?: boolean }) {
     const dismiss = useNotificationStore((s) => s.dismissNotification);
     const icon = useNotificationMetaStore((s) => (notification.appId ? s.icons[notification.appId] : undefined));
     const accent = useAccent(notification, icon);
-    const canOpen = !!notification.appId;
+    const canOpen = canOpenNotification(notification);
+    // El mensaje se corta a una línea para que la tarjeta no cambie de alto: el texto entero, al
+    // dejar el puntero encima
+    const tooltip = [notification.title, notification.message, canOpen && openNotificationLabel(notification)]
+        .filter(Boolean)
+        .join("\n");
 
     return (
         <motion.li
             layout
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, x: 24, transition: { duration: 0.15 } }}
+            initial={enter}
+            animate={shown}
+            exit={leave}
             onClick={() => canOpen && openNotificationApp(notification)}
-            title={canOpen ? `Abrir ${notification.source ?? "app"}` : undefined}
-            className={`group relative flex items-start gap-2.5 overflow-hidden rounded-xl p-2.5 transition-colors ${
+            title={tooltip}
+            className={`group relative flex shrink-0 items-center gap-2.5 overflow-hidden rounded-xl px-2.5 transition-colors ${
                 canOpen ? "cursor-pointer hover:brightness-125" : ""
             }`}
-            style={{ background: `color-mix(in srgb, ${accent} 10%, color-mix(in srgb, var(--pill-fg) 4%, transparent))` }}
+            style={{
+                height: CARD_H,
+                background: `color-mix(in srgb, ${accent} 10%, color-mix(in srgb, var(--pill-fg) 4%, transparent))`,
+            }}
         >
             {/* Franja con el color de la app */}
             <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full" style={{ background: accent }} />
@@ -45,7 +70,7 @@ function NotificationItem({ notification, inGroup = false }: { notification: Doc
             {!inGroup && <AppAvatar icon={icon} source={notification.source} accent={accent} size={32} />}
 
             <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-[11px]">
+                <div className="flex h-4 items-center gap-2 text-[11px] leading-4">
                     {!inGroup && (
                         <span className="truncate font-semibold uppercase tracking-wide" style={{ color: accent }}>
                             {notification.source}
@@ -57,8 +82,8 @@ function NotificationItem({ notification, inGroup = false }: { notification: Doc
                     )}
                     {canOpen && <ExternalLink className="size-3 shrink-0 text-pill-fg/30 opacity-0 transition group-hover:opacity-100" />}
                 </div>
-                <p className="truncate text-sm font-medium">{notification.title}</p>
-                {notification.message && <p className="line-clamp-2 text-xs text-pill-fg/60">{notification.message}</p>}
+                <p className="truncate text-sm font-medium leading-5">{notification.title}</p>
+                {notification.message && <p className="truncate text-xs leading-4 text-pill-fg/60">{notification.message}</p>}
             </div>
 
             <div onClick={(e) => e.stopPropagation()}>
@@ -94,14 +119,8 @@ function NotificationGroup({ items, open, onToggle }: {
     const visible = open ? items : [latest];
 
     return (
-        <motion.li
-            layout
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, x: 24, transition: { duration: 0.15 } }}
-            className="group/app flex flex-col gap-1"
-        >
-            <div className="flex items-center gap-1.5 px-1">
+        <motion.li layout initial={enter} animate={shown} exit={leave} className="group/app flex shrink-0 flex-col" style={{ gap: GAP / 2 }}>
+            <div className="flex items-center gap-1.5 px-1" style={{ height: HEADER_H }}>
                 <button
                     type="button"
                     onClick={onToggle}
@@ -134,7 +153,7 @@ function NotificationGroup({ items, open, onToggle }: {
                 </Button>
             </div>
 
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col" style={{ gap: GAP / 2 }}>
                 <AnimatePresence initial={false}>
                     {visible.map((n) => (
                         <NotificationItem key={n.id} notification={n} inGroup />
@@ -149,13 +168,15 @@ function NotificationGroup({ items, open, onToggle }: {
                     tabIndex={-1} // la cabecera ya lo hace con el teclado
                     aria-hidden
                     onClick={onToggle}
-                    className="-mt-1 flex cursor-pointer flex-col items-center"
+                    className="flex cursor-pointer flex-col items-center"
+                    style={{ marginTop: -GAP / 2 }}
                 >
                     {STACK_EDGES.slice(0, Math.min(items.length - 1, STACK_EDGES.length)).map((opacity, i) => (
                         <span
                             key={i}
-                            className="h-1.5 rounded-b-xl"
+                            className="rounded-b-xl"
                             style={{
+                                height: EDGE_H,
                                 width: `calc(100% - ${(i + 1) * 16}px)`,
                                 opacity,
                                 background: `color-mix(in srgb, ${accent} 14%, color-mix(in srgb, var(--pill-fg) 6%, transparent))`,
@@ -224,16 +245,19 @@ function DndPanel({ choosing, onChosen }: { choosing: boolean; onChosen: () => v
 
 function NotificationsList() {
     const notifications = useNotificationStore((s) => s.notifications);
+    const dismiss = useNotificationStore((s) => s.dismissNotification);
     const clear = useNotificationStore((s) => s.clearNotifications);
     const dndActive = useDndStore((s) => s.active);
     const [choosingDnd, setChoosingDnd] = useState(false);
     const groupByApp = useSettingsStore((s) => s.notifications.groupByApp);
     const setNotifications = useSettingsStore((s) => s.setNotifications);
-    // Grupos desplegados (por appKey); se olvidan al cerrar la píldora
+    // Grupos desplegados y app elegida (por appKey); se olvidan al cerrar la píldora
     const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
+    const [filter, setFilter] = useState<string | null>(null);
+    const [listRef, edges] = useScrollEdges();
 
     // Por app, en el orden del aviso más reciente de cada una (la lista ya viene de nuevo a viejo)
-    const groups = useMemo(() => {
+    const groups = useMemo<AppGroup[]>(() => {
         const byApp = new Map<string, DockNotification[]>();
         for (const n of notifications) {
             const key = appKey(n);
@@ -243,6 +267,11 @@ function NotificationsList() {
         }
         return [...byApp.entries()];
     }, [notifications]);
+
+    // La app elegida puede quedarse sin avisos (descartados aquí, en Windows o desde el teléfono):
+    // entonces vuelve la lista completa
+    const filtered = filter === null ? undefined : groups.find(([key]) => key === filter);
+    const filteredName = filtered?.[1][0].source ?? "Sistema";
 
     const toggleGroup = (key: string) =>
         setOpenGroups((prev) => {
@@ -256,8 +285,11 @@ function NotificationsList() {
         // Evita que los clics dentro de la lista cierren la píldora
         <div className="flex w-80 cursor-default flex-col gap-2" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-1 px-1">
-                <h3 className="flex-1 text-sm font-semibold">Notificaciones</h3>
-                {notifications.length > 1 && (
+                <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">
+                    Notificaciones
+                    {filtered && <span className="font-normal text-pill-fg/50"> · {filteredName}</span>}
+                </h3>
+                {!filtered && notifications.length > 1 && (
                     <Button
                         isIconOnly
                         variant="ghost"
@@ -291,38 +323,49 @@ function NotificationsList() {
                     <Button
                         variant="ghost"
                         size="sm"
-                        onPress={clear}
+                        aria-label={filtered ? `Borrar las notificaciones de ${filteredName}` : "Borrar todas las notificaciones"}
+                        onPress={() => (filtered ? filtered[1].forEach((n) => dismiss(n.id)) : clear())}
                         className="h-6 px-2 text-xs font-normal text-pill-fg/60 hover:bg-pill-fg/10 hover:text-pill-fg"
                     >
-                        Borrar todo
+                        {filtered ? "Borrar" : "Borrar todo"}
                     </Button>
                 )}
             </div>
 
             <DndPanel choosing={choosingDnd} onChosen={() => setChoosingDnd(false)} />
 
+            {/* Con avisos de varias apps: una fila de iconos de cristal para quedarse con una */}
+            {groups.length > 1 && <AppFilter groups={groups} selected={filtered ? filter : null} onSelect={setFilter} />}
+
             {notifications.length === 0 ? (
                 <p className="py-6 text-center text-sm text-pill-fg/40">Sin notificaciones</p>
             ) : (
-                <ul className="flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-1 [scrollbar-width:thin] [scrollbar-color:color-mix(in_srgb,var(--pill-fg)_20%,transparent)_transparent]">
+                <motion.ul
+                    ref={listRef}
+                    layoutScroll // las animaciones de layout de los avisos tienen en cuenta el scroll
+                    className="flex flex-col overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:thin] [scrollbar-color:color-mix(in_srgb,var(--pill-fg)_20%,transparent)_transparent]"
+                    style={{ maxHeight: LIST_MAX_H, gap: GAP, ...fadeEdges(edges) }}
+                >
                     <AnimatePresence initial={false}>
-                        {groupByApp
-                            ? groups.map(([key, items]) =>
-                                  // Una sola de esa app: sin cabecera, como en la lista sin agrupar
-                                  items.length === 1 ? (
-                                      <NotificationItem key={items[0].id} notification={items[0]} />
-                                  ) : (
-                                      <NotificationGroup
-                                          key={`app:${key}`}
-                                          items={items}
-                                          open={openGroups.has(key)}
-                                          onToggle={() => toggleGroup(key)}
-                                      />
-                                  )
-                              )
-                            : notifications.map((n) => <NotificationItem key={n.id} notification={n} />)}
+                        {filtered
+                            ? filtered[1].map((n) => <NotificationItem key={n.id} notification={n} inGroup />)
+                            : groupByApp
+                              ? groups.map(([key, items]) =>
+                                    // Una sola de esa app: sin cabecera, como en la lista sin agrupar
+                                    items.length === 1 ? (
+                                        <NotificationItem key={items[0].id} notification={items[0]} />
+                                    ) : (
+                                        <NotificationGroup
+                                            key={`app:${key}`}
+                                            items={items}
+                                            open={openGroups.has(key)}
+                                            onToggle={() => toggleGroup(key)}
+                                        />
+                                    )
+                                )
+                              : notifications.map((n) => <NotificationItem key={n.id} notification={n} />)}
                     </AnimatePresence>
-                </ul>
+                </motion.ul>
             )}
         </div>
     );
