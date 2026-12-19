@@ -379,8 +379,8 @@ fn apps_launch(item: Value) -> Value {
 }
 
 #[tauri::command]
-fn apps_watch(apps: State<Arc<Apps>>, targets: Vec<Value>) {
-    apps.watch(&targets);
+fn apps_watch(window: WebviewWindow, apps: State<Arc<Apps>>, targets: Vec<Value>) {
+    apps.watch(window.label(), &targets);
 }
 
 #[tauri::command]
@@ -1071,8 +1071,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("no se pudo crear la app de Tauri")
         .run(|app, event| {
-            // Una barra cerrada no llega a avisar de que deja la lista de ventanas
+            // Una ventana cerrada no llega a avisar de que deja de vigilar apps ni la lista de ventanas
             if let RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } = &event {
+                if let Some(apps) = app.try_state::<Arc<Apps>>() {
+                    apps.forget_watch(label);
+                }
                 if taskbar::is_bar(label) {
                     use_window_list(app, label, false);
                     if let Some(thumbnails) = app.try_state::<thumbnails::Thumbnails>() {
