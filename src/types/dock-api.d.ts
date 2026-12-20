@@ -7,6 +7,7 @@ import type { ClipItem } from "@/types/clipboard";
 import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueScanResult, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { RemoteFirewallResult, RemoteInfo } from "@/types/remote";
+import type { DeckButton, DeckDockFunction, DeckDraft, DeckPatch, DeckSaveResult, DeckState } from "@/types/deck";
 import type { ShareAddResult, SharePatch, ShareState, ShareTarget } from "@/types/share";
 import type { UpdaterState } from "@/types/updater";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
@@ -104,6 +105,22 @@ declare global {
                  */
                 open: (id: string | null, reveal?: boolean, target?: ShareTarget) => void;
                 onChange: (callback: (state: ShareState) => void) => () => void;
+            };
+            /** Botones del teléfono (como un Stream Deck): se configuran aquí y se pulsan en la página del teléfono */
+            deck?: {
+                get: () => Promise<DeckState | null>;
+                set: (patch: DeckPatch) => Promise<DeckState | null>;
+                /** Crea (sin id) o cambia un botón */
+                save: (button: DeckDraft | DeckButton) => Promise<DeckSaveResult>;
+                remove: (id: string) => Promise<DeckState | null>;
+                /** Lo lleva a la posición `index` */
+                move: (id: string, index: number) => Promise<DeckState | null>;
+                /** Hace lo que diga un botón ya guardado, como si se pulsara en el teléfono */
+                try: (id: string) => Promise<{ ok: boolean; error?: string }>;
+                /** Diálogo de Windows para un botón "Abrir": archivo o carpeta. null si se cancela */
+                pick: (folder: boolean) => Promise<string | null>;
+                /** Un botón pidió una función que vive en la UI (No molestar, temporizador) */
+                onAction: (callback: (action: DeckDockFunction) => void) => () => void;
             };
             hue?: {
                 setEnabled: (enabled: boolean) => void;

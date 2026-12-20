@@ -21,12 +21,14 @@ mod apps;
 mod calendar;
 mod click_through;
 mod clipboard;
+mod deck;
 mod display;
 mod game_mode;
 mod games;
 mod helper;
 mod http_shortcuts;
 mod hue;
+mod keys;
 mod media;
 mod multipart;
 mod notifications;
@@ -50,6 +52,7 @@ use accent::Accent;
 use apps::Apps;
 use click_through::{HitRegions, Rect};
 use clipboard::Clipboard;
+use deck::Deck;
 use display::Display;
 use games::Games;
 use helper::Helper;
@@ -357,6 +360,92 @@ async fn share_open(app: AppHandle, id: Option<String>, reveal: bool, target: Op
         }
     };
     result.is_ok()
+}
+
+// Botones del teléfono (deck.rs): se configuran aquí y se pulsan en la página del teléfono
+
+#[tauri::command]
+fn deck_get(deck: State<Arc<Deck>>) -> Value {
+    deck.state()
+}
+
+/// { enabled?, columns? }
+#[tauri::command]
+fn deck_set(deck: State<Arc<Deck>>, patch: Value) -> Value {
+    deck.update(&patch)
+}
+
+/// Crea o cambia un botón. { ok, id?, error?, state }
+#[tauri::command]
+fn deck_save(deck: State<Arc<Deck>>, button: Value) -> Value {
+    match deck.save_button(&button) {
+        Ok(id) => json!({ "ok": true, "id": id, "state": deck.state() }),
+        Err(error) => json!({ "ok": false, "error": error, "state": deck.state() }),
+    }
+}
+
+#[tauri::command]
+fn deck_remove(deck: State<Arc<Deck>>, id: String) -> Value {
+    deck.remove_button(&id)
+}
+
+#[tauri::command]
+fn deck_move(deck: State<Arc<Deck>>, id: String, index: usize) -> Value {
+    deck.move_button(&id, index)
+}
+
+/// "Probar": hace lo que diga el botón ya guardado. { ok, error? }. En otro hilo: abrir una app
+/// espera al helper
+#[tauri::command]
+async fn deck_try(app: AppHandle, id: String) -> Value {
+    let deck = Arc::clone(&app.state::<Arc<Deck>>());
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(deck.try_button(&id));
+    });
+    match rx.await {
+        Ok(Ok(_)) => json!({ "ok": true }),
+        Ok(Err(error)) => json!({ "ok": false, "error": error }),
+        Err(_) => json!({ "ok": false, "error": "No se pudo probar" }),
+    }
+}
+
+/// Archivo o carpeta para un botón "Abrir"; null si se cancela
+#[tauri::command]
+async fn deck_pick(app: AppHandle, window: WebviewWindow, folder: bool) -> Option<String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let dialog = app.dialog().file().set_parent(&window);
+    if folder {
+        dialog.set_title("Carpeta que abrirá el botón").pick_folder(move |path| {
+            let _ = tx.send(path);
+        });
+    } else {
+        dialog.set_title("Archivo que abrirá el botón").pick_file(move |path| {
+            let _ = tx.send(path);
+        });
+    }
+    let path = rx.await.ok().flatten()?.into_path().ok()?;
+    Some(path.to_string_lossy().into_owned())
+}
+
+/// Funciones del dock para los botones del teléfono. Ninguna le da el foco al dock: pulsar un botón
+/// no debe sacarte del juego o de OBS
+fn deck_dock(app: &AppHandle, function: deck::DockFunction) -> Result<(), String> {
+    use deck::DockFunction;
+    match function {
+        // Las hace la UI (No molestar y el temporizador viven allí)
+        DockFunction::Dnd | DockFunction::Timer => app.emit_to(DOCK, "dock:deck", function).map_err(|err| err.to_string()),
+        DockFunction::ToggleDock => {
+            let hidden = app.try_state::<Arc<Display>>().is_some_and(|d| d.user_hidden());
+            set_dock_hidden(app, !hidden);
+            Ok(())
+        }
+        DockFunction::Light => match app.try_state::<Arc<Hue>>() {
+            Some(hue) if hue.command(&json!({ "cmd": "toggle" })) => Ok(()),
+            _ => Err("La luz no está conectada: actívala en Configuración › Widgets".into()),
+        },
+        DockFunction::Lock => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|err| format!("No se pudo bloquear la PC: {err}")),
+    }
 }
 
 /// Miniatura para Configuración: http://dockshare.localhost/<id>
@@ -1078,6 +1167,13 @@ pub fn run() {
             share_add_clipboard,
             share_remove,
             share_open,
+            deck_get,
+            deck_set,
+            deck_save,
+            deck_remove,
+            deck_move,
+            deck_try,
+            deck_pick,
             open_app,
             open_settings,
             register_helper_identity,
@@ -1188,9 +1284,11 @@ pub fn run() {
                 },
                 move |n| notifications::push(&notify, &n),
             );
+            let deck = Deck::new(&app_data, deck::System::new(app.handle().clone(), deck_dock));
             let handle = app.handle().clone();
-            app.manage(remote::start(&app_data, Arc::clone(&share), move |n| notifications::push(&handle, &n)));
+            app.manage(remote::start(&app_data, Arc::clone(&share), Arc::clone(&deck), move |n| notifications::push(&handle, &n)));
             app.manage(share);
+            app.manage(deck);
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             app.manage(WindowListUsers::default());

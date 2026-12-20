@@ -38,7 +38,7 @@ fn has_forbidden(s: &str, extra: bool) -> bool {
 }
 
 /// Un id de AppsFolder es un AppUserModelId o una ruta de la app; nunca lleva saltos ni comillas
-fn is_app_id(id: &str) -> bool {
+pub(crate) fn is_app_id(id: &str) -> bool {
     !id.is_empty() && id.encode_utf16().count() <= 512 && !has_forbidden(id, true)
 }
 

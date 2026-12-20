@@ -146,9 +146,9 @@ Otras ayudas:
 - `.\helper\send-test-toast.ps1 -Title "Hola" -Message "Prueba"` envía una notificación de Windows de prueba (en Windows PowerShell 5.1).
 - Cada módulo se puede ejecutar suelto para ver su salida: `helper\bin\NotificationHelper.exe --media` (también `--window`, `--apps`, `--clipboard`; sin argumentos, notificaciones). En modo suelto las órdenes van sin prefijo (`toggle`, `next`…) y el código de salida 2 significa permiso denegado.
 
-## El teléfono en la red local: archivos, textos y avisos
+## El teléfono en la red local: archivos, textos, botones y avisos
 
-El dock abre un servidor en el puerto `47200` para el teléfono (que tiene que estar en la misma red Wi-Fi). En `GET /` sirve una página con tres pestañas, **Archivos**, **Texto** y **Aviso**. Todo se configura en *Configuración › Teléfono*:
+El dock abre un servidor en el puerto `47200` para el teléfono (que tiene que estar en la misma red Wi-Fi). En `GET /` sirve una página con cuatro pestañas, **Archivos**, **Texto**, **Botones** y **Aviso**. Todo se configura en *Configuración › Teléfono*:
 
 - **Conexión:** el estado del servidor con la IP de la PC (o el motivo si no pudo abrir el puerto), la regla del firewall y un **código QR** con la página y el token. Se escanea con la cámara del teléfono y el token queda guardado en él. También están la URL y el token para copiarlos, y un botón para cambiar el token.
 - **Firewall de Windows:** sin una regla de entrada, Windows bloquea lo que llega del teléfono. *Permitir* crea la regla `My Dock - notificaciones del telefono` (TCP 47200, solo redes privadas) con `netsh`, y Windows pide permiso de administrador. Si tu red figura como pública, cámbiala a privada en la configuración de Windows.
@@ -211,6 +211,31 @@ Todas con el token, **también desde la propia PC**: así una web abierta en la 
 Con `?reply=text` responden una línea de texto en vez de JSON (lo que muestra el aviso de HTTP Shortcuts); `/share/clipboard?reply=text` responde el texto copiado tal cual.
 
 Una imagen se reconoce por sus primeros bytes (JPEG, PNG, GIF, WebP, BMP, HEIC o AVIF) y su extensión sale de ahí, no del nombre que manda el teléfono; el resto conserva la suya si es razonable (letras y números, hasta 16). El nombre se limpia (sin carpetas, caracteres inválidos, flujos de NTFS ni nombres reservados de Windows) y no pisa nada: si ya existe, se guarda como `foto (1).jpg`. Al teléfono solo se le dan ids, nunca rutas. El código está en [share.rs](src-tauri/src/share.rs) (archivos), [share_text.rs](src-tauri/src/share_text.rs) (textos, enlaces y portapapeles) y la página en [remote-page.html](src-tauri/src/remote-page.html).
+
+### Botones (como un Stream Deck)
+
+La pestaña *Botones* es una botonera: cada botón hace algo en la PC. Viene desactivada; se activa y se arma en *Configuración › Teléfono › Botones del teléfono*, que muestra la botonera como se verá en el teléfono. Allí se toca un botón para cambiarlo o *Añadir* para crear uno, con su nombre, un emoji (o el logo de la app) y un color. Al pulsarlo puede:
+
+| Acción | Qué hace |
+|---|---|
+| **Atajo** | Una combinación de teclas en la ventana activa (`Ctrl+Shift+M`, `F13`…), grabada pulsándola o escrita. Se mantiene apretada un momento para que OBS y los juegos la vean. F13–F24 no las tiene casi ningún teclado, así que no chocan con nada: para asignarlas en OBS o Discord, deja seleccionado el campo de su atajo y pulsa el botón en el teléfono |
+| **Multimedia** | Play/pausa, anterior, siguiente, subir o bajar el volumen y silenciar (lo que suene en Windows) |
+| **App** | Una de las fijadas o instaladas, o un programa: como un clic en la barra de apps (la abre o la trae al frente; si ya está al frente, la minimiza) |
+| **Abrir** | Una web en el navegador o un archivo o carpeta con su programa |
+| **Texto** | Lo escribe en la ventana activa, sin tocar el portapapeles (los saltos de línea como Mayús+Enter), y si quieres pulsa Enter al final: mensajes para el chat |
+| **Dock** | No molestar, el temporizador, mostrar u ocultar el dock, encender o apagar la luz Hue o bloquear la PC. Ninguna le da el foco al dock |
+
+En el teléfono un botón se ilumina en verde o en rojo según cómo fue, y vibra; si algo falla, debajo sale el motivo. *Pantalla completa* deja solo los botones, todo lo grandes que quepan (en horizontal también). Las columnas (de 3 a 6) valen para el teléfono en vertical. Los cambios en la PC aparecen solos en unos segundos. *Probar*, en el editor, hace lo que diga el botón guardado sin el teléfono (salvo atajos y textos, que llegarían a la propia ventana de Configuración).
+
+El teléfono solo dice qué botón pulsó, nunca qué hacer: lo que hace cada uno se guarda en la PC (`phone-deck.json`, en la carpeta de datos) y la página no lo ve. Con el token se puede pulsar lo que hayas configurado, nada más. Las rutas también piden el token desde la propia PC:
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /deck` | `{ enabled, columns, rev, buttons: [{ id, label, icon, color, image }] }`; con `?rev=<rev>`, `304` si no cambió nada |
+| `POST /deck/press/<id>` | Pulsa el botón: `{ ok, message }`, o el motivo si falla; con `?reply=text`, una línea |
+| `GET /deck/icon/<id>` | El logo de la app del botón (PNG) |
+
+Windows no deja que las teclas simuladas lleguen a una app abierta como administrador si el dock no lo está, ni a nada con la PC bloqueada. El código está en [deck.rs](src-tauri/src/deck.rs) (botones y rutas) y [keys.rs](src-tauri/src/keys.rs) (teclas), y el editor en [PhoneDeck.tsx](src/components/sections/PhoneDeck.tsx).
 
 ### Avisos
 

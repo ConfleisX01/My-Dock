@@ -194,7 +194,7 @@ function install() {
             regenerateToken: () => invoke("remote_regenerate_token"),
             allowFirewall: () => invoke("remote_allow_firewall"),
         },
-        // Imágenes con el teléfono (src-tauri/src/share.rs)
+        // Archivos, textos y enlaces con el teléfono (src-tauri/src/share.rs)
         share: {
             get: () => invoke("share_get"),
             set: (patch) => invoke("share_set", { patch }),
@@ -204,6 +204,17 @@ function install() {
             remove: (id) => invoke("share_remove", { id }),
             open: (id, reveal = false, target = "images") => void invoke("share_open", { id, reveal, target }),
             onChange: (callback) => subscribe("dock:share", callback),
+        },
+        // Botones del teléfono (src-tauri/src/deck.rs)
+        deck: {
+            get: () => invoke("deck_get"),
+            set: (patch) => invoke("deck_set", { patch }),
+            save: (button) => invoke("deck_save", { button }),
+            remove: (id) => invoke("deck_remove", { id }),
+            move: (id, index) => invoke("deck_move", { id, index }),
+            try: (id) => invoke("deck_try", { id }),
+            pick: (folder) => invoke("deck_pick", { folder }),
+            onAction: (callback) => subscribe("dock:deck", callback),
         },
         onNotificationRemoved: (callback) => subscribe("dock:notification-removed", callback),
         // Actualizaciones automáticas (src-tauri/src/updater.rs)
