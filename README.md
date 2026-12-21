@@ -282,6 +282,34 @@ La app aparece en la lista y avisa en la isla. Cada una se marca como instalada 
 - El nombre del canal es la única protección: quien lo conozca puede leer y escribir en él. No lo compartas; en *Avanzado* se crea otro o se usa un servidor ntfy propio.
 - El parseo de los mensajes está en [app-inbox.ts](src/lib/app-inbox.ts) y la lista en `my-dock:app-inbox`.
 
+## Avisos por internet (Supabase)
+
+Los avisos del teléfono también llegan **fuera de casa**, sin la red local, a través de un proyecto gratuito de [Supabase](https://supabase.com). El teléfono llama a una Edge Function con un token solo para enviar; el aviso queda en la tabla `dock_messages` y el dock, que entra con tu usuario, lo recibe en tiempo real y lo marca como entregado. Lo que llega con la PC apagada se recoge al encenderla (lo de más de 12 horas va al historial sin avisar).
+
+**Puesta en marcha (una vez):**
+
+1. Crea el proyecto en Supabase. En *SQL Editor* pega y ejecuta [supabase/migrations/0001_dock_messages.sql](supabase/migrations/0001_dock_messages.sql).
+2. En *Authentication › Users › Add user* crea tu usuario (correo y contraseña). Copia su id.
+3. Despliega la función con la [CLI de Supabase](https://supabase.com/docs/guides/cli):
+   ```sh
+   supabase link --project-ref <ref>
+   supabase secrets set DOCK_SEND_TOKEN=<token largo y aleatorio> DOCK_OWNER_ID=<id de tu usuario>
+   supabase functions deploy dock-send --no-verify-jwt
+   ```
+4. En el dock, *Configuración › Nube*: la URL del proyecto y la anon key (*Project Settings › API*), y entra con tu usuario. *Enviar prueba* comprueba la tabla y el tiempo real.
+5. En el teléfono (MacroDroid, Tasker, HTTP Shortcuts): `POST https://<ref>.supabase.co/functions/v1/dock-send` con `Authorization: Bearer <DOCK_SEND_TOKEN>` y el mismo JSON que `/notify`.
+
+**Seguridad.** La tabla tiene RLS: con la anon key sola no se lee ni se escribe nada, y el dock solo ve los avisos de su usuario y solo puede cambiar `delivered_at`. El token del teléfono solo sirve para enviar. La contraseña no se guarda; la sesión sí, en `dock-store.json` (`my-dock:supabase-auth`), como el resto de los ajustes.
+
+**Plan gratuito.** Supabase pausa un proyecto gratuito tras una semana sin peticiones a la base de datos; el dock hace una consulta cada 6 horas mientras está abierto, así que solo se pausaría si la PC pasa una semana apagada (se reactiva desde el panel).
+
+| Archivo | Qué hace |
+| --- | --- |
+| [src/lib/cloud.ts](src/lib/cloud.ts) | Cliente de Supabase, sesión y conversión de filas a avisos |
+| [src/hooks/useCloudInbox.ts](src/hooks/useCloudInbox.ts) | Pendientes al conectar, tiempo real y marcar como entregados |
+| [src/components/sections/CloudSection.tsx](src/components/sections/CloudSection.tsx) | *Configuración › Nube* |
+| [supabase/functions/dock-send](supabase/functions/dock-send/index.ts) | La Edge Function que llama el teléfono |
+
 ---
 
 ## Luz Philips Hue (Bluetooth)
