@@ -26,15 +26,17 @@ type Game = Awaited<ReturnType<DockApi["getGames"]>>[number];
 const isTauri = "__TAURI_INTERNALS__" in window;
 
 /**
- * Qué ventana es esta: el dock o la barra de tareas (src-tauri/src/taskbar.rs). Las dos cargan
- * la misma página; main.tsx monta una cosa u otra.
+ * Qué ventana es esta: el dock, la barra de tareas (src-tauri/src/taskbar.rs) o la tarjeta del
+ * centro de la pantalla (src-tauri/src/alert.rs). Todas cargan la misma página; main.tsx monta
+ * una cosa u otra.
  */
-export function currentView(): "dock" | "taskbar" {
+export function currentView(): "dock" | "taskbar" | "alert" {
     const label = currentLabel();
+    if (label.startsWith("alert-")) return "alert";
     return label === "taskbar" || label.startsWith("taskbar-") ? "taskbar" : "dock";
 }
 
-/** Etiqueta de esta ventana: "dock", "taskbar" (la barra principal) o "taskbar-<monitor>" */
+/** Etiqueta de esta ventana: "dock", "taskbar" (la barra principal), "taskbar-<monitor>" o "alert-<n>" */
 export function currentLabel(): string {
     if (!isTauri) return "dock";
     const internals = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__;
@@ -194,7 +196,7 @@ function install() {
             regenerateToken: () => invoke("remote_regenerate_token"),
             allowFirewall: () => invoke("remote_allow_firewall"),
         },
-        // Imágenes con el teléfono (src-tauri/src/share.rs)
+        // Archivos, textos y enlaces con el teléfono (src-tauri/src/share.rs)
         share: {
             get: () => invoke("share_get"),
             set: (patch) => invoke("share_set", { patch }),
@@ -204,6 +206,22 @@ function install() {
             remove: (id) => invoke("share_remove", { id }),
             open: (id, reveal = false, target = "images") => void invoke("share_open", { id, reveal, target }),
             onChange: (callback) => subscribe("dock:share", callback),
+        },
+        alert: {
+            show: (alert) => invoke("alert_show", { alert }),
+            next: () => invoke("alert_next"),
+        },
+
+        // Botones del teléfono (src-tauri/src/deck.rs)
+        deck: {
+            get: () => invoke("deck_get"),
+            set: (patch) => invoke("deck_set", { patch }),
+            save: (button) => invoke("deck_save", { button }),
+            remove: (id) => invoke("deck_remove", { id }),
+            move: (id, index) => invoke("deck_move", { id, index }),
+            try: (id) => invoke("deck_try", { id }),
+            pick: (folder) => invoke("deck_pick", { folder }),
+            onAction: (callback) => subscribe("dock:deck", callback),
         },
         onNotificationRemoved: (callback) => subscribe("dock:notification-removed", callback),
         // Actualizaciones automáticas (src-tauri/src/updater.rs)
@@ -365,6 +383,8 @@ function install() {
 
     window.dockApi = api;
 
+    // La tarjeta del centro nunca recibe el ratón: no tiene zonas que informar
+    if (currentView() === "alert") return;
     if (document.body) reportHitRegions();
     else document.addEventListener("DOMContentLoaded", reportHitRegions, { once: true });
 }

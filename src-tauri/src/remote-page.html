@@ -20,8 +20,8 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:16px; display:flex; flex-direction:column; gap:12px; }
   .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 
-  .tabs { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; padding:4px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
-  .tabs button { background:transparent; color:var(--muted); padding:10px; border-radius:10px; font-weight:600; }
+  .tabs { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; padding:4px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
+  .tabs button { background:transparent; color:var(--muted); padding:10px 4px; border-radius:10px; font-weight:600; font-size:15px; }
   .tabs button[aria-selected="true"] { background:var(--bg); color:var(--fg); }
 
   label { display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--muted); }
@@ -88,6 +88,31 @@
   #clipText { font-size:14px; min-height:120px; }
   #textStatus:empty, #clipStatus:empty { display:none; }
 
+  /* Botones (como un Stream Deck). Los fondos y cómo se ven los botones están en deck-themes.css
+     (los comparte con Configuración): remote.rs los mete aquí */
+/* deck-themes.css */
+  .deck { display:grid; grid-template-columns:repeat(var(--cols, 4), minmax(0, 1fr)); gap:10px; }
+  .deck-key:active { transform:scale(.93); }
+  .deck-key.busy { opacity:.6; }
+  .deck-key.ok { box-shadow:inset 0 0 0 3px var(--ok), 0 0 22px -6px var(--ok); }
+  .deck-key.fail { box-shadow:inset 0 0 0 3px var(--err), 0 0 22px -6px var(--err); }
+  /* Mientras se ve la pestaña, el fondo de la botonera queda detrás de toda la página */
+  body[data-deck-bg]::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; background:var(--deck-bg); }
+  body[data-deck-bg]:not([data-deck-bg="classic"]) .tabs { background:color-mix(in srgb, var(--card) 60%, transparent);
+         -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border-color:rgba(255,255,255,.08); }
+  body[data-deck-bg]:not([data-deck-bg="classic"]) .tabs button[aria-selected="true"] { background:rgba(255,255,255,.1); }
+  #deckStatus:empty { display:none; }
+  .deck-tools { display:flex; justify-content:center; }
+  #deckExit { display:none; }
+  /* A pantalla completa: solo los botones, todo lo grandes que quepan (los reparte fitDeck) */
+  #deck:fullscreen { background:var(--deck-bg, var(--bg)); padding:max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+                     display:flex !important; flex-direction:column; justify-content:center; gap:10px; }
+  #deck:fullscreen .deck { justify-content:center; align-content:center; }
+  #deck:fullscreen .deck-tools, #deck:fullscreen .hint { display:none; }
+  #deck:fullscreen #deckExit { display:block; position:fixed; top:max(8px, env(safe-area-inset-top)); right:8px; z-index:2;
+                               padding:6px 12px; background:color-mix(in srgb, var(--card) 70%, transparent); color:var(--muted); font-size:13px;
+                               -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
+
   .viewer { position:fixed; inset:0; z-index:10; background:rgba(0,0,0,.92); display:flex; flex-direction:column;
             padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); gap:12px; }
   .viewer img { flex:1; min-height:0; width:100%; object-fit:contain; }
@@ -100,12 +125,13 @@
 <main>
   <div>
     <h1>My Dock</h1>
-    <p class="sub">Archivos, textos y avisos entre este teléfono y la PC.</p>
+    <p class="sub">Archivos, textos, botones y avisos entre este teléfono y la PC.</p>
   </div>
 
   <nav class="tabs" role="tablist" aria-label="Secciones">
     <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="true">Archivos</button>
     <button type="button" role="tab" id="tab-text" aria-controls="text" aria-selected="false">Texto</button>
+    <button type="button" role="tab" id="tab-deck" aria-controls="deck" aria-selected="false">Botones</button>
     <button type="button" role="tab" id="tab-notify" aria-controls="notify" aria-selected="false">Aviso</button>
   </nav>
 
@@ -114,6 +140,13 @@
     <h2>Compartir con el teléfono está desactivado</h2>
     <p class="muted">Actívalo en la PC: Configuración › Teléfono › Compartir con el teléfono.</p>
     <button type="button" id="retry">Volver a comprobar</button>
+  </div>
+
+  <!-- Botones: tienen su propio interruptor en la PC -->
+  <div id="deckOff" class="card" hidden>
+    <h2>Los botones están desactivados</h2>
+    <p class="muted">Actívalos en la PC: Configuración › Teléfono › Botones en el teléfono.</p>
+    <button type="button" id="deckRetry">Volver a comprobar</button>
   </div>
 
   <!-- Archivos -->
@@ -197,6 +230,16 @@
   </details>
   <div id="shareStatus" class="status" role="status"></div>
 
+  <!-- Botones: la PC dice qué botones hay y qué hace cada uno; aquí solo se pulsan -->
+  <section id="deck" role="tabpanel" aria-labelledby="tab-deck" style="display:flex; flex-direction:column; gap:14px" hidden>
+    <div id="deckGrid" class="deck"></div>
+    <p id="deckEmpty" class="muted" hidden>Aún no hay botones. Créalos en la PC: Configuración › Teléfono › Botones del teléfono.</p>
+    <div id="deckStatus" class="status" role="status"></div>
+    <div class="deck-tools"><button type="button" id="deckFull" class="alt">Pantalla completa</button></div>
+    <p class="muted hint" style="text-align:center; font-size:13px">Para que la pantalla no se apague, sube su tiempo de espera en los ajustes del teléfono.</p>
+    <button type="button" id="deckExit">Salir ✕</button>
+  </section>
+
   <!-- Aviso -->
   <section id="notify" role="tabpanel" aria-labelledby="tab-notify" hidden>
     <form id="form" class="card" autocomplete="off">
@@ -244,7 +287,7 @@
 
 <script>
 (() => {
-  const KEY = "my-dock:token", TAB = "my-dock:tab";
+  const KEY = "my-dock:token", TAB = "my-dock:tab", DECK_THEME = "my-dock:deck-theme";
   const $ = (id) => document.getElementById(id);
   const tokenInput = $("token");
 
@@ -257,7 +300,7 @@
   tokenInput.value = fromUrl || read(KEY);
   if (!tokenInput.value) $("tokenBox").open = true;
   const token = () => tokenInput.value.trim();
-  tokenInput.addEventListener("change", () => { save(KEY, token()); loadShare(); });
+  tokenInput.addEventListener("change", () => { save(KEY, token()); if (current === "deck") loadDeck(true); else loadShare(); });
   const askToken = () => { $("tokenBox").open = true; };
 
   const setStatus = (el, text, kind = "") => { el.textContent = text; el.className = "status " + kind; };
@@ -281,18 +324,38 @@
   }
 
   // --- Pestañas ---
-  const tabs = { files: $("tab-files"), text: $("tab-text"), notify: $("tab-notify") };
+  const tabs = { files: $("tab-files"), text: $("tab-text"), deck: $("tab-deck"), notify: $("tab-notify") };
   let current = "files";
   // Estado de «Compartir con el teléfono»: null mientras no se sabe
   let share = null;
 
-  // Archivos y Texto dependen de que compartir esté activado en la PC; Aviso, no
+  // Botones: null mientras no se sabe
+  let deck = null;
+  // Su tema ({ background, keys }): se recuerda para que al entrar no salga un momento el de siempre
+  let deckTheme = (() => { try { return JSON.parse(read(DECK_THEME)) || null; } catch { return null; } })();
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+
+  // Archivos y Texto dependen de que compartir esté activado en la PC; Botones, de su propio
+  // interruptor; Aviso, de nada
+  const isSharing = (tab) => tab === "files" || tab === "text";
   function layout() {
-    const sharing = current !== "notify", off = share?.off === true;
-    for (const key of Object.keys(tabs)) $(key).hidden = key !== current || (sharing && off);
+    const sharing = isSharing(current), off = share?.off === true, deckOff = current === "deck" && deck?.off === true;
+    for (const key of Object.keys(tabs)) $(key).hidden = key !== current || (sharing && off) || (key === "deck" && deckOff);
     $("shareOff").hidden = !(sharing && off);
+    $("deckOff").hidden = !deckOff;
     $("androidCard").hidden = !(sharing && share?.on && isAndroid);
     shareStatus.hidden = !sharing;
+    applyDeckTheme();
+  }
+
+  // El fondo de la botonera va en toda la página mientras se ve la pestaña (y la barra del
+  // navegador, del mismo color: negra en AMOLED)
+  function applyDeckTheme() {
+    const on = current === "deck" && deckTheme && deck?.off !== true;
+    const body = document.body.dataset;
+    if (on) { body.deckBg = deckTheme.background; body.deckKeys = deckTheme.keys; }
+    else { delete body.deckBg; delete body.deckKeys; }
+    themeColor.content = on && deckTheme.background !== "classic" ? "#000000" : "#0f0f12";
   }
 
   function showTab(name) {
@@ -300,7 +363,8 @@
     for (const [key, button] of Object.entries(tabs)) button.setAttribute("aria-selected", String(key === current));
     save(TAB, current);
     layout();
-    if (current !== "notify") loadShare();
+    if (isSharing(current)) loadShare();
+    if (current === "deck") loadDeck(true);
   }
   for (const key of Object.keys(tabs)) tabs[key].addEventListener("click", () => showTab(key));
 
@@ -402,7 +466,11 @@
   $("refresh").addEventListener("click", () => { shown = ""; loadShare(); });
   $("retry").addEventListener("click", loadShare);
   setInterval(() => { if (!document.hidden && current === "files" && viewer.hidden) loadShare(); }, 8000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && current !== "notify") loadShare(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (isSharing(current)) loadShare();
+    if (current === "deck") loadDeck();
+  });
 
   // --- Archivos: enviar a la PC (de dos en dos, con progreso) ---
   const queue = [], queueList = $("queue");
@@ -582,6 +650,156 @@
     $("clipImageBox").hidden = true;
     setStatus(clipStatus, "La imagen ya no está en el portapapeles de la PC", "err");
   });
+
+  // --- Botones (como un Stream Deck): la PC dice qué botones hay; aquí solo se dice cuál se pulsó ---
+  const deckSection = $("deck"), deckGrid = $("deckGrid"), deckStatus = $("deckStatus");
+  let deckRev = "", deckLoading = false;
+
+  // force: aunque no haya cambiado nada (al entrar en la pestaña, por si cambió el token)
+  async function loadDeck(force = false) {
+    if (deckLoading) return;
+    deckLoading = true;
+    try {
+      const query = deckRev && !force ? "?rev=" + encodeURIComponent(deckRev) : "";
+      const res = await fetch("/deck" + query, { headers: auth(), cache: "no-store" });
+      if (res.status === 304) return;
+      const body = await res.json().catch(() => ({}));
+      deck = { on: res.ok, off: res.status === 403 && body.disabled === true };
+      layout();
+      if (res.status === 401) { askToken(); return setStatus(deckStatus, "Falta el token o no es válido", "err"); }
+      if (!res.ok) return setStatus(deckStatus, deck.off ? "" : (body.error || "Error " + res.status), "err");
+      if (deckStatus.classList.contains("err") && /conectar|token/.test(deckStatus.textContent)) setStatus(deckStatus, "");
+      deckRev = String(body.rev || "");
+      renderDeck(body);
+    } catch {
+      setStatus(deckStatus, "No se pudo conectar con la PC. ¿Está en la misma red Wi-Fi?", "err");
+    } finally {
+      deckLoading = false;
+    }
+  }
+
+  function renderDeck(body) {
+    const buttons = body.buttons || [];
+    const theme = { background: body.background || "classic", keys: body.keys || "solid" };
+    if (JSON.stringify(theme) !== JSON.stringify(deckTheme)) { deckTheme = theme; save(DECK_THEME, JSON.stringify(theme)); }
+    applyDeckTheme();
+    deckGrid.style.setProperty("--cols", body.columns || 4);
+    $("deckEmpty").hidden = buttons.length > 0;
+    deckGrid.replaceChildren(...buttons.map(keyTile));
+    fitDeck();
+  }
+
+  // El dibujo de un icono (Lucide: [[etiqueta, atributos], ...]) como SVG
+  const SVG = "http://www.w3.org/2000/svg";
+  function glyphSvg(node) {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.classList.add("deck-glyph");
+    for (const [tag, attrs] of node) {
+      const part = document.createElementNS(SVG, tag);
+      for (const [name, value] of Object.entries(attrs)) part.setAttribute(name, value);
+      svg.append(part);
+    }
+    return svg;
+  }
+
+  function keyTile(button) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "deck-key";
+    if (button.color) { el.style.setProperty("--c", button.color); el.classList.add("colored"); }
+    el.setAttribute("aria-label", button.label || (button.glyph ? button.icon.replace(/-/g, " ") : button.icon) || "Botón");
+    if (button.image) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.className = "deck-glyph";
+      img.src = withToken("/deck/icon/" + encodeURIComponent(button.id), "rev=" + encodeURIComponent(deckRev) + "&");
+      el.append(img);
+    } else if (Array.isArray(button.glyph)) {
+      el.append(glyphSvg(button.glyph));
+    } else if (button.icon) {
+      // Un icono de texto, de antes de los iconos
+      const glyph = document.createElement("span");
+      glyph.className = "deck-glyph";
+      glyph.textContent = button.icon;
+      el.append(glyph);
+    }
+    if (button.label) {
+      const label = document.createElement("span");
+      label.className = "deck-label";
+      label.textContent = button.label;
+      el.append(label);
+    }
+    el.addEventListener("click", () => press(button, el));
+    el.addEventListener("contextmenu", (e) => e.preventDefault()); // mantener pulsado no abre menús
+    return el;
+  }
+
+  function flash(el, kind) {
+    el.classList.remove("ok", "fail");
+    void el.offsetWidth; // vuelve a empezar la animación si se pulsa seguido
+    el.classList.add(kind);
+    clearTimeout(el.flashTimer);
+    el.flashTimer = setTimeout(() => el.classList.remove(kind), 700);
+  }
+
+  async function press(button, el) {
+    if (navigator.vibrate) navigator.vibrate(12);
+    el.classList.add("busy");
+    try {
+      const res = await fetch("/deck/press/" + encodeURIComponent(button.id), { method: "POST", headers: auth() });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) {
+        flash(el, "ok");
+        if (deckStatus.classList.contains("err")) setStatus(deckStatus, "");
+        return;
+      }
+      flash(el, "fail");
+      if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
+      if (res.status === 401) askToken();
+      setStatus(deckStatus, "✗ " + (body.error || "Error " + res.status), "err");
+      if (res.status === 403 || res.status === 404) loadDeck(true);
+    } catch {
+      flash(el, "fail");
+      setStatus(deckStatus, "No se pudo conectar con la PC. ¿Está en la misma red Wi-Fi?", "err");
+    } finally {
+      el.classList.remove("busy");
+    }
+  }
+
+  // A pantalla completa los botones se reparten para salir lo más grandes posible
+  function fitDeck() {
+    const full = document.fullscreenElement === deckSection, n = deckGrid.children.length;
+    if (!full || !n) {
+      deckGrid.style.removeProperty("grid-template-columns");
+      deckGrid.style.removeProperty("grid-auto-rows");
+      return;
+    }
+    const gap = 10, style = getComputedStyle(deckSection);
+    const width = deckSection.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const height = deckSection.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - (deckStatus.offsetHeight ? deckStatus.offsetHeight + gap : 0);
+    let best = { size: 0, cols: 1 };
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols);
+      const size = Math.min((width - gap * (cols - 1)) / cols, (height - gap * (rows - 1)) / rows);
+      if (size > best.size) best = { size, cols };
+    }
+    const size = Math.floor(Math.min(best.size, 240));
+    deckGrid.style.gridTemplateColumns = "repeat(" + best.cols + ", " + size + "px)";
+    deckGrid.style.gridAutoRows = size + "px";
+  }
+
+  $("deckFull").hidden = !document.fullscreenEnabled;
+  $("deckFull").addEventListener("click", () => {
+    deckSection.requestFullscreen({ navigationUI: "hide" }).catch(() => setStatus(deckStatus, "Este navegador no deja usar la pantalla completa", "err"));
+  });
+  $("deckExit").addEventListener("click", () => document.exitFullscreen().catch(() => {}));
+  document.addEventListener("fullscreenchange", fitDeck);
+  addEventListener("resize", fitDeck);
+  $("deckRetry").addEventListener("click", () => loadDeck(true));
+  // Si cambian los botones en la PC, aparecen solos (sin cambios, la PC responde 304 y no baja nada)
+  setInterval(() => { if (!document.hidden && current === "deck") loadDeck(); }, 5000);
 
   // --- Aviso ---
   const form = $("form"), status = $("status"), sendBtn = $("send");

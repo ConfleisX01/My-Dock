@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { showBankAlert } from "@/lib/bank-alert";
+import { parseBankMovement } from "@/lib/bank-movements";
 import { useNotificationStore } from "@/stores/notification.store";
 import { recordSuppressed } from "@/lib/dnd";
 import { REMINDER_SOURCE } from "@/lib/reminders";
@@ -18,6 +20,9 @@ import { appKey, type DockNotification } from "@/types/notification";
  *
  * Si estás usando una píldora (puntero encima o escribiendo), el aviso suena pero espera a que
  * esa píldora se cierre en lugar de cerrarla; los de prioridad sí interrumpen.
+ *
+ * Un movimiento del banco (una compra, una transferencia…) no va a la isla: sale una tarjeta en
+ * el centro de la pantalla, encima de todo, también de un juego (src/lib/bank-movements.ts).
  */
 export function useIncomingNotifications() {
     useEffect(() => {
@@ -41,6 +46,20 @@ export function useIncomingNotifications() {
             // Los recordatorios son tuyos: prioritarios por defecto (salvo que les pongas otra regla)
             const level = settings.rules[appKey(head)] ?? (head.source === REMINDER_SOURCE && head.origin === "local" ? "priority" : "normal");
             if (level === "quiet" || level === "ignore") return; // al historial, sin avisar
+
+            // Movimiento del banco: la tarjeta del centro, también con No molestar si así se eligió
+            // (el modo juego lo activa al jugar, que es cuando más se escapan)
+            const movement = settings.bankCard && window.dockApi?.alert ? parseBankMovement(head) : null;
+            if (movement) {
+                const dnd = isDndActive();
+                if (dnd && !settings.bankCardInDnd) {
+                    recordSuppressed(head.id);
+                    return;
+                }
+                if (!dnd && settings.soundEnabled) void playNotificationSound(settings);
+                showBankAlert(movement);
+                return;
+            }
 
             // No molestar: al historial sin sonido ni isla (se cuenta para el resumen al terminar),
             // salvo las apps de prioridad si así se eligió

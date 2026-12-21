@@ -5,7 +5,8 @@
   "windows": [
     "dock",
     "taskbar",
-    "taskbar-*"
+    "taskbar-*",
+    "alert-*"
   ],
   "permissions": [
     "core:default"

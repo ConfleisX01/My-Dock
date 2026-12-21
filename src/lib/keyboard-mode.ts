@@ -5,6 +5,7 @@ import { useDndStore } from "@/stores/dnd.store";
 import { usePaletteStore } from "@/stores/palette.store";
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import type { ShortcutAction } from "@/lib/shortcuts";
+import type { DeckDockFunction } from "@/types/deck";
 import { useScreenPanelStore } from "@/stores/screen-panel.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 
@@ -94,6 +95,10 @@ function togglePalette() {
 function toggleDndFromShortcut() {
     toggleDnd();
     settle(); // no necesita el teclado: el foco vuelve a la app de antes
+    showDndToast();
+}
+
+function showDndToast() {
     const { active, until } = useDndStore.getState();
     if (!active) return; // al desactivarlo ya aparece el resumen (si hubo avisos)
     useToastStore.getState().show({
@@ -106,6 +111,17 @@ function toggleDndFromShortcut() {
         origin: "local",
     });
     useWidgetsStore.getState().open(TOAST_ID);
+}
+
+/**
+ * Un botón del teléfono pidió una función de la UI (src-tauri/src/deck.rs). El dock no tomó el
+ * foco, así que tampoco hay que devolverlo
+ */
+export function runDeckAction(action: DeckDockFunction) {
+    if (action === "dnd") {
+        toggleDnd();
+        showDndToast();
+    } else if (action === "timer") toggleTimer();
 }
 
 export function runShortcut(action: ShortcutAction) {

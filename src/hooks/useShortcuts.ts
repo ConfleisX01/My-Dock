@@ -1,10 +1,13 @@
 import { useEffect } from "react";
-import { openSettings, runShortcut } from "@/lib/keyboard-mode";
+import { openSettings, runDeckAction, runShortcut } from "@/lib/keyboard-mode";
 import type { ShortcutAction } from "@/lib/shortcuts";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useShortcutStatusStore } from "@/stores/shortcut-status.store";
 
-/** Registra en Windows los atajos de Configuración › Teclado y ejecuta su acción al pulsarlos. */
+/**
+ * Registra en Windows los atajos de Configuración › Teclado y ejecuta su acción al pulsarlos (y la
+ * de los botones del teléfono que viven en la UI).
+ */
 export function useShortcuts() {
     const shortcuts = useSettingsStore((s) => s.shortcuts);
 
@@ -15,6 +18,9 @@ export function useShortcuts() {
     }, [shortcuts]);
 
     useEffect(() => window.dockApi?.onShortcut?.((action) => runShortcut(action as ShortcutAction)), []);
+
+    // Botones del teléfono que piden algo de la UI (No molestar, temporizador)
+    useEffect(() => window.dockApi?.deck?.onAction((action) => runDeckAction(action)), []);
 
     // Menú de la bandeja del sistema (solo en la versión con Tauri)
     useEffect(() => window.dockApi?.onTrayAction?.((action) => {

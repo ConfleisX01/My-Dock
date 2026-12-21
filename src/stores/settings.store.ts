@@ -24,6 +24,10 @@ export interface NotificationSettings {
     dndAllowPriority: boolean; // con No molestar, las apps de prioridad siguen avisando
     dndSummary: boolean; // al terminar No molestar, aviso con lo que llegó mientras tanto
     groupByApp: boolean; // la lista de la píldora agrupa los avisos de cada app
+    // Movimientos del banco (src/lib/bank-movements.ts): tarjeta en el centro de la pantalla
+    bankCard: boolean;
+    bankCardMs: number;
+    bankCardInDnd: boolean; // también con No molestar (el modo juego lo activa al jugar)
 }
 
 export type NotificationEffect = "subtle" | "pulse" | "aurora";
@@ -50,6 +54,9 @@ export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
     dndAllowPriority: true,
     dndSummary: true,
     groupByApp: true,
+    bankCard: true,
+    bankCardMs: 10000,
+    bankCardInDnd: true,
 };
 
 export const DEFAULT_WEATHER: WeatherSettings = {

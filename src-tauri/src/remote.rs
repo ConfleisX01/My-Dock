@@ -7,6 +7,7 @@
 //!
 //!   GET  http://<ip-de-la-pc>:47200/?token=<token>   -> página para el teléfono (imágenes, texto y avisos)
 //!   /share...                                         -> compartir (share.rs y share_text.rs; token siempre)
+//!   /deck...                                          -> botones del teléfono (deck.rs; token siempre)
 //!
 //! Escucha en todas las interfaces para que el teléfono llegue por la IP de la PC, pero solo
 //! acepta IPs de la red local.
@@ -17,6 +18,7 @@
 
 use crate::notifications::normalize;
 use crate::paths;
+use crate::deck::{self, Deck};
 use crate::share::{self, Share};
 use base64::Engine;
 use serde_json::{Value, json};
@@ -26,7 +28,7 @@ use std::net::{IpAddr, UdpSocket};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tiny_http::{Header, Method, Request, Response, Server};
 
@@ -39,8 +41,10 @@ const MAX_BODY: u64 = 10 * 1024;
 const RATE_LIMIT: u32 = 20;
 const RATE_WINDOW: Duration = Duration::from_secs(10);
 
-// Página para el teléfono: imágenes, textos, enlaces, portapapeles y avisos
-const REMOTE_PAGE: &str = include_str!("remote-page.html");
+// Página para el teléfono: archivos, textos, enlaces, portapapeles, botones y avisos. Los estilos
+// de la botonera (deck-themes.css) los comparte con Configuración: van dentro de la página
+static REMOTE_PAGE: LazyLock<String> =
+    LazyLock::new(|| include_str!("remote-page.html").replacen("/* deck-themes.css */", include_str!("deck-themes.css"), 1));
 /// Qué hacer con un aviso aceptado (en la app: enviarlo a la UI)
 type OnNotification = Arc<dyn Fn(Value) + Send + Sync>;
 
@@ -261,7 +265,7 @@ impl Remote {
     }
 }
 
-pub fn start(app_data: &Path, share: Arc<Share>, on_notification: impl Fn(Value) + Send + Sync + 'static) -> Arc<Remote> {
+pub fn start(app_data: &Path, share: Arc<Share>, deck: Arc<Deck>, on_notification: impl Fn(Value) + Send + Sync + 'static) -> Arc<Remote> {
     let file = paths::data_file(app_data, "remote-notifications.json");
     let remote = Arc::new(Remote { token: RwLock::new(load_token(&file)), file, listening: Mutex::new(None) });
     let on_notification: OnNotification = Arc::new(on_notification);
@@ -287,20 +291,20 @@ pub fn start(app_data: &Path, share: Arc<Share>, on_notification: impl Fn(Value)
             println!("[notificaciones] desde el teléfono: http://{ip}:{PORT}/ (el token está en Configuración › Teléfono)");
         }
 
-        serve(&server, &shared.token, &share, &on_notification);
+        serve(&server, &shared.token, &share, &deck, &on_notification);
     });
     remote
 }
 
-fn serve(server: &Server, token: &RwLock<String>, share: &Arc<Share>, on_notification: &OnNotification) {
+fn serve(server: &Server, token: &RwLock<String>, share: &Arc<Share>, deck: &Arc<Deck>, on_notification: &OnNotification) {
     let mut limiter = RateLimiter::default();
     for req in server.incoming_requests() {
         let token = token.read().unwrap().clone();
-        handle(on_notification, share, &token, &mut limiter, req);
+        handle(on_notification, share, deck, &token, &mut limiter, req);
     }
 }
 
-fn handle(on_notification: &OnNotification, share: &Arc<Share>, token: &str, limiter: &mut RateLimiter, req: Request) {
+fn handle(on_notification: &OnNotification, share: &Arc<Share>, deck: &Arc<Deck>, token: &str, limiter: &mut RateLimiter, req: Request) {
     let Some(remote) = req.remote_addr().map(|a| a.ip()) else { return };
 
     // 1) Solo red local
@@ -313,7 +317,7 @@ fn handle(on_notification: &OnNotification, share: &Arc<Share>, token: &str, lim
 
     // 2) Página para el teléfono (el token lo pide la propia página al enviar)
     if *req.method() == Method::Get && path == "/" {
-        let res = Response::from_string(REMOTE_PAGE)
+        let res = Response::from_string(REMOTE_PAGE.as_str())
             .with_header(h("Content-Type", "text/html; charset=utf-8"))
             .with_header(h("Cache-Control", "no-store"))
             .with_header(h("Referrer-Policy", "no-referrer"))
@@ -332,11 +336,19 @@ fn handle(on_notification: &OnNotification, share: &Arc<Share>, token: &str, lim
         return share::route(share, req, path, token);
     }
 
+    // 4) Botones del teléfono: también con token siempre (pulsan teclas en la PC)
+    if path == "/deck" || path.starts_with("/deck/") {
+        if !safe_eq(&read_token(&req), token) {
+            return share::respond_error(req, 401, json!({ "error": "Token inválido: vuelve a escanear el código QR del dock" }));
+        }
+        return deck::route(deck, req, path);
+    }
+
     if *req.method() != Method::Post || path != "/notify" {
         return respond_empty(req, 404);
     }
 
-    // 4) Token obligatorio salvo desde la propia PC
+    // 5) Token obligatorio salvo desde la propia PC
     let local = is_loopback(remote);
     if !local && !safe_eq(&read_token(&req), token) {
         return respond_json(req, 401, json!({ "error": "Token inválido" }));
@@ -416,8 +428,27 @@ mod tests {
         let split = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(response.len());
         let head = String::from_utf8_lossy(&response[..split]).into_owned();
         let code = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-        let body = response.get(split + 4..).unwrap_or_default().to_vec();
+        let mut body = response.get(split + 4..).unwrap_or_default().to_vec();
+        // Pasados 32 KB, tiny_http responde en trozos (la página, p. ej.)
+        if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+            body = unchunk(&body);
+        }
         (code, head, body)
+    }
+
+    /// Junta un cuerpo "Transfer-Encoding: chunked": <tamaño en hex>\r\n<datos>\r\n ... 0\r\n\r\n
+    fn unchunk(mut raw: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        while let Some(end) = raw.windows(2).position(|w| w == b"\r\n") {
+            let size = usize::from_str_radix(String::from_utf8_lossy(&raw[..end]).trim(), 16).unwrap_or(0);
+            if size == 0 {
+                break;
+            }
+            let start = end + 2;
+            out.extend_from_slice(&raw[start..start + size]);
+            raw = &raw[start + size + 2..];
+        }
+        out
     }
 
     fn request(addr: std::net::SocketAddr, raw: &str) -> (u16, String) {
@@ -444,16 +475,84 @@ mod tests {
 
     /// Servidor en un puerto libre; devuelve su dirección y lo que llega como aviso
     fn spawn_server(share: Arc<Share>) -> (std::net::SocketAddr, Arc<Mutex<Vec<Value>>>) {
+        let dir = crate::deck::tests::temp_dir("remote");
+        spawn_server_with(share, Deck::new(&dir, Arc::new(crate::deck::tests::FakePc::default())))
+    }
+
+    fn spawn_server_with(share: Arc<Share>, deck: Arc<Deck>) -> (std::net::SocketAddr, Arc<Mutex<Vec<Value>>>) {
         let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
         let addr = server.server_addr().to_ip().unwrap();
         let received = Arc::new(Mutex::new(Vec::<Value>::new()));
         let sink = Arc::clone(&received);
         let on: OnNotification = Arc::new(move |n| sink.lock().unwrap().push(n));
-        std::thread::spawn(move || serve(&server, &RwLock::new(TOKEN.into()), &share, &on));
+        std::thread::spawn(move || serve(&server, &RwLock::new(TOKEN.into()), &share, &deck, &on));
         (addr, received)
     }
 
     const TOKEN: &str = "token-de-prueba-123";
+
+    #[test]
+    fn deck_routes() {
+        use crate::deck::tests::{DOT, FakePc, temp_dir};
+        let dir = temp_dir("routes");
+        let pc = Arc::new(FakePc::default());
+        let deck = Deck::new(&dir, Arc::clone(&pc));
+        let share = Share::new(&dir, crate::share::tests::folders(&dir), |_| {}, |_| {});
+        let (addr, _) = spawn_server_with(share, Arc::clone(&deck));
+        let auth = format!("Authorization: Bearer {TOKEN}\r\n");
+        let call = |method: &str, path: &str, auth: &str| {
+            let (code, head, body) = exchange(addr, format!("{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
+            (code, head, String::from_utf8_lossy(&body).into_owned())
+        };
+
+        // Token siempre, también desde la propia PC; desactivado de entrada
+        assert_eq!(call("GET", "/deck", "").0, 401);
+        assert_eq!(call("POST", "/deck/press/x", "").0, 401);
+        let (code, _, body) = call("GET", "/deck", &auth);
+        assert_eq!(code, 403);
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["disabled"], true);
+
+        let scene = deck.save_button(&json!({ "label": "Escena", "image": DOT, "action": { "type": "keys", "keys": "ctrl+f13" } })).unwrap();
+        let light = deck.save_button(&json!({ "label": "Luz", "icon": "lightbulb", "action": { "type": "dock", "function": "light" } })).unwrap();
+        deck.update(&json!({ "enabled": true, "columns": 3 }));
+
+        let (code, _, body) = call("GET", "/deck", &auth);
+        assert_eq!(code, 200, "{body}");
+        let list: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(list["columns"], 3);
+        assert_eq!(list["buttons"].as_array().unwrap().len(), 2);
+        assert_eq!(list["buttons"][0]["image"], true);
+        assert_eq!(list["buttons"][1]["glyph"][0][0], "path"); // el dibujo del icono
+        assert!(!body.contains("F13") && !body.contains("\"type\"") && !body.contains("action"), "el teléfono no ve las acciones: {body}");
+        // Sin cambios, 304
+        let rev = list["rev"].as_str().unwrap();
+        assert_eq!(call("GET", &format!("/deck?rev={rev}"), &auth).0, 304);
+        assert_eq!(call("GET", "/deck?rev=1", &auth).0, 200);
+
+        let (code, _, body) = call("POST", &format!("/deck/press/{scene}"), &auth);
+        assert_eq!((code, body.as_str()), (200, r#"{"ok":true,"message":"Escena"}"#));
+        let (code, _, body) = call("POST", &format!("/deck/press/{light}?reply=text"), &auth);
+        assert_eq!((code, body.as_str()), (200, "✓ Luz"));
+        assert_eq!(*pc.calls.lock().unwrap(), ["keys Ctrl+F13", "dock Light"]);
+
+        *pc.fail.lock().unwrap() = Some("La luz no está conectada".into());
+        let (code, _, body) = call("POST", &format!("/deck/press/{light}?reply=text"), &auth);
+        assert_eq!((code, body.as_str()), (500, "✗ La luz no está conectada"));
+        let (code, _, body) = call("POST", "/deck/press/no-existe", &auth);
+        assert_eq!(code, 404);
+        assert!(body.contains("ya no existe"), "{body}");
+        assert_eq!(call("GET", &format!("/deck/press/{scene}"), &auth).0, 404); // solo POST
+
+        // El icono, como PNG; un botón sin imagen no tiene
+        let (code, head, _) = call("GET", &format!("/deck/icon/{scene}?rev={rev}&token={TOKEN}"), "");
+        assert_eq!(code, 200);
+        assert!(head.contains("image/png"), "{head}");
+        assert_eq!(call("GET", &format!("/deck/icon/{light}"), &auth).0, 404);
+
+        deck.update(&json!({ "enabled": false }));
+        assert_eq!(call("POST", &format!("/deck/press/{scene}"), &auth).0, 403);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn http_server() {
@@ -480,6 +579,8 @@ mod tests {
         let (code, page) = get(addr, "/");
         assert_eq!(code, 200);
         assert!(page.starts_with("<!doctype html>"));
+        // Con los estilos de la botonera dentro
+        assert!(page.contains("[data-deck-keys=\"glass\"] .deck-key") && !page.contains("/* deck-themes.css */"));
         assert_eq!(get(addr, "/otra").0, 404);
         assert_eq!(get(addr, "/notify").0, 404);
 

@@ -17,6 +17,7 @@ import { DEFAULT_NOTIFICATIONS, useSettingsStore, type NotificationEffect } from
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import type { AppRuleLevel, NotificationsStatus } from "@/types/notification";
+import { BankAlertSettings } from "./BankAlertSettings";
 import { SectionHeader } from "./SectionHeader";
 import { ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
@@ -429,6 +430,8 @@ export function NotificationsSection() {
             </div>
 
             <DndSettings />
+
+            <BankAlertSettings />
 
             <SettingsGroup title="Lista">
                 <SettingsRow label="Agrupar por app" hint="Los avisos de cada app se apilan; se despliegan al tocar la cabecera" icon={Layers}>
