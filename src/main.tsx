@@ -7,11 +7,15 @@ import { MotionConfig } from "motion/react";
 import "./index.css";
 
 // Cada ventana carga solo lo suyo: la barra de tareas no necesita las píldoras, la configuración
-// ni la paleta del dock (y el dock no necesita la ventana de la barra)
+// ni la paleta del dock (y el dock no necesita la ventana de la barra). La tarjeta del centro de
+// la pantalla, solo la tarjeta
+const view = currentView();
 // eslint-disable-next-line react-refresh/only-export-components -- punto de entrada: aquí no hay recarga en caliente
-const View = currentView() === "taskbar"
+const View = view === "taskbar"
   ? lazy(() => import("./taskbar/TaskbarApp").then((m) => ({ default: m.TaskbarApp })))
-  : lazy(() => import("./App.tsx"));
+  : view === "alert"
+    ? lazy(() => import("./alert/AlertApp").then((m) => ({ default: m.AlertApp })))
+    : lazy(() => import("./App.tsx"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

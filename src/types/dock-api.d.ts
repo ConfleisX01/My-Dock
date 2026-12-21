@@ -8,6 +8,7 @@ import type { Game } from "@/types/games";
 import type { HueCatalog, HueCommand, HueScanResult, HueSnapshot, HueState, HueStatus } from "@/types/hue";
 import type { RemoteFirewallResult, RemoteInfo } from "@/types/remote";
 import type { DeckButton, DeckDockFunction, DeckDraft, DeckPatch, DeckSaveResult, DeckState } from "@/types/deck";
+import type { BankAlert } from "@/lib/bank-movements";
 import type { ShareAddResult, SharePatch, ShareState, ShareTarget } from "@/types/share";
 import type { UpdaterState } from "@/types/updater";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
@@ -121,6 +122,13 @@ declare global {
                 pick: (folder: boolean) => Promise<string | null>;
                 /** Un botón pidió una función que vive en la UI (No molestar, temporizador) */
                 onAction: (callback: (action: DeckDockFunction) => void) => () => void;
+            };
+            /** Tarjeta en el centro de la pantalla, encima de todo (src-tauri/src/alert.rs) */
+            alert?: {
+                /** Desde el dock: la muestra (o la deja esperando a que termine la anterior) */
+                show: (alert: BankAlert) => Promise<void>;
+                /** Desde la ventana de la tarjeta: la siguiente, o null (y la ventana se cierra) */
+                next: () => Promise<BankAlert | null>;
             };
             hue?: {
                 setEnabled: (enabled: boolean) => void;

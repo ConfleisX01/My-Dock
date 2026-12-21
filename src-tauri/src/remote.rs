@@ -28,7 +28,7 @@ use std::net::{IpAddr, UdpSocket};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tiny_http::{Header, Method, Request, Response, Server};
 
@@ -41,8 +41,10 @@ const MAX_BODY: u64 = 10 * 1024;
 const RATE_LIMIT: u32 = 20;
 const RATE_WINDOW: Duration = Duration::from_secs(10);
 
-// Página para el teléfono: imágenes, textos, enlaces, portapapeles y avisos
-const REMOTE_PAGE: &str = include_str!("remote-page.html");
+// Página para el teléfono: archivos, textos, enlaces, portapapeles, botones y avisos. Los estilos
+// de la botonera (deck-themes.css) los comparte con Configuración: van dentro de la página
+static REMOTE_PAGE: LazyLock<String> =
+    LazyLock::new(|| include_str!("remote-page.html").replacen("/* deck-themes.css */", include_str!("deck-themes.css"), 1));
 /// Qué hacer con un aviso aceptado (en la app: enviarlo a la UI)
 type OnNotification = Arc<dyn Fn(Value) + Send + Sync>;
 
@@ -315,7 +317,7 @@ fn handle(on_notification: &OnNotification, share: &Arc<Share>, deck: &Arc<Deck>
 
     // 2) Página para el teléfono (el token lo pide la propia página al enviar)
     if *req.method() == Method::Get && path == "/" {
-        let res = Response::from_string(REMOTE_PAGE)
+        let res = Response::from_string(REMOTE_PAGE.as_str())
             .with_header(h("Content-Type", "text/html; charset=utf-8"))
             .with_header(h("Cache-Control", "no-store"))
             .with_header(h("Referrer-Policy", "no-referrer"))
@@ -511,7 +513,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["disabled"], true);
 
         let scene = deck.save_button(&json!({ "label": "Escena", "image": DOT, "action": { "type": "keys", "keys": "ctrl+f13" } })).unwrap();
-        let light = deck.save_button(&json!({ "icon": "💡", "action": { "type": "dock", "function": "light" } })).unwrap();
+        let light = deck.save_button(&json!({ "label": "Luz", "icon": "lightbulb", "action": { "type": "dock", "function": "light" } })).unwrap();
         deck.update(&json!({ "enabled": true, "columns": 3 }));
 
         let (code, _, body) = call("GET", "/deck", &auth);
@@ -520,7 +522,8 @@ mod tests {
         assert_eq!(list["columns"], 3);
         assert_eq!(list["buttons"].as_array().unwrap().len(), 2);
         assert_eq!(list["buttons"][0]["image"], true);
-        assert!(!body.contains("F13") && !body.contains("keys"), "el teléfono no ve las acciones: {body}");
+        assert_eq!(list["buttons"][1]["glyph"][0][0], "path"); // el dibujo del icono
+        assert!(!body.contains("F13") && !body.contains("\"type\"") && !body.contains("action"), "el teléfono no ve las acciones: {body}");
         // Sin cambios, 304
         let rev = list["rev"].as_str().unwrap();
         assert_eq!(call("GET", &format!("/deck?rev={rev}"), &auth).0, 304);
@@ -529,7 +532,7 @@ mod tests {
         let (code, _, body) = call("POST", &format!("/deck/press/{scene}"), &auth);
         assert_eq!((code, body.as_str()), (200, r#"{"ok":true,"message":"Escena"}"#));
         let (code, _, body) = call("POST", &format!("/deck/press/{light}?reply=text"), &auth);
-        assert_eq!((code, body.as_str()), (200, "✓ 💡"));
+        assert_eq!((code, body.as_str()), (200, "✓ Luz"));
         assert_eq!(*pc.calls.lock().unwrap(), ["keys Ctrl+F13", "dock Light"]);
 
         *pc.fail.lock().unwrap() = Some("La luz no está conectada".into());
@@ -576,6 +579,8 @@ mod tests {
         let (code, page) = get(addr, "/");
         assert_eq!(code, 200);
         assert!(page.starts_with("<!doctype html>"));
+        // Con los estilos de la botonera dentro
+        assert!(page.contains("[data-deck-keys=\"glass\"] .deck-key") && !page.contains("/* deck-themes.css */"));
         assert_eq!(get(addr, "/otra").0, 404);
         assert_eq!(get(addr, "/notify").0, 404);
 

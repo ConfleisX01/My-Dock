@@ -13,10 +13,12 @@
 //! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
 //! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
 //! monitor del dock (display.rs), la capa de la ventana (window_layer.rs), el lanzador de juegos
-//! (games.rs) y la luz Hue (hue.rs). Toda la API del dock que usa la UI está portada
+//! (games.rs), la luz Hue (hue.rs) y la tarjeta del centro de la pantalla para los movimientos
+//! del banco (alert.rs). Toda la API del dock que usa la UI está portada
 //! (src/lib/tauri-bridge.ts).
 
 mod accent;
+mod alert;
 mod apps;
 mod calendar;
 mod click_through;
@@ -1174,6 +1176,8 @@ pub fn run() {
             deck_move,
             deck_try,
             deck_pick,
+            alert::alert_show,
+            alert::alert_next,
             open_app,
             open_settings,
             register_helper_identity,
@@ -1289,6 +1293,7 @@ pub fn run() {
             app.manage(remote::start(&app_data, Arc::clone(&share), Arc::clone(&deck), move |n| notifications::push(&handle, &n)));
             app.manage(share);
             app.manage(deck);
+            app.manage(alert::Alerts::default());
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             app.manage(WindowListUsers::default());
@@ -1328,6 +1333,9 @@ pub fn run() {
             if let RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } = &event {
                 if let Some(apps) = app.try_state::<Arc<Apps>>() {
                     apps.forget_watch(label);
+                }
+                if alert::is_alert(label) {
+                    alert::forget(app, label);
                 }
                 if taskbar::is_bar(label) {
                     use_window_list(app, label, false);

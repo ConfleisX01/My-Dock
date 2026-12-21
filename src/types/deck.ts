@@ -18,7 +18,7 @@ export type DeckActionType = DeckAction["type"];
 export interface DeckButton {
     id: string;
     label: string;
-    icon: string; // emoji o unas letras
+    icon: string; // nombre de un icono de src-tauri/src/deck-icons.json (o, de antes, unas letras o un emoji)
     color: string; // "#rrggbb" o "" (el de las tarjetas)
     image?: string | null; // icono de la app (data URL PNG)
     action: DeckAction;
@@ -27,14 +27,22 @@ export interface DeckButton {
 /** Un botón a medio crear: sin id todavía */
 export type DeckDraft = Omit<DeckButton, "id"> & { id?: string };
 
+/** Fondo de la botonera (src-tauri/src/deck-themes.css): menos "classic", negro AMOLED con algo de color */
+export type DeckBackground = "classic" | "black" | "aurora" | "nebula" | "sunset" | "ocean" | "grid";
+
+/** Cómo se ven los botones: rellenos, translúcidos o negros con borde de neón */
+export type DeckKeyStyle = "solid" | "glass" | "neon";
+
 export interface DeckState {
     enabled: boolean;
     columns: number;
+    background: DeckBackground;
+    keys: DeckKeyStyle;
     buttons: DeckButton[];
     max: number;
 }
 
-export type DeckPatch = Partial<Pick<DeckState, "enabled" | "columns">>;
+export type DeckPatch = Partial<Pick<DeckState, "enabled" | "columns" | "background" | "keys">>;
 
 export interface DeckSaveResult {
     ok: boolean;

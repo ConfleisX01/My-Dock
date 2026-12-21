@@ -1,0 +1,111 @@
+/* Botonera del teléfono (deck.rs): fondos y estilos de los botones.
+   La comparten la página del teléfono (remote.rs la mete en remote-page.html al servirla) y la
+   vista previa de Configuración (PhoneDeck.tsx): lo que se ve en la PC es lo que sale en el teléfono.
+
+   Un antepasado lleva data-deck-bg (el fondo queda en --deck-bg; .deck-surface lo pinta) y
+   data-deck-keys (cómo se ven los .deck-key que tenga dentro). Cada botón: .deck-key (.colored y
+   --c si tiene color) con un .deck-glyph (svg, img o texto) y un .deck-label. */
+
+/* --- Fondos: menos el clásico, negro puro (en AMOLED, píxeles apagados) con algo de color --- */
+[data-deck-bg] { --deck-bg: #0f0f12; --deck-base: #0f0f12; }
+[data-deck-bg="black"] { --deck-bg: #000; --deck-base: #000; }
+[data-deck-bg="aurora"] {
+  --deck-base: #000;
+  --deck-bg:
+    radial-gradient(65% 45% at 12% -5%, rgba(16, 185, 129, .40), transparent 70%),
+    radial-gradient(55% 42% at 92% 8%, rgba(124, 58, 237, .45), transparent 70%),
+    radial-gradient(45% 30% at 85% 52%, rgba(16, 185, 129, .16), transparent 70%),
+    radial-gradient(75% 40% at 50% 108%, rgba(14, 165, 233, .30), transparent 70%),
+    #000;
+}
+[data-deck-bg="nebula"] {
+  --deck-base: #000;
+  --deck-bg:
+    radial-gradient(circle at 23px 37px, rgba(255, 255, 255, .85) 0 1px, transparent 1.6px) 0 0 / 97px 89px,
+    radial-gradient(circle at 61px 11px, rgba(255, 255, 255, .55) 0 .8px, transparent 1.4px) 0 0 / 131px 113px,
+    radial-gradient(circle at 7px 71px, rgba(216, 180, 254, .9) 0 1.2px, transparent 1.8px) 0 0 / 173px 157px,
+    radial-gradient(50% 38% at 78% 22%, rgba(217, 70, 239, .36), transparent 70%),
+    radial-gradient(58% 45% at 18% 82%, rgba(79, 70, 229, .42), transparent 70%),
+    #000;
+}
+[data-deck-bg="sunset"] {
+  --deck-base: #000;
+  --deck-bg:
+    radial-gradient(85% 50% at 50% 112%, rgba(249, 115, 22, .48), transparent 70%),
+    radial-gradient(50% 35% at 10% 88%, rgba(236, 72, 153, .38), transparent 70%),
+    radial-gradient(45% 32% at 92% 78%, rgba(239, 68, 68, .30), transparent 70%),
+    #000;
+}
+[data-deck-bg="ocean"] {
+  --deck-base: #000;
+  --deck-bg:
+    radial-gradient(75% 45% at 50% -8%, rgba(37, 99, 235, .45), transparent 70%),
+    radial-gradient(55% 40% at 102% 100%, rgba(6, 182, 212, .34), transparent 70%),
+    radial-gradient(45% 35% at -2% 68%, rgba(30, 64, 175, .32), transparent 70%),
+    #000;
+}
+[data-deck-bg="grid"] {
+  --deck-base: #000;
+  --deck-bg:
+    radial-gradient(ellipse at 50% 45%, transparent 25%, #000 80%),
+    linear-gradient(rgba(168, 85, 247, .20) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(168, 85, 247, .20) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(60% 45% at 50% 100%, rgba(236, 72, 153, .35), transparent 70%),
+    #000;
+}
+.deck-surface { background: var(--deck-bg); }
+
+/* --- Botones: lo común --- */
+.deck-key {
+  position: relative; box-sizing: border-box; aspect-ratio: 1; min-width: 0; padding: 7%;
+  border-radius: 22%; border: 1px solid #2a2a33; color: #f2f2f5;
+  background: #1a1a20;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6%;
+  overflow: hidden; container-type: inline-size;
+  font: 600 12px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: transform .08s, box-shadow .25s, opacity .2s;
+}
+.deck-key.colored {
+  background: color-mix(in srgb, var(--c) 30%, #1a1a20);
+  border-color: color-mix(in srgb, var(--c) 60%, #2a2a33);
+}
+.deck-glyph { flex: none; width: 44cqi; height: 44cqi; object-fit: contain; pointer-events: none; }
+.deck-key:not(:has(.deck-label)) .deck-glyph { width: 54cqi; height: 54cqi; }
+svg.deck-glyph { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Un icono de texto (de antes de los iconos) */
+span.deck-glyph { width: auto; height: auto; font-size: 34cqi; line-height: 1.1; }
+.deck-label {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: clamp(9px, 14cqi, 20px);
+}
+
+/* --- Cristal: translúcidos, con el fondo desenfocado detrás --- */
+[data-deck-keys="glass"] .deck-key {
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .03) 55%),
+    rgba(255, 255, 255, .05);
+  border-color: rgba(255, 255, 255, .16);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 10px 28px -14px rgba(0, 0, 0, .7);
+}
+[data-deck-keys="glass"] .deck-key.colored {
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .03) 55%),
+    color-mix(in srgb, var(--c) 24%, transparent);
+  border-color: color-mix(in srgb, var(--c) 45%, rgba(255, 255, 255, .16));
+}
+
+/* --- Neón: negros (AMOLED), con el borde y el icono de su color brillando --- */
+[data-deck-keys="neon"] .deck-key {
+  --glow: var(--c, #8b7dff);
+  background: #000;
+  border: 1.5px solid color-mix(in srgb, var(--glow) 70%, transparent);
+  color: var(--glow);
+  box-shadow: 0 0 18px -6px var(--glow), inset 0 0 18px -10px var(--glow);
+}
+[data-deck-keys="neon"] .deck-glyph { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--glow) 75%, transparent)); }
+[data-deck-keys="neon"] .deck-label { color: rgba(255, 255, 255, .82); }
+[data-deck-keys="neon"] .deck-key:active { box-shadow: 0 0 30px -4px var(--glow), inset 0 0 24px -8px var(--glow); }

@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createElement, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
-    AppWindow, ChevronLeft, ChevronRight, Columns3, File, FolderOpen, Globe, Keyboard, LayoutGrid, LoaderCircle, MessageSquareText, Music,
-    Play, Plus, Search, Sparkles, Trash2, X, type LucideIcon,
+    AppWindow, ChevronDown, ChevronLeft, ChevronRight, Columns3, File, FolderOpen, Globe, Keyboard, Layers, LayoutGrid, LoaderCircle,
+    MessageSquareText, Music, Palette, Play, Plus, Search, Shapes, Sparkles, Trash2, X, type LucideIcon,
 } from "lucide-react";
 import { Button } from "@heroui/react";
+import { DECK_ICON_CATEGORIES, glyphNode, glyphTags, searchIcons, type GlyphNode } from "@/lib/deck-icons";
 import { useAppsStore } from "@/stores/apps.store";
 import type { InstalledApp } from "@/types/apps";
-import type { DeckAction, DeckActionType, DeckButton, DeckDockFunction, DeckDraft, DeckMedia, DeckState } from "@/types/deck";
+import type {
+    DeckAction, DeckActionType, DeckBackground, DeckButton, DeckDockFunction, DeckDraft, DeckKeyStyle, DeckMedia, DeckState,
+} from "@/types/deck";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
+// Los fondos y cómo se ven los botones: lo mismo que en la página del teléfono
+import "../../../src-tauri/src/deck-themes.css";
 
 // Botones del teléfono, como un Stream Deck (src-tauri/src/deck.rs): la botonera y el editor de
 // cada botón. Lo que hace cada uno se guarda en la PC; el teléfono solo dice cuál se pulsó
@@ -16,7 +21,22 @@ const COLUMNS = [3, 4, 5, 6].map((value) => ({ value, label: String(value) }));
 
 const COLORS = ["", "#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899", "#64748b"];
 
-const EMOJIS = ["🎬", "🎙️", "🔇", "🔴", "📸", "💬", "👋", "⏯️", "⏭️", "🔊", "💡", "🌙", "⏱️", "🔒", "🌐", "📁", "🎮", "⭐"];
+// Todos menos el clásico son negro puro con algo de color: en AMOLED, los píxeles negros no gastan
+const BACKGROUNDS: { value: DeckBackground; label: string }[] = [
+    { value: "classic", label: "Clásico" },
+    { value: "black", label: "Negro" },
+    { value: "aurora", label: "Aurora" },
+    { value: "nebula", label: "Nebulosa" },
+    { value: "sunset", label: "Atardecer" },
+    { value: "ocean", label: "Océano" },
+    { value: "grid", label: "Rejilla" },
+];
+
+const KEY_STYLES: { value: DeckKeyStyle; label: string }[] = [
+    { value: "solid", label: "Sólidos" },
+    { value: "glass", label: "Cristal" },
+    { value: "neon", label: "Neón" },
+];
 
 const TYPES: { value: DeckActionType; label: string; icon: LucideIcon }[] = [
     { value: "keys", label: "Atajo", icon: Keyboard },
@@ -27,21 +47,22 @@ const TYPES: { value: DeckActionType; label: string; icon: LucideIcon }[] = [
     { value: "dock", label: "Dock", icon: Sparkles },
 ];
 
+// icon: nombre de un icono de deck-icons.json
 const MEDIA: { value: DeckMedia; label: string; icon: string }[] = [
-    { value: "play-pause", label: "Play/Pausa", icon: "⏯️" },
-    { value: "previous", label: "Anterior", icon: "⏮️" },
-    { value: "next", label: "Siguiente", icon: "⏭️" },
-    { value: "volume-down", label: "Volumen −", icon: "🔉" },
-    { value: "volume-up", label: "Volumen +", icon: "🔊" },
-    { value: "mute", label: "Silencio", icon: "🔇" },
+    { value: "play-pause", label: "Play/Pausa", icon: "play" },
+    { value: "previous", label: "Anterior", icon: "skip-back" },
+    { value: "next", label: "Siguiente", icon: "skip-forward" },
+    { value: "volume-down", label: "Volumen −", icon: "volume-1" },
+    { value: "volume-up", label: "Volumen +", icon: "volume-2" },
+    { value: "mute", label: "Silencio", icon: "volume-x" },
 ];
 
 const DOCK: { value: DeckDockFunction; label: string; hint: string; icon: string }[] = [
-    { value: "dnd", label: "No molestar", hint: "Activa o desactiva los avisos", icon: "🌙" },
-    { value: "timer", label: "Temporizador", hint: "Empieza un pomodoro, o pausa y reanuda", icon: "⏱️" },
-    { value: "toggle-dock", label: "Mostrar u ocultar el dock", hint: "Como en el icono de la bandeja", icon: "🙈" },
-    { value: "light", label: "Luz Hue", hint: "Enciende o apaga el foco (si está conectado)", icon: "💡" },
-    { value: "lock", label: "Bloquear la PC", hint: "Como Win+L", icon: "🔒" },
+    { value: "dnd", label: "No molestar", hint: "Activa o desactiva los avisos", icon: "moon" },
+    { value: "timer", label: "Temporizador", hint: "Empieza un pomodoro, o pausa y reanuda", icon: "timer" },
+    { value: "toggle-dock", label: "Mostrar u ocultar el dock", hint: "Como en el icono de la bandeja", icon: "eye-off" },
+    { value: "light", label: "Luz Hue", hint: "Enciende o apaga el foco (si está conectado)", icon: "lightbulb" },
+    { value: "lock", label: "Bloquear la PC", hint: "Como Win+L", icon: "lock" },
 ];
 
 /** Acción vacía de cada tipo, para empezar */
@@ -76,11 +97,11 @@ function suggestion(action: DeckAction): { label: string; icon: string } {
         case "app":
             return { label: action.name.slice(0, 24), icon: "" };
         case "open":
-            return { label: "", icon: /^https?:|^[^\\/:]+\.[a-z]/i.test(action.target) ? "🌐" : action.target ? "📁" : "" };
+            return { label: "", icon: /^https?:|^[^\\/:]+\.[a-z]/i.test(action.target) ? "globe" : action.target ? "folder" : "" };
         case "text":
-            return { label: "", icon: "💬" };
+            return { label: "", icon: "message-square" };
         case "keys":
-            return { label: action.keys, icon: "⌨️" };
+            return { label: action.keys, icon: "keyboard" };
     }
 }
 
@@ -307,26 +328,95 @@ function AppField({ action, image, onChoose }: {
 // La botonera (como se verá en el teléfono) y el editor
 // ---------------------------------------------------------------------------
 
-function Face({ button, size }: { button: DeckDraft; size: "sm" | "lg" }) {
-    const big = size === "lg";
+/** Un icono como SVG (el trazo lo pone deck-themes.css en .deck-glyph; aquí también, por si va fuera) */
+function Glyph({ node, className }: { node: GlyphNode; className?: string }) {
+    return (
+        <svg viewBox="0 0 24 24" aria-hidden className={className} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            {node.map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
+        </svg>
+    );
+}
+
+function NamedGlyph({ name, className }: { name: string; className?: string }) {
+    const node = glyphNode(name);
+    return node ? <Glyph node={node} className={className} /> : null;
+}
+
+type Theme = Pick<DeckState, "background" | "keys">;
+
+/** Un botón como en el teléfono (clases de deck-themes.css): logo de la app, icono o texto, y nombre */
+function KeyFace({ button }: { button: DeckDraft }) {
+    const node = glyphNode(button.icon);
     return (
         <>
             {button.image ? (
-                <img src={button.image} alt="" className={big ? "size-9 object-contain" : "size-[42%] object-contain"} draggable={false} />
+                <img src={button.image} alt="" className="deck-glyph" draggable={false} />
+            ) : node ? (
+                <Glyph node={node} className="deck-glyph" />
             ) : button.icon ? (
-                <span className={`leading-none ${big ? "text-3xl" : "text-[26px]"}`}>{button.icon}</span>
+                <span className="deck-glyph">{button.icon}</span>
             ) : null}
-            {button.label && (
-                <span className={`max-w-full truncate px-1 font-medium text-pill-fg/90 ${big ? "text-[11px]" : "text-[10px]"}`}>{button.label}</span>
-            )}
+            {button.label && <span className="deck-label">{button.label}</span>}
         </>
     );
 }
 
-const tileStyle = (color: string) =>
-    color
-        ? { background: `color-mix(in srgb, ${color} 32%, transparent)`, borderColor: `color-mix(in srgb, ${color} 60%, transparent)` }
-        : undefined;
+const keyClass = (color: string) => (color ? "deck-key colored" : "deck-key");
+const keyStyle = (color: string, extra?: CSSProperties) => ({ ...extra, ...(color ? { "--c": color } : {}) }) as CSSProperties;
+
+/** Los iconos: por categorías o buscando (en español o en inglés) */
+function IconPicker({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
+    const [query, setQuery] = useState("");
+    const [category, setCategory] = useState(() => (DECK_ICON_CATEGORIES.find((c) => c.icons.includes(value)) ?? DECK_ICON_CATEGORIES[0]).id);
+    const names = query.trim() ? searchIcons(query) : (DECK_ICON_CATEGORIES.find((c) => c.id === category)?.icons ?? []);
+
+    return (
+        <div className="flex flex-col gap-2 rounded-xl bg-pill-fg/[0.03] p-2 ring-1 ring-pill-fg/10">
+            <label className="flex items-center gap-2 rounded-lg bg-pill-fg/5 px-2.5 py-1.5 focus-within:bg-pill-fg/10">
+                <Search className="size-3.5 shrink-0 text-pill-fg/50" />
+                <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Buscar: micrófono, escena, música, luz…"
+                    aria-label="Buscar un icono"
+                    className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-pill-fg/30"
+                />
+                {query && (
+                    <button type="button" onClick={() => setQuery("")} aria-label="Borrar la búsqueda" className="text-pill-fg/40 hover:text-pill-fg">
+                        <X className="size-3.5" />
+                    </button>
+                )}
+            </label>
+            {!query.trim() && (
+                <div className="flex flex-wrap gap-1">
+                    {DECK_ICON_CATEGORIES.map((c) => (
+                        <Chip key={c.id} selected={category === c.id} onPress={() => setCategory(c.id)}>
+                            {c.label}
+                        </Chip>
+                    ))}
+                </div>
+            )}
+            <div className="grid max-h-48 grid-cols-[repeat(auto-fill,minmax(34px,1fr))] gap-1 overflow-y-auto pr-0.5">
+                {names.map((name) => (
+                    <button
+                        key={name}
+                        type="button"
+                        onClick={() => onChange(name)}
+                        title={glyphTags(name)}
+                        aria-label={glyphTags(name)}
+                        aria-pressed={value === name}
+                        className={`flex aspect-square items-center justify-center rounded-lg transition-colors ${
+                            value === name ? "bg-pill-accent/25 text-pill-fg ring-1 ring-pill-accent/70" : "text-pill-fg/70 hover:bg-pill-fg/10 hover:text-pill-fg"
+                        }`}
+                    >
+                        <NamedGlyph name={name} className="size-[18px]" />
+                    </button>
+                ))}
+            </div>
+            {query.trim() && names.length === 0 && <p className="px-1 pb-1 text-[11px] text-pill-fg/40">Ningún icono con «{query.trim()}»</p>}
+        </div>
+    );
+}
 
 function DeckPreview({ state, selected, onSelect, onAdd }: {
     state: DeckState;
@@ -334,20 +424,24 @@ function DeckPreview({ state, selected, onSelect, onAdd }: {
     onSelect: (button: DeckButton) => void;
     onAdd: () => void;
 }) {
+    const ring = "outline-2 outline-offset-2 outline-pill-accent";
     return (
-        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${state.columns}, minmax(0, 1fr))` }}>
+        <div
+            data-deck-bg={state.background}
+            data-deck-keys={state.keys}
+            className="deck-surface grid gap-2.5 rounded-2xl p-3"
+            style={{ gridTemplateColumns: `repeat(${state.columns}, minmax(0, 1fr))` }}
+        >
             {state.buttons.map((button) => (
                 <button
                     key={button.id}
                     type="button"
                     onClick={() => onSelect(button)}
                     title={button.label || undefined}
-                    className={`flex aspect-square min-w-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border border-pill-fg/10 bg-pill-fg/5 transition-transform hover:scale-[1.03] ${
-                        selected === button.id ? "ring-2 ring-pill-accent" : ""
-                    }`}
-                    style={tileStyle(button.color)}
+                    className={`${keyClass(button.color)} cursor-pointer ${selected === button.id ? ring : ""}`}
+                    style={keyStyle(button.color)}
                 >
-                    <Face button={button} size="sm" />
+                    <KeyFace button={button} />
                 </button>
             ))}
             {state.buttons.length < state.max && (
@@ -355,8 +449,8 @@ function DeckPreview({ state, selected, onSelect, onAdd }: {
                     type="button"
                     onClick={onAdd}
                     aria-label="Añadir un botón"
-                    className={`flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-pill-fg/20 text-pill-fg/40 transition-colors hover:border-pill-fg/40 hover:text-pill-fg/70 ${
-                        selected === "new" ? "ring-2 ring-pill-accent" : ""
+                    className={`flex aspect-square flex-col items-center justify-center gap-1 rounded-[22%] border border-dashed border-white/25 text-white/45 transition-colors hover:border-white/50 hover:text-white/80 ${
+                        selected === "new" ? ring : ""
                     }`}
                 >
                     <Plus className="size-5" />
@@ -394,8 +488,9 @@ function Chip({ selected, onPress, children, title }: { selected: boolean; onPre
 
 const inputClass = "h-8 min-w-0 rounded-lg bg-pill-fg/5 px-2.5 text-xs outline-none transition-colors placeholder:text-pill-fg/30 focus:bg-pill-fg/10";
 
-function ButtonEditor({ draft, saved, index, total, onChange, onSave, onDelete, onMove, onClose, error, busy }: {
+function ButtonEditor({ draft, saved, theme, index, total, onChange, onSave, onDelete, onMove, onClose, error, busy }: {
     draft: DeckDraft;
+    theme: Theme;
     saved: DeckButton | null;
     index: number;
     total: number;
@@ -411,6 +506,7 @@ function ButtonEditor({ draft, saved, index, total, onChange, onSave, onDelete, 
     // Lo escrito en cada tipo de acción se conserva al cambiar de tipo y volver
     const cache = useRef<Partial<Record<DeckActionType, DeckAction>>>({});
     const [trying, setTrying] = useState<{ ok: boolean; text: string } | null>(null);
+    const [picking, setPicking] = useState(false);
     const dirty = !saved || fingerprint(saved) !== fingerprint(draft);
     const action = draft.action;
 
@@ -454,47 +550,51 @@ function ButtonEditor({ draft, saved, index, total, onChange, onSave, onDelete, 
                 {/* Aspecto */}
                 <div className="flex gap-3">
                     <div
-                        className="flex size-20 shrink-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-2xl border border-pill-fg/10 bg-pill-fg/5"
-                        style={tileStyle(draft.color)}
+                        data-deck-bg={theme.background}
+                        data-deck-keys={theme.keys}
+                        className="deck-surface flex size-24 shrink-0 items-center justify-center rounded-2xl"
                         aria-hidden
                     >
-                        <Face button={draft} size="lg" />
+                        <div className={keyClass(draft.color)} style={keyStyle(draft.color, { width: 72 })}>
+                            <KeyFace button={draft} />
+                        </div>
                     </div>
                     <div className="flex min-w-0 flex-1 flex-col gap-2">
-                        <div className="flex gap-2">
-                            <input
-                                value={draft.label}
-                                maxLength={24}
-                                onChange={(e) => onChange({ ...draft, label: e.target.value })}
-                                placeholder="Nombre"
-                                aria-label="Nombre del botón"
-                                className={`${inputClass} flex-1`}
-                            />
-                            <input
-                                value={draft.icon}
-                                onChange={(e) => onChange({ ...draft, icon: e.target.value })}
-                                placeholder="🙂"
-                                aria-label="Icono: un emoji o unas letras"
-                                title="Un emoji o unas letras (Win+. abre los emojis)"
-                                className={`${inputClass} w-14 text-center`}
-                            />
+                        <input
+                            value={draft.label}
+                            maxLength={24}
+                            onChange={(e) => onChange({ ...draft, label: e.target.value })}
+                            placeholder="Nombre"
+                            aria-label="Nombre del botón"
+                            className={inputClass}
+                        />
+                        <div className="flex flex-wrap items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={() => setPicking(!picking)}
+                                aria-expanded={picking}
+                                className="flex h-8 items-center gap-2 rounded-lg bg-pill-fg/5 px-2.5 text-xs text-pill-fg/75 transition-colors hover:bg-pill-fg/10"
+                            >
+                                {glyphNode(draft.icon) ? (
+                                    <NamedGlyph name={draft.icon} className="size-4" />
+                                ) : draft.icon ? (
+                                    <span className="text-sm leading-none">{draft.icon}</span>
+                                ) : (
+                                    <Shapes className="size-4 text-pill-fg/40" />
+                                )}
+                                {draft.icon ? "Cambiar icono" : "Elegir icono"}
+                                <ChevronDown className={`size-3 text-pill-fg/40 transition-transform ${picking ? "rotate-180" : ""}`} />
+                            </button>
+                            {draft.icon && !draft.image && (
+                                <Button size="sm" variant="ghost" onPress={() => onChange({ ...draft, icon: "" })} className="h-8 px-2 text-[11px] text-pill-fg/50">
+                                    Sin icono
+                                </Button>
+                            )}
                             {draft.image && (
                                 <Button size="sm" variant="ghost" onPress={() => onChange({ ...draft, image: null })} className="h-8 px-2 text-[11px] text-pill-fg/50">
                                     Quitar logo
                                 </Button>
                             )}
-                        </div>
-                        <div className="flex flex-wrap gap-0.5">
-                            {EMOJIS.map((emoji) => (
-                                <button
-                                    key={emoji}
-                                    type="button"
-                                    onClick={() => onChange({ ...draft, icon: emoji })}
-                                    className={`flex size-6 items-center justify-center rounded-md text-sm hover:bg-pill-fg/10 ${draft.icon === emoji ? "bg-pill-fg/10" : ""}`}
-                                >
-                                    {emoji}
-                                </button>
-                            ))}
                         </div>
                         <div className="flex items-center gap-1.5">
                             {COLORS.map((color) => (
@@ -516,6 +616,9 @@ function ButtonEditor({ draft, saved, index, total, onChange, onSave, onDelete, 
                     </div>
                 </div>
 
+                {/* Elegir un icono quita el logo de la app: si no, se seguiría viendo el logo */}
+                {picking && <IconPicker value={draft.icon} onChange={(icon) => onChange({ ...draft, icon, image: null })} />}
+
                 {/* Qué hace */}
                 <Field label="Al pulsarlo">
                     <div className="flex flex-wrap gap-1">
@@ -533,7 +636,7 @@ function ButtonEditor({ draft, saved, index, total, onChange, onSave, onDelete, 
                     <div className="flex flex-wrap gap-1">
                         {MEDIA.map((m) => (
                             <Chip key={m.value} selected={action.command === m.value} onPress={() => setAction({ type: "media", command: m.value })}>
-                                <span>{m.icon}</span> {m.label}
+                                <NamedGlyph name={m.icon} className="size-3.5" /> {m.label}
                             </Chip>
                         ))}
                     </div>
@@ -602,7 +705,7 @@ function ButtonEditor({ draft, saved, index, total, onChange, onSave, onDelete, 
                                     action.function === d.value ? "bg-pill-accent/15" : "hover:bg-pill-fg/5"
                                 }`}
                             >
-                                <span className="w-5 text-center">{d.icon}</span>
+                                <NamedGlyph name={d.icon} className="size-4 shrink-0 text-pill-fg/60" />
                                 <span className="min-w-0 flex-1">
                                     <span className="block text-xs text-pill-fg/85">{d.label}</span>
                                     <span className="block text-[10px] text-pill-fg/40">{d.hint}</span>
@@ -693,6 +796,40 @@ export function DeckGroup() {
                 <SettingsRow label="Columnas" hint="Con el teléfono en vertical; a pantalla completa se reparten solas" icon={Columns3}>
                     <Segmented label="Columnas" value={state.columns} options={COLUMNS} onChange={(columns) => void api.set({ columns }).then(apply)} />
                 </SettingsRow>
+                <SettingsRow label="Botones" hint="Cristal deja ver el fondo; Neón brilla sobre negro" icon={Layers}>
+                    <Segmented label="Cómo se ven los botones" value={state.keys} options={KEY_STYLES} onChange={(keys) => void api.set({ keys }).then(apply)} />
+                </SettingsRow>
+                <div className="flex flex-col gap-2.5 px-3 py-2.5 text-xs">
+                    <div className="flex items-center gap-2.5">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-pill-fg/5 text-pill-fg/60">
+                            <Palette className="size-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="truncate text-pill-fg/80">Fondo</p>
+                            <p className="truncate text-[10px] text-pill-fg/35">Menos el clásico, negro puro: en pantallas AMOLED gasta menos batería</p>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1.5" role="radiogroup" aria-label="Fondo">
+                        {BACKGROUNDS.map((b) => (
+                            <button
+                                key={b.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={state.background === b.value}
+                                onClick={() => void api.set({ background: b.value }).then(apply)}
+                                className="group flex min-w-0 flex-col items-center gap-1"
+                            >
+                                <span
+                                    data-deck-bg={b.value}
+                                    className={`deck-surface block h-10 w-full rounded-lg transition-shadow ${
+                                        state.background === b.value ? "ring-2 ring-pill-accent" : "ring-1 ring-pill-fg/10 group-hover:ring-pill-fg/30"
+                                    }`}
+                                />
+                                <span className={`max-w-full truncate text-[10px] ${state.background === b.value ? "text-pill-fg" : "text-pill-fg/50"}`}>{b.label}</span>
+                            </button>
+                        ))}
+                    </div>
+                </div>
                 <div className="flex flex-col gap-2 p-3">
                     <div className="mx-auto w-full max-w-md">
                         <DeckPreview
@@ -715,6 +852,7 @@ export function DeckGroup() {
                     key={selected ?? "none"}
                     draft={draft}
                     saved={saved}
+                    theme={state}
                     index={saved ? state.buttons.indexOf(saved) : -1}
                     total={state.buttons.length}
                     onChange={(next) => {

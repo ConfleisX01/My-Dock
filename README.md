@@ -63,6 +63,7 @@ Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra 
 | [click_through.rs](src-tauri/src/click_through.rs) | Clics que atraviesan el dock fuera de las islas |
 | [media.rs](src-tauri/src/media.rs) | Multimedia, volumen, privacidad y monitor del sistema |
 | [notifications.rs](src-tauri/src/notifications.rs), [remote.rs](src-tauri/src/remote.rs) | Notificaciones de Windows y de la red local |
+| [alert.rs](src-tauri/src/alert.rs) | Tarjeta de movimientos del banco en el centro de la pantalla |
 | [apps.rs](src-tauri/src/apps.rs), [clipboard.rs](src-tauri/src/clipboard.rs) | Barra de apps e historial del portapapeles |
 | [shortcuts.rs](src-tauri/src/shortcuts.rs), [display.rs](src-tauri/src/display.rs) | Atajos globales y monitor del dock |
 | [window_layer.rs](src-tauri/src/window_layer.rs) | Ponerse detrás de la ventana que tapa las islas |
@@ -214,7 +215,7 @@ Una imagen se reconoce por sus primeros bytes (JPEG, PNG, GIF, WebP, BMP, HEIC o
 
 ### Botones (como un Stream Deck)
 
-La pestaña *Botones* es una botonera: cada botón hace algo en la PC. Viene desactivada; se activa y se arma en *Configuración › Teléfono › Botones del teléfono*, que muestra la botonera como se verá en el teléfono. Allí se toca un botón para cambiarlo o *Añadir* para crear uno, con su nombre, un emoji (o el logo de la app) y un color. Al pulsarlo puede:
+La pestaña *Botones* es una botonera: cada botón hace algo en la PC. Viene desactivada; se activa y se arma en *Configuración › Teléfono › Botones del teléfono*, que muestra la botonera como se verá en el teléfono. Allí se toca un botón para cambiarlo o *Añadir* para crear uno, con su nombre, un icono (o el logo de la app) y un color. Al pulsarlo puede:
 
 | Acción | Qué hace |
 |---|---|
@@ -225,13 +226,20 @@ La pestaña *Botones* es una botonera: cada botón hace algo en la PC. Viene des
 | **Texto** | Lo escribe en la ventana activa, sin tocar el portapapeles (los saltos de línea como Mayús+Enter), y si quieres pulsa Enter al final: mensajes para el chat |
 | **Dock** | No molestar, el temporizador, mostrar u ocultar el dock, encender o apagar la luz Hue o bloquear la PC. Ninguna le da el foco al dock |
 
+**Iconos.** Unos 230 de [Lucide](https://lucide.dev) (la librería de iconos del dock) por categorías: directo, multimedia, PC, web y apps, juegos, reacciones y símbolos. Se buscan en español o en inglés, con o sin tildes («micrófono», «escena», «luz»). Lucide no tiene logos de marcas: para Discord, Spotify y las demás, una acción *App* pone el logo de la app. La lista sale de [scripts/deck-icons.mjs](scripts/deck-icons.mjs) (`npm run deck-icons` la regenera en [deck-icons.json](src-tauri/src/deck-icons.json)): un icono más es su nombre en lucide.dev y unas palabras para buscarlo. Los emojis que proponía la versión anterior pasan solos a su icono.
+
+**Temas.** Encima de la vista previa se elige cómo se ven los botones y el fondo, y en el teléfono se ve igual (comparten [deck-themes.css](src-tauri/src/deck-themes.css)):
+
+- **Botones:** *Sólidos* (rellenos de su color), *Cristal* (translúcidos, con el fondo desenfocado detrás) o *Neón* (negros, con el borde y el icono de su color brillando).
+- **Fondo:** *Clásico* (el gris del resto de la página) o, para pantallas AMOLED, *Negro*, *Aurora*, *Nebulosa*, *Atardecer*, *Océano* y *Rejilla*: negro puro con algo de color, porque en AMOLED los píxeles negros van apagados y no gastan batería. Mientras se ve la pestaña, el fondo ocupa toda la página, y la barra del navegador también se pone negra.
+
 En el teléfono un botón se ilumina en verde o en rojo según cómo fue, y vibra; si algo falla, debajo sale el motivo. *Pantalla completa* deja solo los botones, todo lo grandes que quepan (en horizontal también). Las columnas (de 3 a 6) valen para el teléfono en vertical. Los cambios en la PC aparecen solos en unos segundos. *Probar*, en el editor, hace lo que diga el botón guardado sin el teléfono (salvo atajos y textos, que llegarían a la propia ventana de Configuración).
 
 El teléfono solo dice qué botón pulsó, nunca qué hacer: lo que hace cada uno se guarda en la PC (`phone-deck.json`, en la carpeta de datos) y la página no lo ve. Con el token se puede pulsar lo que hayas configurado, nada más. Las rutas también piden el token desde la propia PC:
 
 | Ruta | Qué hace |
 |---|---|
-| `GET /deck` | `{ enabled, columns, rev, buttons: [{ id, label, icon, color, image }] }`; con `?rev=<rev>`, `304` si no cambió nada |
+| `GET /deck` | `{ enabled, columns, background, keys, rev, buttons: [{ id, label, icon, glyph, color, image }] }` (`glyph`: el dibujo del icono); con `?rev=<rev>`, `304` si no cambió nada |
 | `POST /deck/press/<id>` | Pulsa el botón: `{ ok, message }`, o el motivo si falla; con `?reply=text`, una línea |
 | `GET /deck/icon/<id>` | El logo de la app del botón (PNG) |
 
@@ -242,6 +250,23 @@ Windows no deja que las teclas simuladas lleguen a una app abierta como administ
 `POST /notify` con `Authorization: Bearer <token>` y un JSON `{ "title", "message", "source", "variant" }` (desde la propia PC no hace falta el token). La pestaña *Aviso* de la página los envía a mano.
 
 Para el **reenvío automático**: con *Enlace Móvil* los avisos del teléfono pasan por el centro de notificaciones de Windows y el dock los muestra sin usar este servidor. En Android también vale una app de automatización (MacroDroid, Tasker…) con «Notificación recibida» → «Petición HTTP»; *Configuración › Teléfono* muestra los datos que hay que copiar.
+
+### Movimientos del banco (Nu)
+
+Las compras, cargos y transferencias de **Nu** no se quedan en un aviso más: salen en una tarjeta del color del banco en el centro de la pantalla, con el monto en grande, qué fue (compra, cargo, transferencia recibida o enviada, compra rechazada o por confirmar, retiro, reembolso, pago de la tarjeta, rendimiento de las Cajitas), con quién y con qué tarjeta. El icono sale del comercio (Amazon, Netflix, Steam, Oxxo, Uber…) o del tipo de movimiento.
+
+Tres tipos llevan animación ([BankCard.tsx](src/alert/BankCard.tsx)):
+
+- **Lo que te depositan** cuenta de $0 al monto y, al llegar, se pone verde.
+- **Un cargo** (una suscripción, una domiciliación) sube y baja de opacidad unas veces y se queda visible. Una «compra» en un servicio de suscripción (Netflix, Spotify, iCloud, Xbox Game Pass, ChatGPT, el gimnasio, el internet…) cuenta como cargo.
+- **Una tarjeta temporal que expiró** (las de Nu duran 24 horas): sale la tarjeta con su terminación, se agrieta, se parte en dos y las mitades caen. Este aviso no trae monto: se reconoce por «tarjeta temporal» junto a «expiró», «venció», «ya no está disponible»… Un aviso previo («expira en 1 hora») no cuenta.
+
+Con «Efectos de animación» desactivado en Windows, el depósito sale directo en verde y la tarjeta se parte sin moverse.
+
+- **Cómo se reconoce.** El reenvío de Android manda los avisos de Nu con el origen «Nubank». [bank-movements.ts](src/lib/bank-movements.ts) busca en el texto un monto con su moneda y el tipo de movimiento. Las promociones y los recordatorios sin monto llegan como avisos normales. No hay una lista pública de los textos de Nu, así que se reconocen por palabras clave. Si alguno no se reconoce, pega su texto en *Configuración › Notificaciones › Movimientos del banco* y verás qué entiende el dock.
+- **Encima del juego.** La tarjeta es una ventana aparte ([alert.rs](src-tauri/src/alert.rs)) siempre encima, que no toma el foco ni los clics: el juego sigue recibiendo el teclado y el ratón. Sale en el monitor donde está el cursor y se va sola (6, 10, 15 o 30 s). Si llegan varias, se muestran una tras otra. Con un juego en pantalla completa exclusiva no se ve (Windows no deja dibujar encima): usa ventana sin bordes.
+- **No molestar.** El modo juego activa No molestar, así que por defecto la tarjeta sale igual. Se puede desactivar en la misma sección. Si la regla de la app es *Silencio* o *Ignorar*, no sale.
+- **Prueba sin mover la cuenta.** En la misma sección hay botones con movimientos de ejemplo. Muestran la tarjeta marcada como prueba y no entran en la lista de avisos. Para probar el camino completo desde el teléfono: en la pestaña *Aviso* de su página pon «Nubank» como origen y un mensaje como «Compraste $100.00 en OXXO».
 
 ## Apps por probar (desde el teléfono, fuera de casa)
 

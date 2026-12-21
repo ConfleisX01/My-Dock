@@ -6,14 +6,20 @@
 //! El teléfono solo dice qué botón pulsó, nunca qué hacer: con el token se puede pulsar lo que
 //! esté configurado en la PC, nada más. Viene desactivado.
 //!
-//!   GET  /deck              -> { enabled, columns, rev, buttons: [{ id, label, icon, color, image }] }
+//!   GET  /deck              -> { enabled, columns, background, keys, rev,
+//!                                buttons: [{ id, label, icon, glyph, color, image }] }
 //!                              (con ?rev=<rev>, 304 si no cambió nada)
 //!   POST /deck/press/<id>   -> { ok, message } (con ?reply=text, una línea)
 //!   GET  /deck/icon/<id>    -> PNG del icono (la CSP de la página solo admite imágenes del servidor)
+//!
+//! Los iconos son una selección de Lucide (deck-icons.json, sale de scripts/deck-icons.mjs): el
+//! botón guarda su nombre y el teléfono recibe el dibujo (`glyph`). Los fondos y los estilos de
+//! los botones están en deck-themes.css, que comparten la página y la vista previa de Configuración.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -30,7 +36,7 @@ use crate::share::{respond_error, respond_text, wants_text};
 
 pub const MAX_BUTTONS: usize = 48;
 const MAX_LABEL: usize = 24;
-const MAX_ICON: usize = 12; // caracteres: un emoji compuesto o unas letras
+const MAX_ICON: usize = 12; // caracteres de un icono de texto (de antes de los iconos)
 const MAX_NAME: usize = 80;
 const MAX_TEXT: usize = 2000;
 const MAX_TARGET: usize = 2048;
@@ -41,6 +47,66 @@ const DEFAULT_COLUMNS: u8 = 4;
 const MAX_PRESSES: usize = 4;
 const PNG: &str = "data:image/png;base64,";
 const DISABLED: &str = "Los botones del teléfono están desactivados en la PC";
+
+/// Los iconos: nombre -> su dibujo ([[etiqueta SVG, atributos], ...], como en Lucide)
+static GLYPHS: LazyLock<HashMap<String, Value>> = LazyLock::new(|| {
+    let set: Value = serde_json::from_str(include_str!("deck-icons.json")).expect("deck-icons.json no es JSON");
+    let icons = set["icons"].as_object().expect("deck-icons.json sin iconos");
+    icons.iter().map(|(name, icon)| (name.clone(), icon["node"].clone())).collect()
+});
+
+fn glyph(name: &str) -> Option<&'static Value> {
+    GLYPHS.get(name)
+}
+
+/// Los emojis que proponía Configuración antes de los iconos, con el icono que los cambia
+const LEGACY_EMOJIS: &[(&str, &str)] = &[
+    ("🎬", "clapperboard"), ("🎙", "mic"), ("🔇", "volume-x"), ("🔴", "circle-dot"), ("📸", "camera"),
+    ("💬", "message-square"), ("👋", "hand"), ("⏯", "play"), ("⏮", "skip-back"), ("⏭", "skip-forward"),
+    ("🔉", "volume-1"), ("🔊", "volume-2"), ("💡", "lightbulb"), ("🌙", "moon"), ("⏱", "timer"),
+    ("🔒", "lock"), ("🌐", "globe"), ("📁", "folder"), ("🎮", "gamepad-2"), ("⭐", "star"),
+    ("🙈", "eye-off"), ("⌨", "keyboard"),
+];
+
+/// Un emoji de los de antes pasa a su icono; lo demás se queda como está
+fn migrate_icon(icon: &str) -> String {
+    let bare = icon.trim_end_matches('\u{fe0f}');
+    LEGACY_EMOJIS.iter().find(|(emoji, _)| *emoji == bare).map_or_else(|| icon.to_string(), |(_, name)| (*name).to_string())
+}
+
+/// Fondo de la botonera en el teléfono (deck-themes.css). Menos el clásico, todos son negro puro
+/// (en una pantalla AMOLED, píxeles apagados) con algo de color
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Background {
+    /// El gris oscuro del resto de la página
+    #[default]
+    Classic,
+    Black,
+    Aurora,
+    Nebula,
+    Sunset,
+    Ocean,
+    Grid,
+}
+
+/// Cómo se ven los botones (deck-themes.css)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyStyle {
+    /// Rellenos de su color
+    #[default]
+    Solid,
+    /// Translúcidos: dejan ver el fondo desenfocado
+    Glass,
+    /// Negros con el borde y el icono de su color, brillando
+    Neon,
+}
+
+/// Lo que haya en `value`, si es un valor válido
+fn parse<T: serde::de::DeserializeOwned>(value: &Value) -> Option<T> {
+    serde_json::from_value(value.clone()).ok()
+}
 
 /// Multimedia: lo que entiende el módulo "media" del helper (media.rs)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +179,7 @@ pub struct Button {
     pub id: String,
     #[serde(default)]
     pub label: String,
-    /// Emoji o unas letras
+    /// Nombre de un icono de deck-icons.json (o, de antes, unas letras o un emoji)
     #[serde(default)]
     pub icon: String,
     /// "#rrggbb" o vacío (el color de las tarjetas)
@@ -126,9 +192,10 @@ pub struct Button {
 }
 
 impl Button {
-    /// Cómo se llama en las respuestas ("✓ Escena 1")
+    /// Cómo se llama en las respuestas ("✓ Escena 1"): el nombre, o un icono de texto
     fn title(&self) -> &str {
-        [&self.label, &self.icon].into_iter().find(|s| !s.is_empty()).map_or("Hecho", |s| s.as_str())
+        let text_icon = Some(self.icon.as_str()).filter(|icon| glyph(icon).is_none());
+        [Some(self.label.as_str()), text_icon].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or("Hecho")
     }
 }
 
@@ -136,12 +203,14 @@ impl Button {
 struct Config {
     enabled: bool,
     columns: u8,
+    background: Background,
+    keys: KeyStyle,
     buttons: Vec<Button>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { enabled: false, columns: DEFAULT_COLUMNS, buttons: Vec::new() }
+        Self { enabled: false, columns: DEFAULT_COLUMNS, background: Background::default(), keys: KeyStyle::default(), buttons: Vec::new() }
     }
 }
 
@@ -230,9 +299,9 @@ fn sanitize_action(raw: &Value) -> Result<Action, String> {
 /// Botón que llega de Configuración -> botón válido (sin id, uno nuevo)
 fn sanitize_button(raw: &Value) -> Result<Button, String> {
     let label = clean(raw["label"].as_str().unwrap_or(""), MAX_LABEL);
-    let icon = clean(raw["icon"].as_str().unwrap_or(""), usize::MAX);
-    if icon.chars().count() > MAX_ICON {
-        return Err("El icono es demasiado largo: usa un emoji o un par de letras".into());
+    let icon = migrate_icon(&clean(raw["icon"].as_str().unwrap_or(""), usize::MAX));
+    if glyph(&icon).is_none() && icon.chars().count() > MAX_ICON {
+        return Err("Ese icono no existe: elige otro".into());
     }
     let color = raw["color"].as_str().filter(|c| is_color(c)).map(str::to_lowercase).unwrap_or_default();
     let image = match raw["image"].as_str().filter(|s| !s.is_empty()) {
@@ -259,11 +328,17 @@ fn load(file: &Path) -> Config {
             && !buttons.iter().any(|b| b.id == button.id)
             && buttons.len() < MAX_BUTTONS
         {
-            buttons.push(button);
+            buttons.push(Button { icon: migrate_icon(&button.icon), ..button });
         }
     }
     let columns = raw["columns"].as_u64().map_or(DEFAULT_COLUMNS, |c| c.clamp(2, 6) as u8);
-    Config { enabled: raw["enabled"].as_bool().unwrap_or(false), columns, buttons }
+    Config {
+        enabled: raw["enabled"].as_bool().unwrap_or(false),
+        columns,
+        background: parse(&raw["background"]).unwrap_or_default(),
+        keys: parse(&raw["keys"]).unwrap_or_default(),
+        buttons,
+    }
 }
 
 // --- Lo que hace cada botón en la PC -------------------------------------------------------------
@@ -361,7 +436,13 @@ impl Deck {
 
     fn save(&self, config: &Config) {
         self.rev.fetch_add(1, Ordering::SeqCst);
-        let json = json!({ "enabled": config.enabled, "columns": config.columns, "buttons": config.buttons });
+        let json = json!({
+            "enabled": config.enabled,
+            "columns": config.columns,
+            "background": config.background,
+            "keys": config.keys,
+            "buttons": config.buttons,
+        });
         if let Err(err) = paths::write_atomic(&self.file, &serde_json::to_string_pretty(&json).unwrap()) {
             eprintln!("[botones] no se pudo guardar phone-deck.json: {err}");
         }
@@ -371,13 +452,20 @@ impl Deck {
         self.config.lock().unwrap().enabled
     }
 
-    /// Para Configuración: { enabled, columns, buttons (con su acción e imagen), max }
+    /// Para Configuración: { enabled, columns, background, keys, buttons (con su acción e imagen), max }
     pub fn state(&self) -> Value {
         let config = self.config.lock().unwrap();
-        json!({ "enabled": config.enabled, "columns": config.columns, "buttons": config.buttons, "max": MAX_BUTTONS })
+        json!({
+            "enabled": config.enabled,
+            "columns": config.columns,
+            "background": config.background,
+            "keys": config.keys,
+            "buttons": config.buttons,
+            "max": MAX_BUTTONS,
+        })
     }
 
-    /// { enabled?, columns? }
+    /// { enabled?, columns?, background?, keys? } (lo que no se entiende, se ignora)
     pub fn update(&self, patch: &Value) -> Value {
         {
             let mut config = self.config.lock().unwrap();
@@ -386,6 +474,12 @@ impl Deck {
             }
             if let Some(columns) = patch["columns"].as_u64() {
                 config.columns = columns.clamp(u64::from(*COLUMNS.start()), u64::from(*COLUMNS.end())) as u8;
+            }
+            if let Some(background) = parse(&patch["background"]) {
+                config.background = background;
+            }
+            if let Some(keys) = parse(&patch["keys"]) {
+                config.keys = keys;
             }
             self.save(&config);
         }
@@ -429,15 +523,23 @@ impl Deck {
         self.state()
     }
 
-    /// Lo que ve el teléfono: sin las acciones (ni rutas, ni textos)
+    /// Lo que ve el teléfono: sin las acciones (ni rutas, ni textos). `glyph`: el dibujo del icono
+    /// (o null si es de texto)
     fn phone(&self) -> Value {
         let config = self.config.lock().unwrap();
         let buttons: Vec<Value> = config
             .buttons
             .iter()
-            .map(|b| json!({ "id": b.id, "label": b.label, "icon": b.icon, "color": b.color, "image": b.image.is_some() }))
+            .map(|b| json!({ "id": b.id, "label": b.label, "icon": b.icon, "glyph": glyph(&b.icon), "color": b.color, "image": b.image.is_some() }))
             .collect();
-        json!({ "enabled": config.enabled, "columns": config.columns, "rev": self.rev().to_string(), "buttons": buttons })
+        json!({
+            "enabled": config.enabled,
+            "columns": config.columns,
+            "background": config.background,
+            "keys": config.keys,
+            "rev": self.rev().to_string(),
+            "buttons": buttons,
+        })
     }
 
     fn rev(&self) -> u64 {
@@ -599,8 +701,8 @@ pub(crate) mod tests {
 
     #[test]
     fn validation() {
-        let b = button(json!({ "label": "  Escena 1 ", "icon": "🎬", "color": "#FF0080", "action": { "type": "keys", "keys": "ctrl+shift+f13" } })).unwrap();
-        assert_eq!((b.label.as_str(), b.icon.as_str(), b.color.as_str()), ("Escena 1", "🎬", "#ff0080"));
+        let b = button(json!({ "label": "  Escena 1 ", "icon": "clapperboard", "color": "#FF0080", "action": { "type": "keys", "keys": "ctrl+shift+f13" } })).unwrap();
+        assert_eq!((b.label.as_str(), b.icon.as_str(), b.color.as_str()), ("Escena 1", "clapperboard", "#ff0080"));
         assert_eq!(b.action, Action::Keys { keys: "Ctrl+Shift+F13".into() });
         assert!(uuid::Uuid::parse_str(&b.id).is_ok()); // sin id, uno nuevo
         // Con id válido se conserva; uno raro se cambia
@@ -613,7 +715,7 @@ pub(crate) mod tests {
         assert_eq!(err(json!({ "label": "x", "action": { "type": "media", "command": "louder" } })), "Elige qué hace el botón");
         assert_eq!(err(json!({ "label": "x", "action": { "type": "shell", "command": "del" } })), "Elige qué hace el botón");
         assert!(err(json!({ "label": "x", "action": { "type": "keys", "keys": "Ctrl+Hola" } })).contains("no es una combinación válida"));
-        assert_eq!(err(json!({ "label": "x", "icon": "abcdefghijklm", "action": { "type": "dock", "function": "dnd" } })), "El icono es demasiado largo: usa un emoji o un par de letras");
+        assert_eq!(err(json!({ "label": "x", "icon": "no-existe-este", "action": { "type": "dock", "function": "dnd" } })), "Ese icono no existe: elige otro");
         assert_eq!(err(json!({ "label": "x", "image": "data:image/png;base64,AAAA", "action": { "type": "dock", "function": "lock" } })), "La imagen del icono no es válida");
         assert_eq!(err(json!({ "label": "x", "action": { "type": "text", "text": "  \n " } })), "Escribe el texto que se va a escribir");
         assert!(err(json!({ "label": "x", "action": { "type": "text", "text": "x".repeat(2001) } })).contains("2000"));
@@ -625,8 +727,28 @@ pub(crate) mod tests {
         assert_eq!((b.label.chars().count(), b.color.as_str(), b.image.as_deref()), (24, "", Some(DOT)));
         assert_eq!(b.action, Action::Text { text: "hola\nqué tal".into(), enter: true });
 
+        // Los emojis de antes pasan a su icono (con o sin el selector de variante); unas letras, igual
+        let icon = |icon: &str| button(json!({ "icon": icon, "action": { "type": "dock", "function": "dnd" } })).unwrap().icon;
+        assert_eq!((icon("🎙️"), icon("🎙"), icon("⭐"), icon("OBS")), ("mic".into(), "mic".into(), "star".into(), "OBS".into()));
+        assert_eq!(icon("picture-in-picture-2"), "picture-in-picture-2"); // más de 12 letras, pero existe
+
         let app = button(json!({ "label": "Calc", "action": { "type": "app", "kind": "app", "target": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "name": "Calculadora" } })).unwrap();
         assert_eq!(app.action, Action::App { kind: "app".into(), target: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into(), name: "Calculadora".into() });
+    }
+
+    #[test]
+    fn glyphs() {
+        // Todos los iconos de las categorías tienen dibujo, y todos los emojis de antes, su icono
+        let set: Value = serde_json::from_str(include_str!("deck-icons.json")).unwrap();
+        let listed: Vec<&str> = set["categories"].as_array().unwrap().iter().flat_map(|c| c["icons"].as_array().unwrap()).map(|n| n.as_str().unwrap()).collect();
+        assert!(listed.len() > 150 && listed.len() == GLYPHS.len(), "{} / {}", listed.len(), GLYPHS.len());
+        for name in listed {
+            let node = glyph(name).and_then(Value::as_array).unwrap_or_else(|| panic!("{name}"));
+            assert!(!node.is_empty() && node.iter().all(|n| n[0].is_string() && n[1].is_object()), "{name}");
+        }
+        for (emoji, name) in LEGACY_EMOJIS {
+            assert!(glyph(name).is_some(), "{emoji} -> {name}");
+        }
     }
 
     #[test]
@@ -651,9 +773,10 @@ pub(crate) mod tests {
 
         let save = |raw: Value| deck.save_button(&raw).unwrap();
         let keys = save(json!({ "label": "Escena", "action": { "type": "keys", "keys": "F13" } }));
-        let text = save(json!({ "icon": "👋", "action": { "type": "text", "text": "¡Hola chat!", "enter": true } }));
+        let text = save(json!({ "icon": "OK", "action": { "type": "text", "text": "¡Hola chat!", "enter": true } }));
         let media = save(json!({ "label": "Pausa", "image": DOT, "action": { "type": "media", "command": "play-pause" } }));
-        let dock = save(json!({ "label": "Luz", "action": { "type": "dock", "function": "light" } }));
+        let dock = save(json!({ "label": "Luz", "icon": "lightbulb", "action": { "type": "dock", "function": "light" } }));
+        let wave = save(json!({ "icon": "hand", "action": { "type": "text", "text": "o/" } }));
         let web = save(json!({ "label": "Canal", "action": { "type": "open", "target": "twitch.tv" } }));
 
         // Desactivado: no se pulsa nada desde el teléfono, pero se puede probar desde Configuración
@@ -664,13 +787,14 @@ pub(crate) mod tests {
         assert_eq!(deck.state()["columns"], 6);
 
         assert_eq!(deck.press(&keys), Ok("Escena".into()));
-        assert_eq!(deck.press(&text), Ok("👋".into()));
+        assert_eq!(deck.press(&text), Ok("OK".into()));
+        assert_eq!(deck.press(&wave), Ok("Hecho".into())); // un icono no es un nombre
         assert_eq!(deck.press(&media), Ok("Pausa".into()));
         assert_eq!(deck.press(&dock), Ok("Luz".into()));
         assert_eq!(deck.press(&web), Ok("Canal".into()));
         assert_eq!(
             *pc.calls.lock().unwrap(),
-            ["keys F13", "text \"¡Hola chat!\" enter=true", "media toggle", "dock Light", "open https://twitch.tv/"]
+            ["keys F13", "text \"¡Hola chat!\" enter=true", "text \"o/\" enter=false", "media toggle", "dock Light", "open https://twitch.tv/"]
         );
         assert_eq!(deck.press("no-existe").unwrap_err().0, 404);
         *pc.fail.lock().unwrap() = Some("La luz no está conectada".into());
@@ -680,16 +804,28 @@ pub(crate) mod tests {
         deck.save_button(&json!({ "id": keys, "label": "Escena 2", "action": { "type": "keys", "keys": "F14" } })).unwrap();
         deck.move_button(&web, 0);
         deck.remove_button(&dock);
+        deck.remove_button(&wave);
         let ids: Vec<String> = deck.state()["buttons"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, [web.clone(), keys.clone(), text.clone(), media.clone()]);
 
         // El teléfono no ve las acciones; la imagen, por su ruta
         let phone = deck.phone();
-        assert_eq!(phone["buttons"][1], json!({ "id": keys, "label": "Escena 2", "icon": "", "color": "", "image": false }));
+        assert_eq!(phone["buttons"][1], json!({ "id": keys, "label": "Escena 2", "icon": "", "glyph": null, "color": "", "image": false }));
+        assert_eq!(phone["buttons"][2]["glyph"], Value::Null); // "OK": de texto
         assert_eq!(phone["buttons"][3]["image"], true);
+        assert_eq!((phone["background"].as_str(), phone["keys"].as_str()), (Some("classic"), Some("solid")));
         assert!(!phone.to_string().contains("F14") && !phone.to_string().contains("Hola chat"));
         assert!(deck.icon(&media).unwrap().starts_with(b"\x89PNG"));
         assert!(deck.icon(&keys).is_none());
+
+        // Con icono, el teléfono recibe su dibujo
+        deck.save_button(&json!({ "id": media, "label": "Pausa", "icon": "pause", "action": { "type": "media", "command": "play-pause" } })).unwrap();
+        assert_eq!(&deck.phone()["buttons"][3]["glyph"], glyph("pause").unwrap());
+
+        // El tema; un valor que no existe no cambia nada
+        deck.update(&json!({ "background": "aurora", "keys": "glass" }));
+        deck.update(&json!({ "background": "lava", "keys": 3 }));
+        assert_eq!((deck.state()["background"].as_str(), deck.state()["keys"].as_str()), (Some("aurora"), Some("glass")));
 
         // Se guarda y se vuelve a leer igual; rev cambia con cada cambio
         let rev = deck.rev();
@@ -698,11 +834,17 @@ pub(crate) mod tests {
         let again = Deck::new(&dir, Arc::new(FakePc::default()));
         assert_eq!(again.state(), deck.state());
 
-        // Un botón que no se entiende se salta sin perder los demás
+        // Un botón que no se entiende se salta sin perder los demás; los emojis de antes pasan a
+        // iconos al leerlos; un tema que no se entiende, el de siempre
         let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(&deck.file).unwrap()).unwrap();
         raw["buttons"].as_array_mut().unwrap().push(json!({ "id": "futuro", "label": "?", "action": { "type": "obs", "scene": "x" } }));
+        raw["buttons"][0]["icon"] = json!("💡");
+        raw["background"] = json!("lava");
         std::fs::write(&deck.file, raw.to_string()).unwrap();
-        assert_eq!(Deck::new(&dir, Arc::new(FakePc::default())).state()["buttons"].as_array().unwrap().len(), 4);
+        let old = Deck::new(&dir, Arc::new(FakePc::default())).state();
+        assert_eq!(old["buttons"].as_array().unwrap().len(), 4);
+        assert_eq!(old["buttons"][0]["icon"], "lightbulb");
+        assert_eq!((old["background"].as_str(), old["keys"].as_str()), (Some("classic"), Some("glass")));
 
         // Caben MAX_BUTTONS
         for i in 4..MAX_BUTTONS {

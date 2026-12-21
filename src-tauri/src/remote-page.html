@@ -88,31 +88,30 @@
   #clipText { font-size:14px; min-height:120px; }
   #textStatus:empty, #clipStatus:empty { display:none; }
 
-  /* Botones (como un Stream Deck) */
+  /* Botones (como un Stream Deck). Los fondos y cómo se ven los botones están en deck-themes.css
+     (los comparte con Configuración): remote.rs los mete aquí */
+/* deck-themes.css */
   .deck { display:grid; grid-template-columns:repeat(var(--cols, 4), minmax(0, 1fr)); gap:10px; }
-  .key { position:relative; aspect-ratio:1; min-width:0; padding:6px; border-radius:18px; border:1px solid var(--line);
-         background:color-mix(in srgb, var(--c, var(--card)) 30%, var(--card)); color:var(--fg); font-weight:600;
-         display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; overflow:hidden;
-         -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
-         transition:transform .08s, box-shadow .25s, opacity .2s; }
-  .key.colored { border-color:color-mix(in srgb, var(--c) 60%, var(--line)); }
-  .key:active { transform:scale(.93); }
-  .key .glyph { font-size:clamp(22px, 8vw, 44px); line-height:1.1; }
-  .key img { width:44%; height:44%; object-fit:contain; pointer-events:none; }
-  .key .label { max-width:100%; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .key.busy { opacity:.6; }
-  .key.ok { box-shadow:inset 0 0 0 3px var(--ok); }
-  .key.fail { box-shadow:inset 0 0 0 3px var(--err); }
+  .deck-key:active { transform:scale(.93); }
+  .deck-key.busy { opacity:.6; }
+  .deck-key.ok { box-shadow:inset 0 0 0 3px var(--ok), 0 0 22px -6px var(--ok); }
+  .deck-key.fail { box-shadow:inset 0 0 0 3px var(--err), 0 0 22px -6px var(--err); }
+  /* Mientras se ve la pestaña, el fondo de la botonera queda detrás de toda la página */
+  body[data-deck-bg]::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; background:var(--deck-bg); }
+  body[data-deck-bg]:not([data-deck-bg="classic"]) .tabs { background:color-mix(in srgb, var(--card) 60%, transparent);
+         -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border-color:rgba(255,255,255,.08); }
+  body[data-deck-bg]:not([data-deck-bg="classic"]) .tabs button[aria-selected="true"] { background:rgba(255,255,255,.1); }
   #deckStatus:empty { display:none; }
   .deck-tools { display:flex; justify-content:center; }
   #deckExit { display:none; }
   /* A pantalla completa: solo los botones, todo lo grandes que quepan (los reparte fitDeck) */
-  #deck:fullscreen { background:var(--bg); padding:max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+  #deck:fullscreen { background:var(--deck-bg, var(--bg)); padding:max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
                      display:flex !important; flex-direction:column; justify-content:center; gap:10px; }
   #deck:fullscreen .deck { justify-content:center; align-content:center; }
   #deck:fullscreen .deck-tools, #deck:fullscreen .hint { display:none; }
   #deck:fullscreen #deckExit { display:block; position:fixed; top:max(8px, env(safe-area-inset-top)); right:8px; z-index:2;
-                               padding:6px 12px; background:color-mix(in srgb, var(--card) 80%, transparent); color:var(--muted); font-size:13px; }
+                               padding:6px 12px; background:color-mix(in srgb, var(--card) 70%, transparent); color:var(--muted); font-size:13px;
+                               -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
 
   .viewer { position:fixed; inset:0; z-index:10; background:rgba(0,0,0,.92); display:flex; flex-direction:column;
             padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); gap:12px; }
@@ -288,7 +287,7 @@
 
 <script>
 (() => {
-  const KEY = "my-dock:token", TAB = "my-dock:tab";
+  const KEY = "my-dock:token", TAB = "my-dock:tab", DECK_THEME = "my-dock:deck-theme";
   const $ = (id) => document.getElementById(id);
   const tokenInput = $("token");
 
@@ -332,6 +331,9 @@
 
   // Botones: null mientras no se sabe
   let deck = null;
+  // Su tema ({ background, keys }): se recuerda para que al entrar no salga un momento el de siempre
+  let deckTheme = (() => { try { return JSON.parse(read(DECK_THEME)) || null; } catch { return null; } })();
+  const themeColor = document.querySelector('meta[name="theme-color"]');
 
   // Archivos y Texto dependen de que compartir esté activado en la PC; Botones, de su propio
   // interruptor; Aviso, de nada
@@ -343,6 +345,17 @@
     $("deckOff").hidden = !deckOff;
     $("androidCard").hidden = !(sharing && share?.on && isAndroid);
     shareStatus.hidden = !sharing;
+    applyDeckTheme();
+  }
+
+  // El fondo de la botonera va en toda la página mientras se ve la pestaña (y la barra del
+  // navegador, del mismo color: negra en AMOLED)
+  function applyDeckTheme() {
+    const on = current === "deck" && deckTheme && deck?.off !== true;
+    const body = document.body.dataset;
+    if (on) { body.deckBg = deckTheme.background; body.deckKeys = deckTheme.keys; }
+    else { delete body.deckBg; delete body.deckKeys; }
+    themeColor.content = on && deckTheme.background !== "classic" ? "#000000" : "#0f0f12";
   }
 
   function showTab(name) {
@@ -667,32 +680,54 @@
 
   function renderDeck(body) {
     const buttons = body.buttons || [];
+    const theme = { background: body.background || "classic", keys: body.keys || "solid" };
+    if (JSON.stringify(theme) !== JSON.stringify(deckTheme)) { deckTheme = theme; save(DECK_THEME, JSON.stringify(theme)); }
+    applyDeckTheme();
     deckGrid.style.setProperty("--cols", body.columns || 4);
     $("deckEmpty").hidden = buttons.length > 0;
     deckGrid.replaceChildren(...buttons.map(keyTile));
     fitDeck();
   }
 
+  // El dibujo de un icono (Lucide: [[etiqueta, atributos], ...]) como SVG
+  const SVG = "http://www.w3.org/2000/svg";
+  function glyphSvg(node) {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.classList.add("deck-glyph");
+    for (const [tag, attrs] of node) {
+      const part = document.createElementNS(SVG, tag);
+      for (const [name, value] of Object.entries(attrs)) part.setAttribute(name, value);
+      svg.append(part);
+    }
+    return svg;
+  }
+
   function keyTile(button) {
     const el = document.createElement("button");
     el.type = "button";
-    el.className = "key";
+    el.className = "deck-key";
     if (button.color) { el.style.setProperty("--c", button.color); el.classList.add("colored"); }
-    el.setAttribute("aria-label", button.label || button.icon || "Botón");
+    el.setAttribute("aria-label", button.label || (button.glyph ? button.icon.replace(/-/g, " ") : button.icon) || "Botón");
     if (button.image) {
       const img = document.createElement("img");
       img.alt = "";
+      img.className = "deck-glyph";
       img.src = withToken("/deck/icon/" + encodeURIComponent(button.id), "rev=" + encodeURIComponent(deckRev) + "&");
       el.append(img);
+    } else if (Array.isArray(button.glyph)) {
+      el.append(glyphSvg(button.glyph));
     } else if (button.icon) {
+      // Un icono de texto, de antes de los iconos
       const glyph = document.createElement("span");
-      glyph.className = "glyph";
+      glyph.className = "deck-glyph";
       glyph.textContent = button.icon;
       el.append(glyph);
     }
     if (button.label) {
       const label = document.createElement("span");
-      label.className = "label";
+      label.className = "deck-label";
       label.textContent = button.label;
       el.append(label);
     }
