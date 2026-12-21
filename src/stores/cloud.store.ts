@@ -8,6 +8,9 @@ import { dockStorage } from "@/lib/storage";
  */
 export type CloudConnection = "off" | "signed-out" | "connecting" | "connected" | "error";
 
+/** Sincronización de notas, tareas, recordatorios y apps por probar (src/lib/cloud-sync.ts) */
+export type CloudSyncState = "off" | "syncing" | "synced" | "error";
+
 interface CloudState {
     enabled: boolean;
     projectUrl: string | null;
@@ -15,11 +18,17 @@ interface CloudState {
     connection: CloudConnection; // no se guarda
     email: string | null; // no se guarda: sale de la sesión
     lastError: string | null; // no se guarda
+    syncEnabled: boolean;
+    sync: CloudSyncState; // no se guarda
+    syncError: string | null; // no se guarda
+    lastSyncAt: number | null; // no se guarda
     setEnabled: (enabled: boolean) => void;
     /** Proyecto nuevo (o ninguno): la sesión del anterior deja de valer */
     setProject: (projectUrl: string | null, anonKey: string | null) => void;
     setConnection: (connection: CloudConnection, lastError?: string | null) => void;
     setEmail: (email: string | null) => void;
+    setSyncEnabled: (syncEnabled: boolean) => void;
+    setSync: (sync: CloudSyncState, syncError?: string | null) => void;
 }
 
 export const useCloudStore = create<CloudState>()(
@@ -31,15 +40,21 @@ export const useCloudStore = create<CloudState>()(
             connection: "off",
             email: null,
             lastError: null,
+            syncEnabled: true,
+            sync: "off",
+            syncError: null,
+            lastSyncAt: null,
             setEnabled: (enabled) => set({ enabled }),
             setProject: (projectUrl, anonKey) => set({ projectUrl, anonKey }),
             setConnection: (connection, lastError = null) => set({ connection, lastError }),
             setEmail: (email) => set({ email }),
+            setSyncEnabled: (syncEnabled) => set({ syncEnabled }),
+            setSync: (sync, syncError = null) => set((s) => ({ sync, syncError, lastSyncAt: sync === "synced" ? Date.now() : s.lastSyncAt })),
         }),
         {
             name: "my-dock:cloud",
             storage: dockStorage,
-            partialize: ({ enabled, projectUrl, anonKey }) => ({ enabled, projectUrl, anonKey }),
+            partialize: ({ enabled, projectUrl, anonKey, syncEnabled }) => ({ enabled, projectUrl, anonKey, syncEnabled }),
         }
     )
 );

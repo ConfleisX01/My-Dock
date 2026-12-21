@@ -3,7 +3,7 @@
 // tabla `dock_messages` (supabase/migrations). El dock entra con tu usuario y los recibe en tiempo
 // real (useCloudInbox). La sesión se guarda en el store del dock, como los demás ajustes.
 
-import { createClient, type SupportedStorage, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type Session, type SupportedStorage, type SupabaseClient } from "@supabase/supabase-js";
 import type { DockNotification, NotificationVariant } from "@/types/notification";
 
 export const CLOUD_SOURCE = "Nube";
@@ -40,8 +40,15 @@ export const isValidAnonKey = (key: string) => /^(eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_p
 
 export const sendFunctionUrl = (projectUrl: string) => `${projectUrl}/functions/v1/${SEND_FUNCTION}`;
 
-// La sesión va al store del dock (dock-store.json) en Tauri; en un navegador, a localStorage
-const authStorage: SupportedStorage = window.dockApi?.storage
+interface SyncStorage extends SupportedStorage {
+    getItem: (key: string) => string | null;
+    setItem: (key: string, value: string) => void;
+    removeItem: (key: string) => void;
+}
+
+// Acceso directo al store del dock (dock-store.json) en Tauri; en un navegador, a localStorage.
+// Lo usan la sesión de Supabase, la sincronización y el respaldo de ajustes.
+export const rawStorage: SyncStorage = window.dockApi?.storage
     ? {
           getItem: (key) => window.dockApi!.storage.getItem(key),
           setItem: (key, value) => window.dockApi!.storage.setItem(key, value),
@@ -79,10 +86,30 @@ export function getCloudClient(projectUrl: string, anonKey: string): SupabaseCli
     if (cached?.id === id) return cached.client;
     if (cached) void cached.client.removeAllChannels();
     const client = createClient(projectUrl, anonKey, {
-        auth: { storage: authStorage, storageKey: AUTH_STORAGE_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+        auth: { storage: rawStorage, storageKey: AUTH_STORAGE_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     });
     cached = { id, client };
     return client;
+}
+
+/**
+ * Llama a `onSession` con la sesión actual y en cada cambio (entrar, salir, renovar el token).
+ * Devuelve la función para dejar de escuchar.
+ */
+export function watchSession(client: SupabaseClient, onSession: (session: Session | null) => void): () => void {
+    let stopped = false;
+    const emit = (session: Session | null) => {
+        if (!stopped) onSession(session);
+    };
+    void client.auth.getSession().then(({ data }) => emit(data.session));
+    // supabase-js pide no llamar a otros métodos del cliente dentro de este callback
+    const { data } = client.auth.onAuthStateChange((_event, session) => {
+        setTimeout(() => emit(session), 0);
+    });
+    return () => {
+        stopped = true;
+        data.subscription.unsubscribe();
+    };
 }
 
 /** Un aviso de prueba como tu usuario (sin la Edge Function): prueba la tabla y el tiempo real */

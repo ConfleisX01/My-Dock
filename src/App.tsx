@@ -8,6 +8,7 @@ import { useCalendar } from "@/hooks/useCalendar";
 import { useReminders } from "@/hooks/useReminders";
 import { useAppInbox } from "@/hooks/useAppInbox";
 import { useCloudInbox } from "@/hooks/useCloudInbox";
+import { useCloudSync } from "@/hooks/useCloudSync";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
 import { usePrivacy } from "@/hooks/usePrivacy";
 import { useHue } from "@/hooks/useHue";
@@ -105,6 +106,7 @@ function App() {
   useReminders();
   useAppInbox();
   useCloudInbox();
+  useCloudSync();
   useCalendar();
   usePrivacy();
   useHue();

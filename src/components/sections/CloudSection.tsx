@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { Cloud, KeyRound, LoaderCircle, LogOut, Send, Unlink } from "lucide-react";
+import { CloudDownload, CloudUpload, Cloud, KeyRound, LoaderCircle, LogOut, RefreshCw, Send, Unlink } from "lucide-react";
 import { Button } from "@heroui/react";
+import { TimeAgo } from "@/components/TimeAgo";
+import { syncNow } from "@/hooks/useCloudSync";
 import { getCloudClient, isValidAnonKey, normalizeProjectUrl, sendCloudTest, sendFunctionUrl } from "@/lib/cloud";
-import { useCloudStore, type CloudConnection } from "@/stores/cloud.store";
+import { backupSettings, restoreSettings } from "@/lib/cloud-backup";
+import { useCloudStore, type CloudConnection, type CloudSyncState } from "@/stores/cloud.store";
 import { CopyField } from "./PhoneConnection";
 import { SectionHeader } from "./SectionHeader";
 import { SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
@@ -13,6 +16,13 @@ const CONNECTION: Record<CloudConnection, { label: string; dot: string }> = {
     connecting: { label: "Conectando…", dot: "bg-amber-400 animate-pulse" },
     connected: { label: "Recibiendo en tiempo real", dot: "bg-emerald-400" },
     error: { label: "Sin conexión, reintentando", dot: "bg-amber-500" },
+};
+
+const SYNC: Record<CloudSyncState, { label: string; dot: string }> = {
+    off: { label: "Sin sincronizar", dot: "bg-pill-fg/25" },
+    syncing: { label: "Sincronizando…", dot: "bg-amber-400 animate-pulse" },
+    synced: { label: "Al día", dot: "bg-emerald-400" },
+    error: { label: "No se pudo sincronizar", dot: "bg-red-400" },
 };
 
 const field = "min-w-0 rounded-lg bg-pill-fg/5 px-2.5 py-1.5 text-xs outline-none placeholder:text-pill-fg/30 focus:bg-pill-fg/10";
@@ -103,6 +113,8 @@ function Connected({ projectUrl, anonKey }: { projectUrl: string; anonKey: strin
 
             {enabled && connection === "signed-out" && <SignInForm projectUrl={projectUrl} anonKey={anonKey} />}
 
+            {email && <SyncGroup projectUrl={projectUrl} anonKey={anonKey} />}
+
             {email && (
                 <SettingsGroup title="Para el teléfono">
                     <div className="flex flex-col gap-2 p-3">
@@ -170,6 +182,77 @@ function SignInForm({ projectUrl, anonKey }: { projectUrl: string; anonKey: stri
                     </Button>
                 </div>
             </form>
+        </SettingsGroup>
+    );
+}
+
+/** Notas, tareas, recordatorios y apps por probar (automático) y respaldo de ajustes (a mano) */
+function SyncGroup({ projectUrl, anonKey }: { projectUrl: string; anonKey: string }) {
+    const syncEnabled = useCloudStore((s) => s.syncEnabled);
+    const sync = useCloudStore((s) => s.sync);
+    const syncError = useCloudStore((s) => s.syncError);
+    const lastSyncAt = useCloudStore((s) => s.lastSyncAt);
+    const setSyncEnabled = useCloudStore((s) => s.setSyncEnabled);
+    const [busy, setBusy] = useState<"backup" | "restore" | null>(null);
+    const [confirmRestore, setConfirmRestore] = useState(false);
+    const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+    const status = SYNC[syncEnabled ? sync : "off"];
+
+    const run = async (kind: "backup" | "restore") => {
+        setBusy(kind);
+        setResult(null);
+        const client = getCloudClient(projectUrl, anonKey);
+        const error = kind === "backup" ? await backupSettings(client) : await restoreSettings(client);
+        setBusy(null);
+        setConfirmRestore(false);
+        if (error) setResult({ ok: false, text: `No se pudo: ${error}` });
+        else setResult({ ok: true, text: kind === "backup" ? "Ajustes respaldados" : "Ajustes restaurados" });
+    };
+
+    return (
+        <SettingsGroup title="Sincronización">
+            <SettingsRow label="Notas, tareas, recordatorios y apps" hint="Se cargan del servidor y se suben solos al cambiar" icon={RefreshCw}>
+                <SettingsSwitch label="Sincronizar notas, tareas, recordatorios y apps" isSelected={syncEnabled} onChange={setSyncEnabled} />
+            </SettingsRow>
+            {syncEnabled && (
+                <SettingsRow label={status.label} hint={sync === "error" ? (syncError ?? undefined) : undefined}>
+                    <div className="flex items-center gap-2">
+                        {lastSyncAt && sync !== "syncing" && (
+                            <span className="text-[10px] text-pill-fg/40">
+                                <TimeAgo at={lastSyncAt} />
+                            </span>
+                        )}
+                        <span className={`size-2 rounded-full ${status.dot}`} />
+                        <Button size="sm" variant="ghost" isIconOnly aria-label="Sincronizar ahora" onPress={() => syncNow()} isDisabled={sync === "syncing"} className="size-7 min-w-0 rounded-lg text-pill-fg/60 hover:bg-pill-fg/10 hover:text-pill-fg">
+                            <RefreshCw className={`size-3.5 ${sync === "syncing" ? "animate-spin" : ""}`} />
+                        </Button>
+                    </div>
+                </SettingsRow>
+            )}
+            <div className="flex flex-col gap-2 p-3">
+                <p className="text-[11px] text-pill-fg/45">
+                    Ajustes (tema, reloj, apps fijadas, calendarios, modo juego…): se respaldan y restauran a mano. Restaurar reemplaza los de esta PC.
+                </p>
+                <div className="flex items-center justify-between gap-2">
+                    <span className={`truncate text-[10px] ${result?.ok === false ? "text-red-400" : "text-pill-fg/40"}`}>{result?.text}</span>
+                    <div className="flex shrink-0 gap-1">
+                        <Button size="sm" variant="ghost" onPress={() => void run("backup")} isDisabled={busy !== null} className={ghost}>
+                            {busy === "backup" ? <LoaderCircle className="size-3.5 animate-spin" /> : <CloudUpload className="size-3.5" />}
+                            Respaldar
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onPress={() => (confirmRestore ? void run("restore") : setConfirmRestore(true))}
+                            isDisabled={busy !== null}
+                            className={`${ghost} ${confirmRestore ? "text-amber-400" : ""}`}
+                        >
+                            {busy === "restore" ? <LoaderCircle className="size-3.5 animate-spin" /> : <CloudDownload className="size-3.5" />}
+                            {confirmRestore ? "¿Reemplazar?" : "Restaurar"}
+                        </Button>
+                    </div>
+                </div>
+            </div>
         </SettingsGroup>
     );
 }

@@ -288,7 +288,7 @@ Los avisos del teléfono también llegan **fuera de casa**, sin la red local, a 
 
 **Puesta en marcha (una vez):**
 
-1. Crea el proyecto en Supabase. En *SQL Editor* pega y ejecuta [supabase/migrations/0001_dock_messages.sql](supabase/migrations/0001_dock_messages.sql).
+1. Crea el proyecto en Supabase. En *SQL Editor* pega y ejecuta, en orden, [0001_dock_messages.sql](supabase/migrations/0001_dock_messages.sql) y [0002_dock_data.sql](supabase/migrations/0002_dock_data.sql).
 2. En *Authentication › Users › Add user* crea tu usuario (correo y contraseña). Copia su id.
 3. Despliega la función con la [CLI de Supabase](https://supabase.com/docs/guides/cli):
    ```sh
@@ -301,12 +301,18 @@ Los avisos del teléfono también llegan **fuera de casa**, sin la red local, a 
 
 **Seguridad.** La tabla tiene RLS: con la anon key sola no se lee ni se escribe nada, y el dock solo ve los avisos de su usuario y solo puede cambiar `delivered_at`. El token del teléfono solo sirve para enviar. La contraseña no se guarda; la sesión sí, en `dock-store.json` (`my-dock:supabase-auth`), como el resto de los ajustes.
 
+**Sincronización.** Con sesión iniciada, las notas, tareas, recordatorios y apps por probar se cargan del servidor al abrir el dock y se suben solos un momento después de cada cambio; lo que cambie en otro dispositivo (o en el panel de Supabase) llega en tiempo real. Los borrados viajan en los dos sentidos (`deleted_at`). Si lo mismo cambió en los dos lados, en las notas gana la edición más reciente y en lo demás el servidor. Para no perder nada, el dock recuerda qué sabe del servidor *por proyecto y usuario*: con otro proyecto u otra cuenta, o si la tabla aparece vacía, sube lo local en vez de borrarlo. Se desactiva en *Configuración › Nube › Sincronización*.
+
+**Ajustes.** Tema, reloj, apps fijadas, calendarios, modo juego, No molestar y la configuración general se guardan en `dock_settings` con *Respaldar* y se recuperan con *Restaurar* (reemplaza los de esta PC). Es a mano a propósito.
+
 **Plan gratuito.** Supabase pausa un proyecto gratuito tras una semana sin peticiones a la base de datos; el dock hace una consulta cada 6 horas mientras está abierto, así que solo se pausaría si la PC pasa una semana apagada (se reactiva desde el panel).
 
 | Archivo | Qué hace |
 | --- | --- |
 | [src/lib/cloud.ts](src/lib/cloud.ts) | Cliente de Supabase, sesión y conversión de filas a avisos |
 | [src/hooks/useCloudInbox.ts](src/hooks/useCloudInbox.ts) | Pendientes al conectar, tiempo real y marcar como entregados |
+| [src/lib/cloud-sync.ts](src/lib/cloud-sync.ts) · [src/hooks/useCloudSync.ts](src/hooks/useCloudSync.ts) | Sincronización de notas, tareas, recordatorios y apps por probar |
+| [src/lib/cloud-backup.ts](src/lib/cloud-backup.ts) | Respaldar y restaurar ajustes |
 | [src/components/sections/CloudSection.tsx](src/components/sections/CloudSection.tsx) | *Configuración › Nube* |
 | [supabase/functions/dock-send](supabase/functions/dock-send/index.ts) | La Edge Function que llama el teléfono |
 

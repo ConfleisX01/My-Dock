@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { RealtimeChannel, Session } from "@supabase/supabase-js";
-import { CLOUD_TABLE, getCloudClient, toNotification, type CloudMessage } from "@/lib/cloud";
+import { CLOUD_TABLE, getCloudClient, toNotification, watchSession, type CloudMessage } from "@/lib/cloud";
 import { useCloudStore } from "@/stores/cloud.store";
 import { useNotificationStore } from "@/stores/notification.store";
 
@@ -116,11 +116,7 @@ export function useCloudInbox() {
             }
         };
 
-        void client.auth.getSession().then(({ data }) => onSession(data.session));
-        // supabase-js pide no llamar a otros métodos del cliente dentro de este callback
-        const { data } = client.auth.onAuthStateChange((_event, session) => {
-            setTimeout(() => onSession(session), 0);
-        });
+        const unwatch = watchSession(client, onSession);
 
         // Al volver la red no hay que esperar al siguiente reintento
         const onOnline = () => {
@@ -131,7 +127,7 @@ export function useCloudInbox() {
         return () => {
             stopped = true;
             stop();
-            data.subscription.unsubscribe();
+            unwatch();
             window.removeEventListener("online", onOnline);
             setConnection("off");
         };
