@@ -255,13 +255,25 @@ Para el **reenvío automático**: con *Enlace Móvil* los avisos del teléfono p
 
 Las compras, cargos y transferencias de **Nu** no se quedan en un aviso más: salen en una tarjeta del color del banco en el centro de la pantalla, con el monto en grande, qué fue (compra, cargo, transferencia recibida o enviada, compra rechazada o por confirmar, retiro, reembolso, pago de la tarjeta, rendimiento de las Cajitas), con quién y con qué tarjeta. El icono sale del comercio (Amazon, Netflix, Steam, Oxxo, Uber…) o del tipo de movimiento.
 
-Tres tipos llevan animación ([BankCard.tsx](src/alert/BankCard.tsx)):
+Cada tipo tiene su propia animación, para reconocerlo de reojo sin leer ([effects.tsx](src/alert/effects.tsx); entradas y colores en [card-motion.ts](src/alert/card-motion.ts)):
 
-- **Lo que te depositan** cuenta de $0 al monto y, al llegar, se pone verde.
-- **Un cargo** (una suscripción, una domiciliación) sube y baja de opacidad unas veces y se queda visible. Una «compra» en un servicio de suscripción (Netflix, Spotify, iCloud, Xbox Game Pass, ChatGPT, el gimnasio, el internet…) cuenta como cargo.
-- **Una tarjeta temporal que expiró** (las de Nu duran 24 horas): sale la tarjeta con su terminación, se agrieta, se parte en dos y las mitades caen. Este aviso no trae monto: se reconoce por «tarjeta temporal» junto a «expiró», «venció», «ya no está disponible»… Un aviso previo («expira en 1 hora») no cuenta.
+| Tipo | Animación |
+| --- | --- |
+| **Cargo** (suscripción, domiciliación) | La más llamativa: la tarjeta entra de golpe, salen aros rosas como sonar, el monto palpita con brillo y el icono del comercio suena como campana. Una «compra» en un servicio de suscripción (Netflix, Spotify, iCloud, Xbox Game Pass, ChatGPT, el gimnasio, el internet…) cuenta como cargo. |
+| **Compra** | El monto se imprime de izquierda a derecha y del icono salen ondas de pago sin contacto. |
+| **Por confirmar** | Un escáner ámbar pasa por el monto, aros ámbar salen de la tarjeta y el icono tiembla. |
+| **Rechazada** | Entra de golpe, el monto niega con la cabeza y una raya lo tacha. |
+| **Recibida** | Sube suave, cuenta de $0 al monto, se pone verde y suben chispas. |
+| **Enviada** | El monto entra disparado y la flecha sale y vuelve. |
+| **Retiro** | Se abre la ranura del cajero y el monto baja por ella. |
+| **Reembolso** | Los dígitos giran como un marcador de aeropuerto y quedan en verde; el icono da una vuelta hacia atrás. |
+| **Pago de tarjeta** | Se dibuja la palomita de «pagado» junto al monto. |
+| **Rendimiento** | El monto sube y debajo se dibuja una gráfica que crece. |
+| **Tarjeta temporal que expiró** (las de Nu duran 24 horas) | Sale la tarjeta con su terminación, se agrieta, se parte en dos y las mitades caen. Este aviso no trae monto: se reconoce por «tarjeta temporal» junto a «expiró», «venció», «ya no está disponible»… Un aviso previo («expira en 1 hora») no cuenta. |
 
-Con «Efectos de animación» desactivado en Windows, el depósito sale directo en verde y la tarjeta se parte sin moverse.
+La barra de tiempo de abajo toma el color del tipo (rosa el cargo, ámbar por confirmar, verde lo que entra). Para verlas todas sin Tauri: `npm run dev` y abre `http://127.0.0.1:5173/bank-preview.html`, con un botón para repetir cada una.
+
+Con «Efectos de animación» desactivado en Windows no hay movimientos ni escalas: quedan los cambios de color y de opacidad (el depósito sale directo en verde y la tarjeta se parte sin moverse).
 
 - **Cómo se reconoce.** El reenvío de Android manda los avisos de Nu con el origen «Nubank». [bank-movements.ts](src/lib/bank-movements.ts) busca en el texto un monto con su moneda y el tipo de movimiento. Las promociones y los recordatorios sin monto llegan como avisos normales. No hay una lista pública de los textos de Nu, así que se reconocen por palabras clave. Si alguno no se reconoce, pega su texto en *Configuración › Notificaciones › Movimientos del banco* y verás qué entiende el dock.
 - **Encima del juego.** La tarjeta es una ventana aparte ([alert.rs](src-tauri/src/alert.rs)) siempre encima, que no toma el foco ni los clics: el juego sigue recibiendo el teclado y el ratón. Sale en el monitor donde está el cursor y se va sola (6, 10, 15 o 30 s). Si llegan varias, se muestran una tras otra. Con un juego en pantalla completa exclusiva no se ve (Windows no deja dibujar encima): usa ventana sin bordes.

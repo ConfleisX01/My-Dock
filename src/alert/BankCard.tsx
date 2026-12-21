@@ -1,15 +1,16 @@
-import { createElement, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createElement, useEffect, useState, type CSSProperties } from "react";
 import {
     ArrowDownLeft, ArrowUpRight, Ban, Banknote, Car, Clapperboard, Cloud, Coffee, CreditCard, Dumbbell, Fuel, Gamepad2, Music, Plane, Receipt,
     Nfc, RotateCcw, ShieldAlert, ShoppingBag, ShoppingCart, Smartphone, Store, TrendingUp, Tv, UserRound, Utensils, Wifi, Zap, type LucideIcon,
 } from "lucide-react";
-import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { BANKS, MOVEMENT_KINDS, formatAmount, type BankAlert, type BankProfile, type MovementKind } from "@/lib/bank-movements";
+import { motion } from "motion/react";
+import { BANKS, MOVEMENT_KINDS, type BankAlert, type BankProfile, type MovementKind } from "@/lib/bank-movements";
+import { ACCENT, entranceOf } from "./card-motion";
+import { AnimatedAmount, Halo, IconMotion } from "./effects";
 
 // La tarjeta de un movimiento del banco: del color del banco, con el monto en grande, qué fue y
-// con quién. La muestra src/alert/AlertApp.tsx en el centro de la pantalla. Tres tipos se animan:
-// lo que te depositan cuenta de 0 al monto y se pone verde, un cargo (suscripción) late, y una
-// tarjeta temporal que expiró se rompe en dos
+// con quién. La muestra src/alert/AlertApp.tsx en el centro de la pantalla. Cada tipo tiene su
+// animación (src/alert/effects.tsx), y una tarjeta temporal que expiró se rompe en dos (aquí abajo)
 
 // El icono de con quién fue, por el nombre del comercio (lo más concreto primero)
 const MERCHANTS: [RegExp, LucideIcon][] = [
@@ -57,6 +58,7 @@ function counterpartIcon(alert: BankAlert): LucideIcon {
 // La etiqueta de arriba a la derecha: verde si entra dinero, roja si se rechazó, ámbar si hay que confirmar
 const CHIP: Partial<Record<MovementKind, string>> = {
     declined: "bg-red-500/85 text-white",
+    charge: "bg-rose-400/90 text-white",
     verify: "bg-amber-300 text-amber-950",
     received: "bg-emerald-300/25 text-emerald-50",
     refund: "bg-emerald-300/25 text-emerald-50",
@@ -79,130 +81,71 @@ export function BankCard({ alert }: { alert: BankAlert }) {
         boxShadow: `0 34px 90px -24px ${bank.color}d9, 0 14px 34px -14px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.25)`,
     };
 
+    const enter = entranceOf(alert.kind);
+    const accent = ACCENT[alert.kind] ?? "rgba(255,255,255,0.7)";
+
     return (
         <motion.div
-            initial={{ opacity: 0, scale: 0.9, y: 18, filter: "blur(8px)" }}
-            animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, scale: 0.96, y: -10, filter: "blur(4px)" }}
-            transition={{ type: "spring", stiffness: 360, damping: 30 }}
-            className="relative w-[380px] overflow-hidden rounded-[30px] p-5 text-white ring-1 ring-white/15 select-none"
-            style={surface}
+            initial={enter.initial}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -10, transition: { duration: 0.25, ease: "easeIn" } }}
+            transition={enter.transition}
+            className="relative"
             role="alert"
         >
-            <header className="flex items-center gap-3">
-                <span className="flex size-10 items-center justify-center rounded-[13px] bg-white text-[17px] font-bold lowercase tracking-tight" style={{ color: bank.color }}>
-                    {bank.name}
-                </span>
-                <div className="min-w-0 flex-1 leading-tight">
-                    <p className="text-[15px] font-semibold">{bank.name}</p>
-                    <p className="truncate text-[12px] text-white/70">{alert.test ? "Prueba · no es real" : time(alert.receivedAt)}</p>
-                </div>
-                <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold backdrop-blur ${CHIP[alert.kind] ?? "bg-white/18 text-white"}`}>
-                    {kind.label}
-                </span>
-            </header>
-
-            <div className="mt-6">
-                <p className="text-[13px] font-medium text-white/80">{kind.headline}</p>
-                {expired ? (
-                    <BrokenCard bank={bank} ending={alert.detail?.match(/•(\d{4})/)?.[1] ?? null} />
-                ) : (
-                    alert.amount !== null && <Amount alert={alert} amount={alert.amount} sign={sign} />
-                )}
-            </div>
-
-            {!expired && (alert.counterpart || alert.detail) && (
-                <div className="mt-5 flex items-center gap-3 rounded-[18px] bg-white/12 p-3 ring-1 ring-white/10">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/18">
-                        {createElement(counterpartIcon(alert), { className: "size-5", strokeWidth: 2.2 })}
+            <Halo kind={alert.kind} />
+            <div className="relative w-[380px] overflow-hidden rounded-[30px] p-5 text-white ring-1 ring-white/15 select-none" style={surface}>
+                <header className="flex items-center gap-3">
+                    <span className="flex size-10 items-center justify-center rounded-[13px] bg-white text-[17px] font-bold lowercase tracking-tight" style={{ color: bank.color }}>
+                        {bank.name}
                     </span>
-                    <div className="min-w-0 leading-tight">
-                        <p className="truncate text-[15px] font-semibold">{alert.counterpart ?? kind.label}</p>
-                        {alert.detail && <p className="mt-0.5 truncate text-[12px] text-white/70">{alert.detail}</p>}
+                    <div className="min-w-0 flex-1 leading-tight">
+                        <p className="text-[15px] font-semibold">{bank.name}</p>
+                        <p className="truncate text-[12px] text-white/70">{alert.test ? "Prueba · no es real" : time(alert.receivedAt)}</p>
                     </div>
-                </div>
-            )}
+                    <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold backdrop-blur ${CHIP[alert.kind] ?? "bg-white/18 text-white"}`}>
+                        {kind.label}
+                    </span>
+                </header>
 
-            {/* Cuánto le queda en pantalla */}
-            <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/12">
-                <motion.div
-                    className="h-full origin-left bg-white/70"
-                    initial={{ scaleX: 1 }}
-                    animate={{ scaleX: 0 }}
-                    transition={{ duration: alert.durationMs / 1000, ease: "linear" }}
-                />
+                <div className="mt-6">
+                    <p className="text-[13px] font-medium text-white/80">{kind.headline}</p>
+                    {expired ? (
+                        <BrokenCard bank={bank} ending={alert.detail?.match(/•(\d{4})/)?.[1] ?? null} />
+                    ) : (
+                        alert.amount !== null && (
+                            <AnimatedAmount
+                                kind={alert.kind}
+                                amount={alert.amount}
+                                sign={sign}
+                                currency={<span className="text-[15px] font-medium text-white/70">{alert.currency}</span>}
+                            />
+                        )
+                    )}
+                </div>
+
+                {!expired && (alert.counterpart || alert.detail) && (
+                    <div className="mt-5 flex items-center gap-3 rounded-[18px] bg-white/12 p-3 ring-1 ring-white/10">
+                        <IconMotion kind={alert.kind}>{createElement(counterpartIcon(alert), { className: "size-5", strokeWidth: 2.2 })}</IconMotion>
+                        <div className="min-w-0 leading-tight">
+                            <p className="truncate text-[15px] font-semibold">{alert.counterpart ?? kind.label}</p>
+                            {alert.detail && <p className="mt-0.5 truncate text-[12px] text-white/70">{alert.detail}</p>}
+                        </div>
+                    </div>
+                )}
+
+                {/* Cuánto le queda en pantalla */}
+                <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/12">
+                    <motion.div
+                        className="h-full origin-left"
+                        style={{ background: accent }}
+                        initial={{ scaleX: 1 }}
+                        animate={{ scaleX: 0 }}
+                        transition={{ duration: alert.durationMs / 1000, ease: "linear" }}
+                    />
+                </div>
             </div>
         </motion.div>
-    );
-}
-
-const AMOUNT = "text-[46px] font-semibold tracking-tight tabular-nums";
-const GREEN = "#6ee7b7";
-
-/** El monto: lo que te depositan cuenta hacia arriba, un cargo late y lo demás se queda quieto */
-function Amount({ alert, amount, sign }: { alert: BankAlert; amount: number; sign: string }) {
-    const currency = <span className="text-[15px] font-medium text-white/70">{alert.currency}</span>;
-    if (alert.kind === "received") return <CountUp amount={amount} sign={sign} currency={currency} />;
-    const value = (
-        <span className={`${AMOUNT} ${alert.kind === "declined" ? "text-white/75 line-through decoration-2" : ""}`}>
-            {sign}
-            {formatAmount(amount)}
-        </span>
-    );
-    if (alert.kind === "charge") {
-        // Sube y baja de opacidad unas veces y se queda visible
-        return (
-            <motion.p
-                className="mt-1.5 flex items-baseline gap-2 leading-none"
-                initial={{ opacity: 0.3 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.2, duration: 0.9, ease: "easeInOut", repeat: 4, repeatType: "reverse" }}
-            >
-                {value}
-                {currency}
-            </motion.p>
-        );
-    }
-    return (
-        <p className="mt-1.5 flex items-baseline gap-2 leading-none">
-            {value}
-            {currency}
-        </p>
-    );
-}
-
-/** De 0 al monto recibido y, al llegar, en verde (sin animaciones en Windows: directo en verde) */
-function CountUp({ amount, sign, currency }: { amount: number; sign: string; currency: ReactNode }) {
-    const reduce = useReducedMotion() ?? false;
-    const value = useMotionValue(reduce ? amount : 0);
-    const text = useTransform(value, (v) => sign + formatAmount(v));
-    const [done, setDone] = useState(reduce);
-
-    useEffect(() => {
-        if (reduce) return;
-        const controls = animate(value, amount, { delay: 0.3, duration: 1.5, ease: [0.5, 1, 0.89, 1], onComplete: () => setDone(true) });
-        return () => controls.stop();
-    }, [amount, reduce, value]);
-
-    return (
-        <p className="mt-1.5 flex items-baseline gap-2 leading-none">
-            <motion.span
-                className={`${AMOUNT} grid origin-left`}
-                initial={false}
-                animate={done
-                    ? { color: GREEN, textShadow: "0 0 26px rgba(110,231,183,0.55)", scale: [1, 1.06, 1] }
-                    : { color: "#ffffff", textShadow: "0 0 0px rgba(110,231,183,0)" }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-            >
-                {/* El monto final, invisible, reserva el ancho: «MXN» no se mueve mientras cuenta */}
-                <span className="invisible col-start-1 row-start-1" aria-hidden>
-                    {sign}
-                    {formatAmount(amount)}
-                </span>
-                <motion.span className="col-start-1 row-start-1">{text}</motion.span>
-            </motion.span>
-            {currency}
-        </p>
     );
 }
 
