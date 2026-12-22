@@ -300,7 +300,7 @@ Los avisos del teléfono también llegan **fuera de casa**, sin la red local, a 
 
 **Puesta en marcha (una vez):**
 
-1. Crea el proyecto en Supabase. En *SQL Editor* pega y ejecuta, en orden, [0001_dock_messages.sql](supabase/migrations/0001_dock_messages.sql) y [0002_dock_data.sql](supabase/migrations/0002_dock_data.sql).
+1. Crea el proyecto en Supabase. En *SQL Editor* pega y ejecuta, en orden, [0001_dock_messages.sql](supabase/migrations/0001_dock_messages.sql), [0002_dock_data.sql](supabase/migrations/0002_dock_data.sql) y [0003_grants.sql](supabase/migrations/0003_grants.sql). La última da permiso a la API sobre las tablas: los proyectos nuevos de Supabase ya no lo dan solos y sin ella todo responde «permission denied for table…».
 2. En *Authentication › Users › Add user* crea tu usuario (correo y contraseña). Copia su id.
 3. Despliega la función con la [CLI de Supabase](https://supabase.com/docs/guides/cli):
    ```sh
