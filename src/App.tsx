@@ -6,6 +6,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { useActivities } from "@/hooks/useActivities";
 import { useCalendar } from "@/hooks/useCalendar";
 import { useReminders } from "@/hooks/useReminders";
+import { useSubscriptionReminders } from "@/hooks/useSubscriptionReminders";
 import { useAppInbox } from "@/hooks/useAppInbox";
 import { useCloudInbox } from "@/hooks/useCloudInbox";
 import { useCloudSync } from "@/hooks/useCloudSync";
@@ -104,6 +105,7 @@ function App() {
   useActivities();
   useTimer();
   useReminders();
+  useSubscriptionReminders();
   useAppInbox();
   useCloudInbox();
   useCloudSync();

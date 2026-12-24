@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ComponentType, type Key } from "react";
 import { AnimatePresence } from "motion/react";
 import * as motion from "motion/react-client";
-import { AppWindow, Bell, CalendarDays, Cloud, Gamepad2, Globe, Keyboard, LayoutDashboard, Monitor, PanelBottom, Pen, Smartphone, type LucideIcon } from "lucide-react";
+import { AppWindow, Bell, CalendarDays, Cloud, Gamepad2, Globe, Keyboard, LayoutDashboard, Monitor, PanelBottom, Pen, Smartphone, WalletCards, type LucideIcon } from "lucide-react";
 import { CloseButton, Tag, TagGroup } from "@heroui/react";
 import { cn } from "cn";
 import { AppearanceSection } from "@/components/sections/AppearanceSection";
@@ -14,6 +14,7 @@ import { KeyboardSection } from "@/components/sections/KeyboardSection";
 import { TaskbarSection } from "@/components/sections/TaskbarSection";
 import { NotificationsSection } from "@/components/sections/NotificationsSection";
 import { PhoneSection } from "@/components/sections/PhoneSection";
+import { SubscriptionsSection } from "@/components/sections/SubscriptionsSection";
 import { WeatherSection } from "@/components/sections/WeatherSection";
 import { WidgetsSection } from "@/components/sections/WidgetsSection";
 import { focusVisible, holdFocus, trapTab } from "@/lib/focus";
@@ -25,6 +26,7 @@ const SECTIONS: { id: ScreenSection; label: string; icon: LucideIcon; component:
     { id: "calendar", label: "Calendario", icon: CalendarDays, component: CalendarSection },
     { id: "widgets", label: "Widgets", icon: LayoutDashboard, component: WidgetsSection },
     { id: "notifications", label: "Notificaciones", icon: Bell, component: NotificationsSection },
+    { id: "subscriptions", label: "Suscripciones", icon: WalletCards, component: SubscriptionsSection },
     { id: "phone", label: "Teléfono", icon: Smartphone, component: PhoneSection },
     { id: "cloud", label: "Nube", icon: Globe, component: CloudSection },
     { id: "apps", label: "Apps", icon: AppWindow, component: AppsSection },

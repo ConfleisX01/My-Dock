@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-const SECTIONS = ["appearance", "weather", "widgets", "notifications", "phone", "cloud", "display", "apps", "taskbar", "gamemode", "keyboard", "calendar"] as const;
+const SECTIONS = ["appearance", "weather", "widgets", "notifications", "subscriptions", "phone", "cloud", "display", "apps", "taskbar", "gamemode", "keyboard", "calendar"] as const;
 
 export type ScreenSection = (typeof SECTIONS)[number];
 

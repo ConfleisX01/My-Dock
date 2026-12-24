@@ -9,6 +9,7 @@ import type { HueCatalog, HueCommand, HueScanResult, HueSnapshot, HueState, HueS
 import type { RemoteFirewallResult, RemoteInfo } from "@/types/remote";
 import type { DeckButton, DeckDockFunction, DeckDraft, DeckPatch, DeckSaveResult, DeckState } from "@/types/deck";
 import type { BankAlert } from "@/lib/bank-movements";
+import type { SubscriptionAction, SubscriptionAlert } from "@/lib/subscriptions";
 import type { ShareAddResult, SharePatch, ShareState, ShareTarget } from "@/types/share";
 import type { UpdaterState } from "@/types/updater";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
@@ -126,9 +127,15 @@ declare global {
             /** Tarjeta en el centro de la pantalla, encima de todo (src-tauri/src/alert.rs) */
             alert?: {
                 /** Desde el dock: la muestra (o la deja esperando a que termine la anterior) */
-                show: (alert: BankAlert) => Promise<void>;
+                show: (alert: BankAlert | SubscriptionAlert) => Promise<void>;
                 /** Desde la ventana de la tarjeta: la siguiente, o null (y la ventana se cierra) */
-                next: () => Promise<BankAlert | null>;
+                next: () => Promise<BankAlert | SubscriptionAlert | null>;
+                /** Desde la ventana de la tarjeta: dónde están sus botones (el resto deja pasar el ratón) */
+                setHitRegions: (rects: { x: number; y: number; width: number; height: number }[]) => void;
+                /** Desde la ventana de la tarjeta: se pulsó un botón (lo recibe el dock) */
+                action: (action: SubscriptionAction) => Promise<void>;
+                /** En el dock: los botones pulsados en las tarjetas */
+                onAction: (callback: (action: SubscriptionAction) => void) => () => void;
             };
             hue?: {
                 setEnabled: (enabled: boolean) => void;

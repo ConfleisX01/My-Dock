@@ -14,7 +14,7 @@
 //! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
 //! monitor del dock (display.rs), la capa de la ventana (window_layer.rs), el lanzador de juegos
 //! (games.rs), la luz Hue (hue.rs) y la tarjeta del centro de la pantalla para los movimientos
-//! del banco (alert.rs). Toda la API del dock que usa la UI está portada
+//! del banco y los cobros de las suscripciones (alert.rs). Toda la API del dock que usa la UI está portada
 //! (src/lib/tauri-bridge.ts).
 
 mod accent;
@@ -1178,6 +1178,7 @@ pub fn run() {
             deck_pick,
             alert::alert_show,
             alert::alert_next,
+            alert::alert_action,
             open_app,
             open_settings,
             register_helper_identity,
@@ -1336,6 +1337,9 @@ pub fn run() {
                 }
                 if alert::is_alert(label) {
                     alert::forget(app, label);
+                    if let Some(regions) = app.try_state::<Arc<HitRegions>>() {
+                        regions.forget(label);
+                    }
                 }
                 if taskbar::is_bar(label) {
                     use_window_list(app, label, false);

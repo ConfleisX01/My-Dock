@@ -276,9 +276,63 @@ La barra de tiempo de abajo toma el color del tipo (rosa el cargo, ámbar por co
 Con «Efectos de animación» desactivado en Windows no hay movimientos ni escalas: quedan los cambios de color y de opacidad (el depósito sale directo en verde y la tarjeta se parte sin moverse).
 
 - **Cómo se reconoce.** El reenvío de Android manda los avisos de Nu con el origen «Nubank». [bank-movements.ts](src/lib/bank-movements.ts) busca en el texto un monto con su moneda y el tipo de movimiento. Las promociones y los recordatorios sin monto llegan como avisos normales. No hay una lista pública de los textos de Nu, así que se reconocen por palabras clave. Si alguno no se reconoce, pega su texto en *Configuración › Notificaciones › Movimientos del banco* y verás qué entiende el dock.
-- **Encima del juego.** La tarjeta es una ventana aparte ([alert.rs](src-tauri/src/alert.rs)) siempre encima, que no toma el foco ni los clics: el juego sigue recibiendo el teclado y el ratón. Sale en el monitor donde está el cursor y se va sola (6, 10, 15 o 30 s). Si llegan varias, se muestran una tras otra. Con un juego en pantalla completa exclusiva no se ve (Windows no deja dibujar encima): usa ventana sin bordes.
+- **Encima del juego.** La tarjeta es una ventana aparte ([alert.rs](src-tauri/src/alert.rs)) siempre encima, que no toma el foco ni los clics: el juego sigue recibiendo el teclado y el ratón. Sale en el monitor del dock (el que elijas en *Configuración › Pantalla*; por defecto, un secundario), no donde esté el cursor, para no tapar el juego del monitor principal, y se va sola (6, 10, 15 o 30 s). Si llegan varias, se muestran una tras otra. Con un juego en pantalla completa exclusiva no se ve (Windows no deja dibujar encima): usa ventana sin bordes.
 - **No molestar.** El modo juego activa No molestar, así que por defecto la tarjeta sale igual. Se puede desactivar en la misma sección. Si la regla de la app es *Silencio* o *Ignorar*, no sale.
 - **Prueba sin mover la cuenta.** En la misma sección hay botones con movimientos de ejemplo. Muestran la tarjeta marcada como prueba y no entran en la lista de avisos. Para probar el camino completo desde el teléfono: en la pestaña *Aviso* de su página pon «Nubank» como origen y un mensaje como «Compraste $100.00 en OXXO».
+
+### Suscripciones
+
+En *Configuración › Suscripciones* apuntas tus suscripciones: nombre (como sale en el banco), precio, cada cuánto se cobra, la fecha del próximo cobro y, si quieres, la hora, el plan, con qué pagas, el color y el icono. Arriba sale lo que pagas al mes en total. Antes de cada cobro te avisa la misma tarjeta del centro de la pantalla que los movimientos del banco, del color del servicio ([SubscriptionCard.tsx](src/alert/SubscriptionCard.tsx)):
+
+| Tarjeta | Cuándo | Animación |
+| --- | --- | --- |
+| **Renovación** | 1, 2, 3 o 7 días antes (lo eliges en cada una), a la hora de avisar (9:00 por defecto) | Entra suave. |
+| **Sube el precio** | Igual, si el precio cambió desde el último cobro | La hoja del calendario se levanta y deja ver el día del cobro; el precio de antes se va hacia arriba, entra el nuevo y salta la etiqueta «+$20». |
+| **Se cobra hoy** | El día del cobro (3 h antes si tiene hora) | Entra de golpe, con un borde ámbar del que salen ondas y un reloj que suena. Con hora, un anillo con la cuenta atrás («Se cobra en 3 h 20 min»). |
+| **Prueba gratis** | 2 días antes de que termine (si es una prueba) | Una barra de días: los usados en blanco y los que quedan en ámbar, que destellan. |
+| **Resumen de la semana** | Los lunes, si hay 2 o más cobros en los próximos 7 días | Tarjeta oscura con el total; las filas entran una a una. |
+
+- **Botones.** Las de antes del cobro llevan *Recordar mañana* (la tarjeta se recoge hacia arriba, queda un momento una píldora y vuelve a avisar al día siguiente a la hora de avisar) y *Está bien*. Solo los botones reciben el ratón: el resto de la tarjeta lo deja pasar al juego, como el dock ([click_through.rs](src-tauri/src/click_through.rs)).
+- **Jugando.** Con No molestar (el modo juego lo activa) los avisos esperan a que termine, salvo el del día del cobro, que sale sin botones (se puede desactivar).
+- **Con Nu.** Cuando llega un cargo o una compra de Nu con el nombre de una suscripción (±5 días de su fecha), la suscripción pasa sola a la siguiente fecha. Si el monto cambió, el próximo aviso es el de *Sube el precio*. También si cambias el precio a mano. Si el dock estuvo cerrado, las fechas pasadas avanzan solas al abrirlo.
+- **Prueba.** En la misma sección hay botones para ver cada tarjeta con servicios de ejemplo, y en cada suscripción uno para ver su aviso (de prueba: sus botones no cambian nada). Para verlas todas sin Tauri: `npm run dev` y abre `http://127.0.0.1:5173/subscription-preview.html`.
+- Las suscripciones se guardan solo en este equipo (no se sincronizan con Supabase).
+
+#### Suscripciones desde el correo (Gmail)
+
+Un Google Apps Script ([suscripciones-correo.gs](scripts/apps-script/suscripciones-correo.gs)) revisa tu Gmail cada hora, en los servidores de Google (aunque la PC esté apagada). Busca los correos de suscripciones (de Netflix, Spotify, Apple, Xbox, ChatGPT… o con «suscripción», «renovación», «recibo», «prueba gratis» en el asunto) y se los manda al dock por la Edge Function `dock-send`, con el origen «Correo». No hace falta tocar Supabase: usa la misma función y el mismo token que la app del teléfono. De cada correo solo manda el remitente, la fecha, el asunto y las frases con montos, fechas o palabras clave (máx. 300 caracteres). Los enlaces, saludos y demás no salen de Google.
+
+El dock los entiende ([subscription-email.ts](src/lib/subscription-email.ts)):
+
+| Correo | Qué hace |
+| --- | --- |
+| Recibo de pago | Pone la fecha del próximo cobro (la del correo o, si no viene, un ciclo después; no si Nu ya la pasó) y apunta el precio si cambió. |
+| «Se renovará el…» | Corrige la fecha del próximo cobro y el precio. |
+| Cambio de precio | Apunta el precio nuevo: el próximo aviso es el de *Sube el precio*. |
+| Fin de la prueba gratis | La marca como prueba (con sus días, si los dice) y pone la fecha en que termina. |
+| Cancelación | Pone la suscripción en pausa. |
+
+Si el servicio no está en tu lista, sale en *Configuración › Suscripciones › Encontradas en tu correo*: *Añadir* abre el editor ya relleno (revisa la fecha) y *No es mía* hace que no vuelva a salir. Las compras normales (Amazon, una app de Apple), las promociones y los correos de seguridad se ignoran. Los correos van al historial de avisos sin aviso emergente (en *Notificaciones › Reglas* puedes cambiar la regla de «Correo»). En la misma sección hay una prueba: pegas el texto de un correo y ves qué entiende el dock.
+
+**Instalación** (una vez, con Supabase ya conectado en *Configuración › Nube*):
+
+1. Entra a [script.google.com](https://script.google.com) con tu cuenta de Gmail y crea un **Proyecto nuevo**. Ponle un nombre (por ejemplo, «My Dock · suscripciones»).
+2. Borra el código de ejemplo y pega el script (*Configuración › Suscripciones › Copiar el script*, o el archivo de arriba). Guarda (Ctrl+S).
+3. En **Configuración del proyecto** (el engrane de la izquierda) › **Propiedades del script** › *Añadir propiedad del script*:
+   - `DOCK_URL`: `https://<tu-proyecto>.supabase.co/functions/v1/dock-send` (botón *Copiar DOCK_URL*).
+   - `DOCK_TOKEN`: tu `DOCK_SEND_TOKEN`, el mismo que pusiste en la app del teléfono.
+4. Vuelve al **Editor**, elige `probarConexion` en la lista de funciones y pulsa **Ejecutar**. La primera vez Google pide permiso: *Revisar permisos* › tu cuenta › *Configuración avanzada* › *Ir a My Dock (no seguro)* › *Permitir*. Sale «no seguro» porque el script es tuyo y Google no lo ha revisado; solo tú lo usas. En el registro debe decir «Conexión correcta» y en el historial del dock aparece la prueba (origen «Correo»).
+5. Ejecuta `instalar`: desde ahora revisa el correo cada hora.
+6. Opcional: ejecuta `importarHistorial` para mandar lo de los últimos 60 días (hasta 60 correos) y descubrir tus suscripciones.
+
+Para pararlo, ejecuta `desinstalar` (o borra el proyecto). El permiso se quita en [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Si el dock está cerrado, los correos esperan en Supabase y se aplican al abrirlo.
+
+**Desde otra cuenta (Outlook u otro Gmail).** Haz que esos correos lleguen a este Gmail con una regla. En Outlook.com: *Configuración › Correo › Reglas › Agregar nueva regla*, condición *La dirección del remitente incluye* (`netflix.com`, `spotify.com`… los de `REMITENTES` en el script) y acción *Redirigir a* o *Reenviar a* tu Gmail.
+
+- Con *Redirigir* el correo llega tal cual, con su remitente original.
+- Con *Reenviar* llega con «RV:», «FW:» o «Fwd:» y el script lee la cabecera del original (*De*, *Asunto*, *Enviado*): el dock recibe el servicio y la fecha del original, y nunca tu dirección de Outlook. Los reenviados que no son de un remitente de la lista ni tienen esas palabras en el asunto se ignoran.
+- Para los servicios que no están en la lista, haz otra regla con *El asunto incluye* (suscripción, renovación, recibo…). Si pones las dos condiciones en una sola regla, Outlook pide que se cumplan ambas.
+- En una cuenta del trabajo o la escuela, el administrador suele bloquear el reenvío fuera de la organización.
 
 ## Apps por probar (desde el teléfono, fuera de casa)
 

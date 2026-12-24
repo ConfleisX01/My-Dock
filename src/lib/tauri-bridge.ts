@@ -210,6 +210,9 @@ function install() {
         alert: {
             show: (alert) => invoke("alert_show", { alert }),
             next: () => invoke("alert_next"),
+            setHitRegions: (rects) => void invoke("set_hit_regions", { rects }),
+            action: (action) => invoke("alert_action", { action }),
+            onAction: (callback) => subscribe("dock:alert-action", callback),
         },
 
         // Botones del teléfono (src-tauri/src/deck.rs)
@@ -383,7 +386,7 @@ function install() {
 
     window.dockApi = api;
 
-    // La tarjeta del centro nunca recibe el ratón: no tiene zonas que informar
+    // La tarjeta del centro informa ella misma de sus botones (alert.setHitRegions), cuando se quedan quietos
     if (currentView() === "alert") return;
     if (document.body) reportHitRegions();
     else document.addEventListener("DOMContentLoaded", reportHitRegions, { once: true });

@@ -1,31 +1,40 @@
-//! Tarjeta en el centro de la pantalla: por ahora, los movimientos del banco
-//! (src/lib/bank-movements.ts y src/alert/).
+//! Tarjeta en el centro de la pantalla: los movimientos del banco (src/lib/bank-movements.ts) y
+//! los cobros de las suscripciones (src/lib/subscriptions.ts); la UI, en src/alert/.
 //!
-//! Es una ventana pequeña y transparente en el centro del monitor donde está el ratón (donde estás
-//! jugando o trabajando), por encima de todo: también de un juego en pantalla completa sin bordes,
-//! que es justo cuando el dock se aparta (window_layer.rs). No roba el foco ni recibe el ratón
-//! (los clics siguen llegando al juego) y se cierra sola.
+//! Es una ventana pequeña y transparente en el centro del monitor del dock (por defecto, un
+//! secundario: no tapa el juego del principal), por encima de todo: también de un juego en
+//! pantalla completa sin bordes, que es justo cuando el dock se aparta (window_layer.rs). No roba
+//! el foco y se cierra sola. El ratón la atraviesa salvo en los botones de la tarjeta, si los
+//! tiene (las zonas las informa ella, como el dock: click_through.rs); lo que se pulsa se le
+//! pasa al dock (`alert_action`).
 //!
 //! La UI del dock pide mostrar una (`alert_show`); la ventana las va pidiendo de una en una
 //! (`alert_next`) y, cuando no quedan, se cierra. Cada ventana nueva lleva otra etiqueta
 //! (alert-1, alert-2…), porque la anterior puede estar cerrándose todavía.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos};
+
+use crate::click_through::{self, HitRegions};
 
 const PREFIX: &str = "alert-";
 /// Esperando a la vez; si llegan más, se pierden las más viejas (siguen en la lista de avisos)
 const MAX_QUEUE: usize = 5;
 /// El JSON de una tarjeta (lo manda la propia UI: solo un tope)
 const MAX_ALERT: usize = 8 * 1024;
-/// Tamaño de la ventana en píxeles lógicos: la tarjeta, su sombra y la animación de entrada
+/// Lo que manda un botón de la tarjeta (`{ type, action, id }`)
+const MAX_ACTION: usize = 512;
+/// El evento con el que el dock recibe los botones pulsados
+const ACTION_EVENT: &str = "dock:alert-action";
+/// Tamaño de la ventana en píxeles lógicos: la tarjeta (la más alta, el resumen de la semana), su
+/// sombra y la animación de entrada
 const WIDTH: f64 = 520.0;
-const HEIGHT: f64 = 400.0;
+const HEIGHT: f64 = 520.0;
 /// Una ventana que en este tiempo no pide la siguiente se da por colgada y se cambia por otra
 const STALE: Duration = Duration::from_secs(120);
 
@@ -141,6 +150,16 @@ pub fn alert_next(app: AppHandle, window: WebviewWindow) -> Option<Value> {
     }
 }
 
+/// Se pulsó un botón de la tarjeta («Recordar mañana», «Está bien»): lo hace el dock, que es quien
+/// guarda las suscripciones
+#[tauri::command]
+pub fn alert_action(app: AppHandle, window: WebviewWindow, action: Value) -> Result<(), String> {
+    if !is_alert(window.label()) || !action.is_object() || action.to_string().len() > MAX_ACTION {
+        return Err("Acción no válida".into());
+    }
+    app.emit_to("dock", ACTION_EVENT, action).map_err(|err| err.to_string())
+}
+
 /// Una ventana de tarjetas se cerró: si era la de ahora y quedan tarjetas, otra para ellas
 pub fn forget(app: &AppHandle, label: &str) {
     let reopen = with_state(app, |state| {
@@ -179,21 +198,35 @@ fn build(app: &AppHandle, label: &str) -> tauri::Result<()> {
         // Se muestra con SW_SHOWNOACTIVATE; es transparente y vacía hasta que carga la tarjeta
         .visible(true)
         .build()?;
-    // Ni siquiera recibe el ratón: un clic en el centro de la pantalla sigue siendo del juego
+    // No recibe el ratón: un clic en el centro de la pantalla sigue siendo del juego. Solo en los
+    // botones de la tarjeta, cuando los tiene (hasta que informa de ellos, en ningún sitio)
     let _ = window.set_ignore_cursor_events(true);
     if let Some(monitor) = target_monitor(app) {
         place(&window, &monitor);
     }
     raise(&window);
+    let regions = app.state::<Arc<HitRegions>>().inner().clone();
+    click_through::start(window, regions, false);
     Ok(())
 }
 
-/// El monitor del ratón (donde estás); si no, el del dock o el principal
+/// El monitor del dock (el que se eligió en Configuración › Pantalla; por defecto, un secundario).
+/// No el del ratón: jugando en el principal, la tarjeta taparía el juego
 fn target_monitor(app: &AppHandle) -> Option<Monitor> {
-    let under_cursor = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten());
-    under_cursor
-        .or_else(|| app.get_webview_window("dock").and_then(|dock| dock.current_monitor().ok().flatten()))
-        .or_else(|| app.primary_monitor().ok().flatten())
+    let dock = app.get_webview_window("dock").and_then(|dock| dock.current_monitor().ok().flatten());
+    let primary = app.primary_monitor().ok().flatten();
+    let all = app.available_monitors().unwrap_or_default();
+    let is_primary = |m: &Monitor| primary.as_ref().is_some_and(|p| p.position() == m.position() && p.name() == m.name());
+    pick_monitor(dock, all, is_primary)
+}
+
+/// El del dock; si no se sabe, el primer secundario; si no hay, el principal (o el que haya)
+fn pick_monitor<T>(dock: Option<T>, all: Vec<T>, is_primary: impl Fn(&T) -> bool) -> Option<T> {
+    if dock.is_some() {
+        return dock;
+    }
+    let (primary, secondary): (Vec<T>, Vec<T>) = all.into_iter().partition(|m| is_primary(m));
+    secondary.into_iter().next().or_else(|| primary.into_iter().next())
 }
 
 /// Centrada en el monitor, en píxeles físicos (con monitores de distinta escala, la posición
@@ -224,6 +257,18 @@ fn raise(window: &WebviewWindow) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn monitor_priority() {
+        let primary = |m: &&str| *m == "principal";
+        // El del dock manda, aunque sea el principal (así lo eligió el usuario)
+        assert_eq!(pick_monitor(Some("dock"), vec!["principal", "vertical"], primary), Some("dock"));
+        assert_eq!(pick_monitor(Some("principal"), vec!["principal", "vertical"], primary), Some("principal"));
+        // Sin el dock: un secundario antes que el principal
+        assert_eq!(pick_monitor(None, vec!["principal", "vertical"], primary), Some("vertical"));
+        assert_eq!(pick_monitor(None, vec!["principal"], primary), Some("principal"));
+        assert_eq!(pick_monitor(None, Vec::<&str>::new(), primary), None);
+    }
 
     #[test]
     fn queue_and_windows() {

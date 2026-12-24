@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import type { RealtimeChannel, Session } from "@supabase/supabase-js";
 import { CLOUD_TABLE, getCloudClient, toNotification, watchSession, type CloudMessage } from "@/lib/cloud";
+import { noteSubscriptionEmail } from "@/hooks/useSubscriptionReminders";
+import { EMAIL_SOURCE } from "@/lib/subscription-email";
 import { useCloudStore } from "@/stores/cloud.store";
 import { useNotificationStore } from "@/stores/notification.store";
 
@@ -43,7 +45,9 @@ export function useCloudInbox() {
             for (const row of fresh) {
                 seen.add(row.id);
                 const announce = Date.now() - Date.parse(row.created_at) < ANNOUNCE_WITHIN_MS;
-                const notification = toNotification(row, announce);
+                // Los correos de las suscripciones (el Apps Script): se aplican y al historial va lo entendido
+                const message = row.source === EMAIL_SOURCE ? noteSubscriptionEmail(row.title, row.message) : row.message;
+                const notification = toNotification({ ...row, message }, announce);
                 notifications.recordApp(notification); // para que aparezca en las reglas por app
                 // La isla, el sonido, la tarjeta del banco y No molestar los pone useIncomingNotifications
                 notifications.addNotification(notification);

@@ -10,6 +10,8 @@ import { useSettingsStore } from "@/stores/settings.store";
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import { appKey, type DockNotification } from "@/types/notification";
+import { noteSubscriptionCharge } from "@/hooks/useSubscriptionReminders";
+import { EMAIL_SOURCE } from "@/lib/subscription-email";
 
 /**
  * Detecta notificaciones nuevas en el store de notificaciones y las anuncia:
@@ -42,14 +44,19 @@ export function useIncomingNotifications() {
             if (!head || !(head.receivedAt > lastAnnounced)) return;
             lastAnnounced = head.receivedAt;
 
+            // Un cobro de una suscripción la pasa a su siguiente fecha (aunque el banco esté en silencio)
+            const parsed = parseBankMovement(head);
+            if (parsed) noteSubscriptionCharge(parsed);
+
             const settings = useSettingsStore.getState().notifications;
             // Los recordatorios son tuyos: prioritarios por defecto (salvo que les pongas otra regla)
-            const level = settings.rules[appKey(head)] ?? (head.source === REMINDER_SOURCE && head.origin === "local" ? "priority" : "normal");
+            // Los correos de las suscripciones solo actualizan la lista: al historial, sin avisar (salvo otra regla)
+            const level = settings.rules[appKey(head)] ?? (head.source === REMINDER_SOURCE && head.origin === "local" ? "priority" : head.source === EMAIL_SOURCE ? "quiet" : "normal");
             if (level === "quiet" || level === "ignore") return; // al historial, sin avisar
 
             // Movimiento del banco: la tarjeta del centro, también con No molestar si así se eligió
             // (el modo juego lo activa al jugar, que es cuando más se escapan)
-            const movement = settings.bankCard && window.dockApi?.alert ? parseBankMovement(head) : null;
+            const movement = settings.bankCard && window.dockApi?.alert ? parsed : null;
             if (movement) {
                 const dnd = isDndActive();
                 if (dnd && !settings.bankCardInDnd) {
