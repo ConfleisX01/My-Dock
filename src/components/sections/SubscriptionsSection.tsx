@@ -1,8 +1,7 @@
 import { createElement, useState, type FormEvent } from "react";
 import {
-    AlarmClock, BellRing, CalendarDays, Check, Clock3, Copy, CreditCard, Gamepad2, Mail, MailSearch, Pause, Pen, Play, Plus, Power, Sparkles, Trash2, TrendingUp, X,
+    AlarmClock, BellRing, CalendarDays, Check, Clock3, CreditCard, Gamepad2, Pause, Pen, Play, Plus, Power, Sparkles, Trash2, TrendingUp, X,
 } from "lucide-react";
-import emailScript from "../../../scripts/apps-script/suscripciones-correo.gs?raw";
 import { Button } from "@heroui/react";
 import { showSubscriptionAlert } from "@/hooks/useSubscriptionReminders";
 import { SUBSCRIPTION_ICONS, iconOf } from "@/lib/subscription-icons";
@@ -11,11 +10,11 @@ import {
     type Currency, type Cycle, type Subscription, type SubscriptionCardData, type SubscriptionIcon, type SubscriptionVariant,
 } from "@/lib/subscriptions";
 import { describeEmailEvent, parseSubscriptionEmail, EMAIL_KIND_LABEL, type EmailSuggestion } from "@/lib/subscription-email";
-import { sendFunctionUrl } from "@/lib/cloud";
-import { useCloudStore } from "@/stores/cloud.store";
+import { DEFAULT_NOTIFICATIONS, useSettingsStore } from "@/stores/settings.store";
 import { DEFAULT_REMINDERS, useSubscriptionsStore, type SubscriptionDraft } from "@/stores/subscriptions.store";
-import { SectionHeader } from "./SectionHeader";
-import { ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
+import { BankAlertSettings } from "./BankAlertSettings";
+import { EmailScriptGroup, EmailTest } from "./EmailScriptGroup";
+import { PageActions, ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
 const field = "min-w-0 rounded-lg bg-pill-fg/5 px-2.5 py-1.5 text-xs outline-none placeholder:text-pill-fg/30 focus:bg-pill-fg/10";
 const hourLabel = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" });
@@ -254,6 +253,10 @@ function SubscriptionRow({ sub, onEdit }: { sub: Subscription; onEdit: () => voi
     );
 }
 
+/**
+ * Tarjetas del centro: la tarjeta grande que sale en medio de la pantalla, con las suscripciones
+ * (avisos de cobro, también desde el correo) y los movimientos del banco (antes, en Notificaciones).
+ */
 export function SubscriptionsSection() {
     const subscriptions = useSubscriptionsStore((s) => s.subscriptions);
     const settings = useSubscriptionsStore((s) => s.settings);
@@ -270,13 +273,18 @@ export function SubscriptionsSection() {
     // Añadiendo una que salió en el correo: el editor sale relleno para que revises la fecha
     const fromEmail = editor?.startsWith("email:") ? suggestions.find((x) => `email:${x.id}` === editor) ?? null : null;
 
+    // Los avisos de cobro y la tarjeta del banco; tus suscripciones no se tocan
+    const reset = () => {
+        setSettings(DEFAULT_REMINDERS);
+        const { bankCard, bankCardMs, bankCardInDnd } = DEFAULT_NOTIFICATIONS;
+        useSettingsStore.getState().setNotifications({ bankCard, bankCardMs, bankCardInDnd });
+    };
+
     return (
-        <div className="flex flex-col gap-4">
-            <SectionHeader
-                title="Suscripciones"
-                description="Te avisan antes de cada cobro con una tarjeta en el centro de la pantalla"
-                action={<ResetButton onPress={() => setSettings(DEFAULT_REMINDERS)} />}
-            />
+        <div className="flex flex-col gap-5">
+            <PageActions>
+                <ResetButton onPress={reset} />
+            </PageActions>
 
             {active.length > 0 && (
                 <div className="flex items-baseline gap-2 rounded-xl bg-pill-fg/5 px-3 py-2.5">
@@ -322,40 +330,35 @@ export function SubscriptionsSection() {
                 </SettingsGroup>
             )}
 
-            <p className="px-1 text-[10px] leading-relaxed text-pill-fg/40">
+            <BankAlertSettings />
+
+            <SettingsGroup title="Avisos de cobros">
+                <SettingsRow label="Avisar de los cobros" hint="Con la tarjeta del centro" icon={Power}>
+                    <SettingsSwitch label="Avisar de los cobros" isSelected={settings.enabled} onChange={(enabled) => setSettings({ enabled })} />
+                </SettingsRow>
+                <SettingsRow label="Hora del aviso" hint={hourLabel(settings.hour)} icon={AlarmClock} isDisabled={!settings.enabled}>
+                    <SettingsSlider label="Hora del aviso" value={settings.hour} minValue={6} maxValue={22} onChange={(hour) => setSettings({ hour })} format={hourLabel} isDisabled={!settings.enabled} className="w-28" />
+                </SettingsRow>
+                <SettingsRow label="Duración" hint="Segundos en pantalla" icon={Clock3} isDisabled={!settings.enabled}>
+                    <Segmented<number>
+                        label="Duración de la tarjeta"
+                        value={settings.durationMs}
+                        isDisabled={!settings.enabled}
+                        onChange={(durationMs) => setSettings({ durationMs })}
+                        options={[6000, 9000, 12000].map((ms) => ({ value: ms, label: `${ms / 1000}` }))}
+                    />
+                </SettingsRow>
+                <SettingsRow label="Resumen del lunes" hint="Si hay 2 o más cobros en la semana" icon={CalendarDays} isDisabled={!settings.enabled}>
+                    <SettingsSwitch label="Resumen del lunes" isSelected={settings.weeklySummary} onChange={(weeklySummary) => setSettings({ weeklySummary })} isDisabled={!settings.enabled} />
+                </SettingsRow>
+                <SettingsRow label="El día del cobro, también jugando" hint="Con No molestar; los demás esperan" icon={Gamepad2} isDisabled={!settings.enabled}>
+                    <SettingsSwitch label="El día del cobro, también con No molestar" isSelected={settings.todayInDnd} onChange={(todayInDnd) => setSettings({ todayInDnd })} isDisabled={!settings.enabled} />
+                </SettingsRow>
+            </SettingsGroup>
+            <p className="-mt-3 px-1 text-[10px] leading-relaxed text-pill-fg/40">
                 Cuando Nu te avisa de un cobro con el mismo nombre (cerca de su fecha), la suscripción pasa sola a la siguiente fecha y, si cambió el precio, te lo dice en el próximo aviso.
                 Lo mismo con los correos de tus suscripciones, si conectas Gmail (abajo).
             </p>
-
-            <div className="grid grid-cols-2 gap-4">
-                <SettingsGroup title="Avisos">
-                    <SettingsRow label="Avisar de los cobros" hint="Con la tarjeta del centro" icon={Power}>
-                        <SettingsSwitch label="Avisar de los cobros" isSelected={settings.enabled} onChange={(enabled) => setSettings({ enabled })} />
-                    </SettingsRow>
-                    <SettingsRow label="Hora del aviso" hint={hourLabel(settings.hour)} icon={AlarmClock} isDisabled={!settings.enabled}>
-                        <SettingsSlider label="Hora del aviso" value={settings.hour} minValue={6} maxValue={22} onChange={(hour) => setSettings({ hour })} format={hourLabel} isDisabled={!settings.enabled} className="w-28" />
-                    </SettingsRow>
-                    <SettingsRow label="Duración" hint="Segundos en pantalla" icon={Clock3} isDisabled={!settings.enabled}>
-                        <Segmented<number>
-                            label="Duración de la tarjeta"
-                            value={settings.durationMs}
-                            isDisabled={!settings.enabled}
-                            onChange={(durationMs) => setSettings({ durationMs })}
-                            options={[6000, 9000, 12000].map((ms) => ({ value: ms, label: `${ms / 1000}` }))}
-                        />
-                    </SettingsRow>
-                </SettingsGroup>
-                <SettingsGroup title="Más">
-                    <SettingsRow label="Resumen del lunes" hint="Si hay 2 o más cobros en la semana" icon={CalendarDays} isDisabled={!settings.enabled}>
-                        <SettingsSwitch label="Resumen del lunes" isSelected={settings.weeklySummary} onChange={(weeklySummary) => setSettings({ weeklySummary })} isDisabled={!settings.enabled} />
-                    </SettingsRow>
-                    <SettingsRow label="El día del cobro, también jugando" hint="Con No molestar; los demás esperan" icon={Gamepad2} isDisabled={!settings.enabled}>
-                        <SettingsSwitch label="El día del cobro, también con No molestar" isSelected={settings.todayInDnd} onChange={(todayInDnd) => setSettings({ todayInDnd })} isDisabled={!settings.enabled} />
-                    </SettingsRow>
-                </SettingsGroup>
-            </div>
-
-            <EmailGroup />
 
             <SettingsGroup title="Probar las tarjetas">
                 <div className="flex flex-wrap gap-1.5 p-3">
@@ -367,6 +370,10 @@ export function SubscriptionsSection() {
                     ))}
                 </div>
             </SettingsGroup>
+
+            <EmailScriptGroup>
+                <SubscriptionEmailTest />
+            </EmailScriptGroup>
         </div>
     );
 }
@@ -415,83 +422,18 @@ function SuggestionRow({ suggestion: x, onAdd }: { suggestion: EmailSuggestion; 
     );
 }
 
-function EmailGroup() {
-    const projectUrl = useCloudStore((s) => s.projectUrl);
-    const [copied, setCopied] = useState<"script" | "url" | null>(null);
-    const [sample, setSample] = useState("");
+/** La prueba de la caja del correo: qué entendería el dock de un correo de suscripción */
+function SubscriptionEmailTest() {
     const [domain, setDomain] = useState("");
-
-    const copy = (what: "script" | "url", text: string) => {
-        navigator.clipboard.writeText(text).then(
-            () => {
-                setCopied(what);
-                setTimeout(() => setCopied(null), 1500);
-            },
-            (err) => console.error("[suscripciones] no se pudo copiar", err),
-        );
-    };
-
-    // La prueba: la primera línea es el asunto; el resto, el cuerpo
-    const [subject, ...rest] = sample.trim().split("\n");
-    const parsed = sample.trim()
-        ? parseSubscriptionEmail({ subject: subject ?? "", text: rest.join(" "), domain: domain.trim().toLowerCase(), sender: "", date: isoDate(new Date()) })
-        : null;
-
     return (
-        <SettingsGroup title="Desde el correo (Gmail)">
-            <div className="flex flex-col gap-2 px-3 py-2.5 text-[11px] leading-relaxed text-pill-fg/55">
-                <p className="flex items-center gap-1.5 font-medium text-pill-fg/75">
-                    <Mail className="size-3.5" /> Un script de Google revisa tu Gmail cada hora
-                </p>
-                <p>
-                    Busca los recibos, renovaciones, cambios de precio y fines de prueba de tus suscripciones y los manda al dock por tu proyecto de Supabase
-                    (como los avisos del teléfono). Corre en tu cuenta de Google, aunque la PC esté apagada; de cada correo solo manda el remitente, la fecha,
-                    el asunto y las frases con montos o fechas. Los pasos están en el README («Suscripciones desde el correo»):
-                </p>
-                <ol className="list-decimal pl-4">
-                    <li>En script.google.com crea un proyecto y pega el script.</li>
-                    <li>En <b className="text-pill-fg/75">Configuración del proyecto › Propiedades del script</b> añade DOCK_URL (la de abajo) y DOCK_TOKEN (tu DOCK_SEND_TOKEN).</li>
-                    <li>Ejecuta <code>probarConexion</code>, luego <code>instalar</code> y, si quieres, <code>importarHistorial</code> (últimos 60 días).</li>
-                </ol>
-                <p>
-                    ¿Tienes otra cuenta, como Outlook? Crea en ella una regla que reenvíe o redirija esos correos a este Gmail: el script lee el remitente y la
-                    fecha del correo original.
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                    <Button size="sm" variant="secondary" onPress={() => copy("script", emailScript)} className="h-7 gap-1.5 px-3 text-xs">
-                        {copied === "script" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                        Copiar el script
-                    </Button>
-                    {projectUrl && (
-                        <Button size="sm" variant="secondary" onPress={() => copy("url", sendFunctionUrl(projectUrl))} className="h-7 gap-1.5 px-3 text-xs">
-                            {copied === "url" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                            Copiar DOCK_URL
-                        </Button>
-                    )}
-                </div>
-                {!projectUrl && <p className="text-amber-500">Primero conecta Supabase en Configuración › Nube.</p>}
-            </div>
-            <div className="flex flex-col gap-1.5 px-3 py-2.5">
-                <p className="flex items-center gap-1.5 text-[11px] font-medium text-pill-fg/75">
-                    <MailSearch className="size-3.5" /> Prueba con un correo
-                </p>
-                <div className="flex gap-2">
-                    <textarea
-                        value={sample}
-                        onChange={(e) => setSample(e.target.value)}
-                        rows={3}
-                        placeholder={"Pega el asunto en la primera línea y el texto debajo:\nTu recibo de Netflix\nTotal: $299.00 MXN. Tu próximo cobro será el 20 de enero."}
-                        aria-label="Texto de un correo de prueba"
-                        className={`${field} flex-1 resize-none`}
-                    />
-                    <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="netflix.com" aria-label="Dominio del remitente" className={`${field} w-28 self-start`} />
-                </div>
-                {sample.trim() && (
-                    <p className={`text-[11px] ${parsed ? "text-pill-fg/80" : "text-pill-fg/40"}`}>
-                        {parsed ? describeEmailEvent(parsed) : "No parece un correo de suscripción (se ignoraría)."}
-                    </p>
-                )}
-            </div>
-        </SettingsGroup>
+        <EmailTest
+            placeholder={"Pega el asunto en la primera línea y el texto debajo:\nTu recibo de Netflix\nTotal: $299.00 MXN. Tu próximo cobro será el 20 de enero."}
+            aside={<input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="netflix.com" aria-label="Dominio del remitente" className={`${field} w-28 self-start`} />}
+            describe={(subject, text) => {
+                const parsed = parseSubscriptionEmail({ subject, text: text.replace(/\n/g, " "), domain: domain.trim().toLowerCase(), sender: "", date: isoDate(new Date()) });
+                return parsed ? describeEmailEvent(parsed) : null;
+            }}
+            ignored="No parece un correo de suscripción (se ignoraría)."
+        />
     );
 }

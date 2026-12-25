@@ -13,7 +13,7 @@ const announce = (state: UpdaterState) => {
 
 /**
  * Actualizaciones automáticas: comprueba al arrancar y cada 6 horas (si no se desactivó en
- * Configuración › Pantalla). Cuando una versión nueva queda descargada, lo avisa la isla de
+ * Configuración › Inicio y actualizaciones). Cuando una versión nueva queda descargada, lo avisa la isla de
  * actividad, y lo recuerda en cada comprobación; al pulsarla se instala (ver
  * src-tauri/src/updater.rs).
  */

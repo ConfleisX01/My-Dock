@@ -1,36 +1,59 @@
-import type { Key, ReactNode } from "react";
+import { useContext, type Key, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
-import { RotateCcw } from "lucide-react";
+import { ArrowRight, RotateCcw } from "lucide-react";
 import { Button, Slider, Switch, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { useScreenPanelStore, type ScreenSection } from "@/stores/screen-panel.store";
+import { MovedHints, PageActionsSlot } from "./settings-context";
 
 // Piezas comunes de las secciones de configuración (ScreenPanel)
 
-export function SettingsGroup({ title, action, children }: {
+/** Los botones de la página, en la cabecera de Configuración (ver settings-context.ts) */
+export function PageActions({ children }: { children: ReactNode }) {
+    const slot = useContext(PageActionsSlot);
+    return slot ? createPortal(children, slot) : null;
+}
+
+// «Antes en …»: solo mientras la página es nueva para ti
+function MovedNote({ from, className = "" }: { from?: string; className?: string }) {
+    const show = useContext(MovedHints);
+    if (!from || !show) return null;
+    return <span className={`text-[10px] text-pill-accent ${className}`}>Antes en {from}</span>;
+}
+
+export function SettingsGroup({ title, action, from, children }: {
     title: string;
     action?: ReactNode;
+    /** Grupo que vino entero de otra sección */
+    from?: string;
     children: ReactNode;
 }) {
     return (
-        <div className="flex flex-col gap-1.5">
-            <div className="flex min-h-5 items-center justify-between px-1">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-pill-fg/40">{title}</p>
-                {action}
+        <section className="flex flex-col gap-1.5">
+            <div className="flex min-h-5 items-center justify-between gap-3 px-1">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-pill-fg/50">{title}</h3>
+                <div className="flex items-center gap-2">
+                    <MovedNote from={from} />
+                    {action}
+                </div>
             </div>
             <div className="flex flex-col divide-y divide-pill-fg/5 rounded-xl bg-pill-fg/5">{children}</div>
-        </div>
+        </section>
     );
 }
 
-export function SettingsRow({ label, hint, icon: Icon, isDisabled, children }: {
+export function SettingsRow({ label, hint, icon: Icon, isDisabled, from, children }: {
     label: string;
     hint?: string;
     icon?: LucideIcon;
     isDisabled?: boolean;
+    /** Ajuste que vino de otra sección */
+    from?: string;
     children?: ReactNode;
 }) {
     return (
         <div
-            className={`flex min-h-12 items-center justify-between gap-3 px-3 py-2 text-xs transition-opacity ${
+            className={`flex min-h-13 items-center justify-between gap-3 px-3 py-2 text-xs transition-opacity ${
                 isDisabled ? "opacity-40" : ""
             }`}
         >
@@ -41,12 +64,28 @@ export function SettingsRow({ label, hint, icon: Icon, isDisabled, children }: {
                     </span>
                 )}
                 <div className="min-w-0">
-                    <p className="truncate text-pill-fg/80">{label}</p>
-                    {hint && <p className="truncate text-[10px] text-pill-fg/35">{hint}</p>}
+                    <p className="truncate text-pill-fg/85">{label}</p>
+                    {hint && <p className="truncate text-[10px] text-pill-fg/45">{hint}</p>}
+                    <MovedNote from={from} className="block" />
                 </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">{children}</div>
         </div>
+    );
+}
+
+/** Botón que lleva a otra página de Configuración */
+export function GoTo({ section, children = "Abrir" }: { section: ScreenSection; children?: ReactNode }) {
+    return (
+        <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => useScreenPanelStore.getState().setSection(section)}
+            className="h-7 gap-1 px-2.5 text-xs text-pill-accent hover:text-pill-accent"
+        >
+            {children}
+            <ArrowRight className="size-3" />
+        </Button>
     );
 }
 
@@ -128,7 +167,7 @@ export function SettingsSlider({ value, onChange, label, minValue = 0, maxValue 
                     <Slider.Thumb />
                 </Slider.Track>
             </Slider>
-            <span className="w-9 text-right text-[11px] tabular-nums text-pill-fg/40">
+            <span className="min-w-9 whitespace-nowrap text-right text-[11px] tabular-nums text-pill-fg/40">
                 {format ? format(value) : value}
             </span>
         </div>

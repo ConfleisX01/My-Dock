@@ -15,6 +15,7 @@ export interface DockNotification {
     message: string;
     count?: number;
     receivedAt: number; // ms; con count > 1 es la llegada más reciente
+    sentAt?: number; // ms; de la nube: cuándo se mandó (llega cuando el dock se conecta)
     origin?: NotificationOrigin;
     appId?: string; // AppUserModelId de Windows: icono y abrir la app
     windowsIds?: string[]; // ids en el centro de notificaciones de Windows (varias si se agruparon)

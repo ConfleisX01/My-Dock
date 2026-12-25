@@ -7,6 +7,7 @@ import { useActivities } from "@/hooks/useActivities";
 import { useCalendar } from "@/hooks/useCalendar";
 import { useReminders } from "@/hooks/useReminders";
 import { useSubscriptionReminders } from "@/hooks/useSubscriptionReminders";
+import { usePackageAlerts } from "@/hooks/usePackageAlerts";
 import { useAppInbox } from "@/hooks/useAppInbox";
 import { useCloudInbox } from "@/hooks/useCloudInbox";
 import { useCloudSync } from "@/hooks/useCloudSync";
@@ -28,7 +29,7 @@ import { useThemeVars } from "@/hooks/useThemeVars";
 import { PILL_COMPONENTS } from "@/widgets/registry";
 import type { PillZone } from "@/widgets/pill-layout";
 import { useSettingsStore } from "@/stores/settings.store";
-import { isScreenSection, useScreenPanelStore } from "@/stores/screen-panel.store";
+import { resolveScreenSection, useScreenPanelStore } from "@/stores/screen-panel.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import { useTaskbar } from "@/hooks/useTaskbar";
 import { useAppsStore } from "@/stores/apps.store";
@@ -36,7 +37,7 @@ import { ScreenPanel } from "./components/ScreenPanel";
 import { IslandBoundary } from "./components/IslandBoundary";
 import { AppBar } from "./widgets/taskbar/AppBar";
 
-/** Píldoras visibles de una zona, en el orden elegido en Configuración › Widgets. */
+/** Píldoras visibles de una zona, en el orden elegido en Configuración › Píldoras. */
 function PillZoneList({ zone }: { zone: PillZone }) {
   const layout = useSettingsStore((s) => s.pillLayout);
   return layout
@@ -49,7 +50,7 @@ function PillZoneList({ zone }: { zone: PillZone }) {
 
 /**
  * Barra de apps: aquí abajo, salvo que haga de barra de tareas en su propia ventana
- * (Configuración › Barra de tareas). Hasta saberlo no se pinta, para que no aparezca y se vaya.
+ * (Configuración › Barra de apps). Hasta saberlo no se pinta, para que no aparezca y se vaya.
  */
 function DockAppBar() {
   const { available, state } = useTaskbar();
@@ -59,7 +60,7 @@ function DockAppBar() {
     () =>
       window.dockApi?.taskbar?.onOpenPanel((section) => {
         useWidgetsStore.getState().close();
-        useScreenPanelStore.getState().open(isScreenSection(section) ? section : undefined);
+        useScreenPanelStore.getState().open(resolveScreenSection(section));
       }),
     []
   );
@@ -106,6 +107,7 @@ function App() {
   useTimer();
   useReminders();
   useSubscriptionReminders();
+  usePackageAlerts();
   useAppInbox();
   useCloudInbox();
   useCloudSync();

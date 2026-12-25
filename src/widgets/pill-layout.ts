@@ -24,6 +24,8 @@ export const DEFAULT_PILL_LAYOUT: readonly PillLayoutItem[] = [
     { id: "player", zone: "right", visible: true },
     // Luz Hue por Bluetooth: solo aparece mientras el foco está conectado
     { id: "hue", zone: "right", visible: true },
+    // Tus paquetes (desde el correo): solo aparece mientras algo va en camino
+    { id: "packages", zone: "right", visible: true },
     { id: "launcher", zone: "right", visible: true },
     { id: "productivity", zone: "right", visible: true },
     { id: "clipboard", zone: "right", visible: true },
@@ -82,5 +84,31 @@ export function setPillZone(layout: PillLayoutItem[], id: string, zone: PillZone
     const rest = layout.filter((p) => p.id !== id);
     let at = rest.length;
     for (let i = rest.length - 1; i >= 0; i--) if (rest[i].zone === zone) { at = i + 1; break; }
+    return [...rest.slice(0, at), { ...item, zone }, ...rest.slice(at)];
+}
+
+/**
+ * Coloca la píldora junto a otra (antes o después), en la zona de esa otra; sin `targetId`, al final
+ * de `zone`. Es lo que hace soltar una píldora al arrastrarla en Configuración › Píldoras.
+ */
+export function placePillInLayout(
+    layout: PillLayoutItem[],
+    id: string,
+    zone: PillZone,
+    targetId: string | null,
+    position: "before" | "after" = "after",
+): PillLayoutItem[] {
+    const item = layout.find((p) => p.id === id);
+    if (!item || item.id === targetId) return layout;
+    const rest = layout.filter((p) => p.id !== id);
+    const target = targetId ? rest.findIndex((p) => p.id === targetId) : -1;
+    let at: number;
+    if (target >= 0) {
+        at = position === "before" ? target : target + 1;
+        zone = rest[target].zone;
+    } else {
+        at = rest.length;
+        for (let i = rest.length - 1; i >= 0; i--) if (rest[i].zone === zone) { at = i + 1; break; }
+    }
     return [...rest.slice(0, at), { ...item, zone }, ...rest.slice(at)];
 }

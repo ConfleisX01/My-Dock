@@ -1,12 +1,32 @@
 import { create } from "zustand";
 
-const SECTIONS = ["appearance", "weather", "widgets", "notifications", "subscriptions", "phone", "cloud", "display", "apps", "taskbar", "gamemode", "keyboard", "calendar"] as const;
+// Páginas de Configuración (el menú y sus grupos están en lib/settings-pages.ts)
+const SECTIONS = [
+    "startup", "display", "keyboard",
+    "appearance", "pills", "bar",
+    "notifications", "cards", "packages", "focus", "activities",
+    "weather", "calendar", "clipboard", "hue",
+    "phone", "cloud",
+] as const;
 
 export type ScreenSection = (typeof SECTIONS)[number];
 
-/** Para lo que llega de fuera (la barra de tareas pide abrir una sección) */
-export const isScreenSection = (value: unknown): value is ScreenSection =>
-    typeof value === "string" && (SECTIONS as readonly string[]).includes(value);
+/** Nombres de antes de agruparlas (los pueden mandar la barra de tareas o una versión anterior). */
+const RENAMED: Record<string, ScreenSection> = {
+    widgets: "pills",
+    apps: "bar",
+    taskbar: "bar",
+    subscriptions: "cards",
+    paquetes: "packages",
+    gamemode: "focus",
+};
+
+/** Para lo que llega de fuera (la barra de tareas pide abrir una sección): la sección, o nada. */
+export function resolveScreenSection(value: unknown): ScreenSection | undefined {
+    if (typeof value !== "string") return undefined;
+    if ((SECTIONS as readonly string[]).includes(value)) return value as ScreenSection;
+    return RENAMED[value];
+}
 
 interface ScreenPanelState {
     isOpen: boolean;

@@ -1,0 +1,87 @@
+import {
+    Bell, CalendarDays, ClipboardList, Cloud, createLucideIcon, Globe, Keyboard, Lightbulb, Monitor, Moon, Package, PanelBottom, Pen, Power,
+    Smartphone, Sparkles, WalletCards, type LucideIcon,
+} from "lucide-react";
+import type { ScreenSection } from "@/stores/screen-panel.store";
+
+/** Dos píldoras apiladas, como las de la barra del dock */
+export const PillsIcon = createLucideIcon("Pills", [
+    ["path", { d: "M5 4h14a3 3 0 0 1 0 6H5a3 3 0 0 1 0-6z", key: "top" }],
+    ["path", { d: "M5 14h7a3 3 0 0 1 0 6H5a3 3 0 0 1 0-6z", key: "bottom" }],
+]);
+
+export interface SettingsPage {
+    id: ScreenSection;
+    label: string;
+    description: string;
+    icon: LucideIcon;
+    /** Para el buscador del menú y la paleta: lo que hay dentro de la página */
+    keywords: string[];
+    /** Página nueva (o que junta ajustes de otras): lleva «Nueva» hasta que la visitas */
+    isNew?: boolean;
+}
+
+export interface SettingsGroup {
+    title: string;
+    pages: SettingsPage[];
+}
+
+export const SETTINGS_GROUPS: SettingsGroup[] = [
+    {
+        title: "General",
+        pages: [
+            { id: "startup", label: "Inicio y actualizaciones", description: "Arrancar con Windows y buscar versiones nuevas", icon: Power, keywords: ["iniciar con windows", "arranque", "actualizar", "version", "update"], isNew: true },
+            { id: "display", label: "Pantalla", description: "En qué monitor vive el dock y qué hace si cambian las pantallas", icon: Monitor, keywords: ["monitor", "pantallas", "desconecta", "reconectar"] },
+            { id: "keyboard", label: "Teclado", description: "Atajos globales y teclas con el dock enfocado", icon: Keyboard, keywords: ["atajos", "shortcuts", "teclas", "win+1", "combinacion"] },
+        ],
+    },
+    {
+        title: "Aspecto",
+        pages: [
+            { id: "appearance", label: "Apariencia", description: "Temas, colores, cristal líquido y movimiento", icon: Pen, keywords: ["tema", "colores", "acento", "degradado", "cristal", "portada", "animaciones"] },
+            { id: "pills", label: "Píldoras", description: "Qué píldoras se ven, en qué lado y cómo se portan al abrir una", icon: PillsIcon, keywords: ["widgets", "orden", "izquierda", "derecha", "ocultar", "cerrar sola", "compacto", "vista previa"] },
+            { id: "bar", label: "Barra de apps", description: "Apps fijadas, aspecto, posición y usarla como barra de tareas", icon: PanelBottom, keywords: ["apps", "fijar", "lupa", "barra de tareas", "notch", "bandeja", "reloj", "monitor"], isNew: true },
+        ],
+    },
+    {
+        title: "Avisos",
+        pages: [
+            { id: "notifications", label: "Notificaciones", description: "Aviso emergente, sonido, lista y reglas por app", icon: Bell, keywords: ["sonido", "reglas", "banner", "volumen", "prioridad", "windows"] },
+            { id: "cards", label: "Tarjetas del centro", description: "La tarjeta grande del centro: banco y suscripciones", icon: WalletCards, keywords: ["suscripciones", "cobros", "banco", "nu", "gmail", "correo", "netflix"], isNew: true },
+            { id: "packages", label: "Paquetes", description: "Tus compras de Mercado Libre y Amazon, desde el correo y WhatsApp", icon: Package, keywords: ["mercado libre", "amazon", "envios", "entregas", "pedidos", "compras", "paqueteria", "gmail", "correo", "whatsapp", "repartidor"], isNew: true },
+            { id: "focus", label: "Concentración", description: "No molestar, Pomodoro y Modo juego en un solo lugar", icon: Moon, keywords: ["no molestar", "dnd", "pomodoro", "temporizador", "modo juego", "juegos", "descanso"], isNew: true },
+            { id: "activities", label: "Actividades en vivo", description: "Avisos breves del sistema en la isla central", icon: Sparkles, keywords: ["isla", "cancion", "volumen", "auriculares", "bateria", "microfono", "camara"], isNew: true },
+        ],
+    },
+    {
+        title: "Widgets",
+        pages: [
+            { id: "weather", label: "Clima", description: "Ciudad, unidades y pronóstico", icon: Cloud, keywords: ["ciudad", "ubicacion", "unidades", "temperatura", "viento"] },
+            { id: "calendar", label: "Calendario", description: "Tus calendarios iCal y avisos antes de cada evento", icon: CalendarDays, keywords: ["google", "outlook", "ical", "eventos", "suscripcion"] },
+            { id: "clipboard", label: "Portapapeles", description: "Historial de lo que copias", icon: ClipboardList, keywords: ["copiado", "historial", "pegar"], isNew: true },
+            { id: "hue", label: "Foco Hue", description: "El foco Hue por Bluetooth", icon: Lightbulb, keywords: ["luz", "bluetooth", "philips", "escenas"], isNew: true },
+        ],
+    },
+    {
+        title: "Conexiones",
+        pages: [
+            { id: "phone", label: "Teléfono", description: "Archivos, textos, botonera y avisos por la red local", icon: Smartphone, keywords: ["movil", "compartir", "qr", "token", "archivos", "botones", "deck"] },
+            { id: "cloud", label: "Nube y cuenta", description: "Supabase, tu usuario y la sincronización", icon: Globe, keywords: ["supabase", "usuario", "internet", "sincronizar"] },
+        ],
+    },
+];
+
+export const SETTINGS_PAGES: SettingsPage[] = SETTINGS_GROUPS.flatMap((g) => g.pages);
+
+export const settingsPage = (id: ScreenSection): SettingsPage => SETTINGS_PAGES.find((p) => p.id === id) ?? SETTINGS_PAGES[0];
+
+export const settingsGroupOf = (id: ScreenSection): string => SETTINGS_GROUPS.find((g) => g.pages.some((p) => p.id === id))?.title ?? "";
+
+/** Sin tildes ni mayúsculas, para buscar «configuracion» y encontrar «Configuración» */
+export const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+export function matchesPage(page: SettingsPage, query: string): boolean {
+    const q = fold(query.trim());
+    if (!q) return true;
+    return [page.label, page.description, ...page.keywords].some((t) => fold(t).includes(q));
+}

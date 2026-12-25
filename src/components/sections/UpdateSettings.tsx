@@ -39,7 +39,7 @@ export function UpdateSettings() {
     const ready = state?.status === "ready";
 
     return (
-        <SettingsGroup title="Actualizaciones">
+        <SettingsGroup title="Actualizaciones" from="Pantalla">
             <SettingsRow label={`My Dock ${state?.current ?? ""}`.trim()} hint={describe(state)} icon={ready ? Download : Sparkles}>
                 {ready ? (
                     <Button size="sm" onPress={() => void api.install()} className="h-7 gap-1.5 rounded-lg bg-pill-accent px-3 text-xs text-pill-on-accent">

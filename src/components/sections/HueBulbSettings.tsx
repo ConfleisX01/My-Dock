@@ -126,7 +126,7 @@ export function HueBulbSettings() {
     const connectedMissing = connected?.address && found && !found.some((d) => d.address === connected.address);
 
     return (
-        <SettingsGroup title="Foco Hue" action={<Chip size="sm" variant="soft" color={st.color}>{st.label}</Chip>}>
+        <SettingsGroup title="Foco Hue" from="Widgets" action={<Chip size="sm" variant="soft" color={st.color}>{st.label}</Chip>}>
             <SettingsRow label={current ? (currentName ?? "Foco Hue") : "Ningún foco elegido"} hint={hint} icon={Bluetooth}>
                 <Button size="sm" variant="secondary" onPress={() => void scan()} isDisabled={scanning} className="h-7 gap-1.5 px-3 text-xs">
                     {scanning ? <LoaderCircle className="size-3.5 animate-spin" /> : <Search className="size-3.5" />}

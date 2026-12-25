@@ -8,6 +8,7 @@
 //!   GET  http://<ip-de-la-pc>:47200/?token=<token>   -> página para el teléfono (imágenes, texto y avisos)
 //!   /share...                                         -> compartir (share.rs y share_text.rs; token siempre)
 //!   /deck...                                          -> botones del teléfono (deck.rs; token siempre)
+//!   /hue                                              -> la luz Hue a través de la PC (hue.rs; token siempre)
 //!
 //! Escucha en todas las interfaces para que el teléfono llegue por la IP de la PC, pero solo
 //! acepta IPs de la red local.
@@ -19,6 +20,7 @@
 use crate::notifications::normalize;
 use crate::paths;
 use crate::deck::{self, Deck};
+use crate::hue::{self, Hue};
 use crate::share::{self, Share};
 use base64::Engine;
 use serde_json::{Value, json};
@@ -265,7 +267,13 @@ impl Remote {
     }
 }
 
-pub fn start(app_data: &Path, share: Arc<Share>, deck: Arc<Deck>, on_notification: impl Fn(Value) + Send + Sync + 'static) -> Arc<Remote> {
+pub fn start(
+    app_data: &Path,
+    share: Arc<Share>,
+    deck: Arc<Deck>,
+    hue: Arc<Hue>,
+    on_notification: impl Fn(Value) + Send + Sync + 'static,
+) -> Arc<Remote> {
     let file = paths::data_file(app_data, "remote-notifications.json");
     let remote = Arc::new(Remote { token: RwLock::new(load_token(&file)), file, listening: Mutex::new(None) });
     let on_notification: OnNotification = Arc::new(on_notification);
@@ -291,20 +299,28 @@ pub fn start(app_data: &Path, share: Arc<Share>, deck: Arc<Deck>, on_notificatio
             println!("[notificaciones] desde el teléfono: http://{ip}:{PORT}/ (el token está en Configuración › Teléfono)");
         }
 
-        serve(&server, &shared.token, &share, &deck, &on_notification);
+        serve(&server, &shared.token, &share, &deck, &hue, &on_notification);
     });
     remote
 }
 
-fn serve(server: &Server, token: &RwLock<String>, share: &Arc<Share>, deck: &Arc<Deck>, on_notification: &OnNotification) {
+fn serve(server: &Server, token: &RwLock<String>, share: &Arc<Share>, deck: &Arc<Deck>, hue: &Arc<Hue>, on_notification: &OnNotification) {
     let mut limiter = RateLimiter::default();
     for req in server.incoming_requests() {
         let token = token.read().unwrap().clone();
-        handle(on_notification, share, deck, &token, &mut limiter, req);
+        handle(on_notification, share, deck, hue, &token, &mut limiter, req);
     }
 }
 
-fn handle(on_notification: &OnNotification, share: &Arc<Share>, deck: &Arc<Deck>, token: &str, limiter: &mut RateLimiter, req: Request) {
+fn handle(
+    on_notification: &OnNotification,
+    share: &Arc<Share>,
+    deck: &Arc<Deck>,
+    hue: &Arc<Hue>,
+    token: &str,
+    limiter: &mut RateLimiter,
+    req: Request,
+) {
     let Some(remote) = req.remote_addr().map(|a| a.ip()) else { return };
 
     // 1) Solo red local
@@ -344,11 +360,19 @@ fn handle(on_notification: &OnNotification, share: &Arc<Share>, deck: &Arc<Deck>
         return deck::route(deck, req, path);
     }
 
+    // 5) La luz Hue: también con token siempre (enciende y apaga la luz de la habitación)
+    if path == "/hue" || path.starts_with("/hue/") {
+        if !safe_eq(&read_token(&req), token) {
+            return share::respond_error(req, 401, json!({ "error": "Token inválido: vuelve a escanear el código QR del dock" }));
+        }
+        return hue::route(hue, req, path);
+    }
+
     if *req.method() != Method::Post || path != "/notify" {
         return respond_empty(req, 404);
     }
 
-    // 5) Token obligatorio salvo desde la propia PC
+    // 6) Token obligatorio salvo desde la propia PC
     let local = is_loopback(remote);
     if !local && !safe_eq(&read_token(&req), token) {
         return respond_json(req, 401, json!({ "error": "Token inválido" }));
@@ -476,16 +500,21 @@ mod tests {
     /// Servidor en un puerto libre; devuelve su dirección y lo que llega como aviso
     fn spawn_server(share: Arc<Share>) -> (std::net::SocketAddr, Arc<Mutex<Vec<Value>>>) {
         let dir = crate::deck::tests::temp_dir("remote");
-        spawn_server_with(share, Deck::new(&dir, Arc::new(crate::deck::tests::FakePc::default())))
+        spawn_server_with(share, Deck::new(&dir, Arc::new(crate::deck::tests::FakePc::default())), no_hue())
     }
 
-    fn spawn_server_with(share: Arc<Share>, deck: Arc<Deck>) -> (std::net::SocketAddr, Arc<Mutex<Vec<Value>>>) {
+    /// La luz sin servicio (apagada): las pruebas que la usan le dan las líneas con feed
+    fn no_hue() -> Arc<Hue> {
+        Hue::new(Vec::new(), None, PathBuf::from("hue-scenes.json"), |_, _| {})
+    }
+
+    fn spawn_server_with(share: Arc<Share>, deck: Arc<Deck>, hue: Arc<Hue>) -> (std::net::SocketAddr, Arc<Mutex<Vec<Value>>>) {
         let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
         let addr = server.server_addr().to_ip().unwrap();
         let received = Arc::new(Mutex::new(Vec::<Value>::new()));
         let sink = Arc::clone(&received);
         let on: OnNotification = Arc::new(move |n| sink.lock().unwrap().push(n));
-        std::thread::spawn(move || serve(&server, &RwLock::new(TOKEN.into()), &share, &deck, &on));
+        std::thread::spawn(move || serve(&server, &RwLock::new(TOKEN.into()), &share, &deck, &hue, &on));
         (addr, received)
     }
 
@@ -498,7 +527,7 @@ mod tests {
         let pc = Arc::new(FakePc::default());
         let deck = Deck::new(&dir, Arc::clone(&pc));
         let share = Share::new(&dir, crate::share::tests::folders(&dir), |_| {}, |_| {});
-        let (addr, _) = spawn_server_with(share, Arc::clone(&deck));
+        let (addr, _) = spawn_server_with(share, Arc::clone(&deck), no_hue());
         let auth = format!("Authorization: Bearer {TOKEN}\r\n");
         let call = |method: &str, path: &str, auth: &str| {
             let (code, head, body) = exchange(addr, format!("{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
@@ -551,6 +580,66 @@ mod tests {
 
         deck.update(&json!({ "enabled": false }));
         assert_eq!(call("POST", &format!("/deck/press/{scene}"), &auth).0, 403);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hue_routes() {
+        let dir = temp_dir("hue");
+        let hue = Hue::new(Vec::new(), None, dir.join("hue-scenes.json"), |_, _| {});
+        let share = Share::new(&dir, crate::share::tests::folders(&dir), |_| {}, |_| {});
+        let deck = Deck::new(&dir, Arc::new(crate::deck::tests::FakePc::default()));
+        let (addr, _) = spawn_server_with(share, deck, Arc::clone(&hue));
+        let auth = format!("Authorization: Bearer {TOKEN}\r\n");
+        let call = |method: &str, path: &str, auth: &str, body: &str| {
+            let len = body.len();
+            let raw = format!("{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}Content-Type: application/json\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{body}");
+            let (code, _, body) = exchange(addr, raw.as_bytes());
+            (code, String::from_utf8_lossy(&body).into_owned())
+        };
+
+        // Token siempre, también desde la propia PC
+        assert_eq!(call("GET", "/hue", "", "").0, 401);
+        assert_eq!(call("POST", "/hue", "", r#"{"cmd":"toggle"}"#).0, 401);
+
+        // Con la píldora desactivada se ve el estado, pero no se puede mandar nada
+        let (code, body) = call("GET", "/hue", &auth, "");
+        assert_eq!(code, 200, "{body}");
+        let view: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!((view["status"].as_str(), view["state"].is_null()), (Some("off"), true));
+        let rev = view["rev"].as_str().unwrap().to_owned();
+        assert_eq!(call("GET", &format!("/hue?rev={rev}"), &auth, "").0, 304);
+        let (code, body) = call("POST", "/hue?reply=text", &auth, r#"{"cmd":"toggle"}"#);
+        assert_eq!(code, 503);
+        assert!(body.starts_with("✗ La luz está desactivada en la PC"), "{body}");
+
+        // Conectada: el estado llega al teléfono y la revisión cambia
+        hue.feed(r#"{"type": "status", "status": "connected", "message": ""}"#);
+        hue.feed(r#"{"type": "state", "power": true, "brightness": 55, "scene": "sunset"}"#);
+        let (code, body) = call("GET", &format!("/hue?rev={rev}"), &auth, "");
+        assert_eq!(code, 200);
+        let view: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!((view["status"].as_str(), view["state"]["scene"].as_str()), (Some("connected"), Some("sunset")));
+
+        // Los comandos pasan por la misma lista blanca que los de la UI
+        let written = crate::hue::tests::SharedBuf::default();
+        hue.attach(Box::new(written.clone()));
+        assert_eq!(call("POST", "/hue", &auth, r#"{"cmd":"brightness","value":40.4,"extra":"x"}"#), (200, r#"{"ok":true}"#.to_owned()));
+        assert_eq!(call("POST", "/hue?reply=text", &auth, r#"{"cmd":"scene","key":"sunset"}"#), (200, "✓ Hecho".to_owned()));
+        let (code, body) = call("POST", "/hue", &auth, r#"{"cmd":"rm -rf"}"#);
+        assert_eq!(code, 400);
+        assert!(body.contains("no es válido"), "{body}");
+        assert_eq!(call("POST", "/hue", &auth, "no es json").0, 400);
+        assert_eq!(call("POST", "/hue", &auth, &format!(r#"{{"cmd":"save_scene","name":"{}"}}"#, "x".repeat(3000))).0, 413);
+        assert_eq!(written.text(), "{\"cmd\":\"brightness\",\"value\":40}\n{\"cmd\":\"scene\",\"key\":\"sunset\"}\n");
+
+        // Los errores del servicio, con su número
+        hue.feed(r#"{"type": "error", "message": "No se pudo enviar a la luz"}"#);
+        let (_, body) = call("GET", "/hue", &auth, "");
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["error"], json!({ "id": 1, "message": "No se pudo enviar a la luz" }));
+
+        assert_eq!(call("GET", "/hue/otra", &auth, "").0, 404);
+        assert_eq!(call("PUT", "/hue", &auth, "").0, 405);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

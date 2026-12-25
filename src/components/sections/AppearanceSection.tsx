@@ -1,12 +1,11 @@
-import { Fragment, type CSSProperties, type ReactNode } from "react";
-import { Bell, Check, Clock, Disc3, Monitor, Music, Paintbrush } from "lucide-react";
-import { Button } from "@heroui/react";
+import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
+import { Bell, Check, Clock, Disc3, Monitor, Music, Paintbrush, Sparkles } from "lucide-react";
+import { Button, Chip } from "@heroui/react";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
 import { hexToHsl, hslToHex } from "@/lib/color";
 import { PRESETS, SYSTEM_PRESET_ID, glassStyle, systemTheme, type PillTheme } from "@/lib/themes";
-import { SectionHeader } from "./SectionHeader";
-import { ResetButton, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
+import { PageActions, ResetButton, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
 type ColorKey = "background" | "border" | "text" | "highlight" | "accent";
 type OpacityKey = "backgroundOpacity" | "borderOpacity" | "highlightOpacity";
@@ -203,14 +202,14 @@ export function AppearanceSection() {
     const systemAccent = useThemeStore((s) => s.systemAccent);
     const coverTint = useSettingsStore((s) => s.pills.coverTint);
     const setPills = useSettingsStore((s) => s.setPills);
+    // Aún en diseño: no cambia nada todavía (estaba en Widgets › Próximamente)
+    const [animations, setAnimations] = useState(true);
 
     return (
-        <div className="flex flex-col gap-4">
-            <SectionHeader
-                title="Apariencia"
-                description="Colores y transparencia de las píldoras del dock"
-                action={<ResetButton onPress={reset} />}
-            />
+        <div className="flex flex-col gap-5">
+            <PageActions>
+                <ResetButton onPress={reset} />
+            </PageActions>
 
             {/* Vista previa en vivo del tema actual */}
             <div className={`flex h-20 items-center rounded-xl px-4 ${DESKTOP_BG}`}>
@@ -287,6 +286,13 @@ export function AppearanceSection() {
                         isSelected={coverTint}
                         onChange={(value) => setPills({ coverTint: value })}
                     />
+                </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup title="Movimiento">
+                <SettingsRow label="Animaciones" hint="Transiciones al expandir y contraer" icon={Sparkles} from="Widgets › Próximamente">
+                    <Chip size="sm" variant="soft" color="accent">En diseño</Chip>
+                    <SettingsSwitch label="Animaciones" isSelected={animations} onChange={setAnimations} />
                 </SettingsRow>
             </SettingsGroup>
         </div>

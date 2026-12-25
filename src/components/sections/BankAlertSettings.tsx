@@ -35,7 +35,7 @@ export function BankAlertSettings() {
     };
 
     return (
-        <SettingsGroup title="Movimientos del banco">
+        <SettingsGroup title="Movimientos del banco" from="Notificaciones">
             <SettingsRow label="Tarjeta en el centro de la pantalla" hint="Compras, transferencias y cargos de Nu, encima de todo (también de un juego)" icon={Landmark}>
                 <SettingsSwitch label="Tarjeta de movimientos del banco" isSelected={settings.bankCard} onChange={(bankCard) => setNotifications({ bankCard })} />
             </SettingsRow>

@@ -192,7 +192,7 @@ function useAutoClose(id: string, isOpen: boolean) {
 
 export function PillContainer({
     id, label, collapsed, expanded, circular = false, compact, className = "", highlight = false, tint, overlay, onPress,
-    settingsSection = "widgets", onWheel, onMiddleClick, peek,
+    settingsSection = "pills", onWheel, onMiddleClick, peek,
 }: PillProps) {
     const isOpen = useWidgetsStore((s) => s.activeId === id);
     const otherOpen = useWidgetsStore((s) => s.activeId !== null && s.activeId !== id);

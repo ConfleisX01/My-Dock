@@ -4,7 +4,6 @@ import { Button } from "@heroui/react";
 import { formatAgo } from "@/components/notification/accent";
 import { syncFeeds } from "@/hooks/useCalendar";
 import { FEED_COLORS, useCalendarStore, type CalendarFeed } from "@/stores/calendar.store";
-import { SectionHeader } from "./SectionHeader";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
 function FeedRow({ feed }: { feed: CalendarFeed }) {
@@ -104,8 +103,7 @@ export function CalendarSection() {
     const setAlertLead = useCalendarStore((s) => s.setAlertLead);
 
     return (
-        <div className="flex flex-col gap-4">
-            <SectionHeader title="Calendario" description="Tus eventos en la píldora del calendario y avisos antes de que empiecen" />
+        <div className="flex flex-col gap-5">
 
             <SettingsGroup title="Calendarios conectados">
                 {feeds.map((feed) => <FeedRow key={feed.id} feed={feed} />)}

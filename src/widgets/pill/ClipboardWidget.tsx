@@ -145,7 +145,7 @@ function ClipboardPanel() {
     );
 }
 
-/** Historial del portapapeles; desactivado en Configuración › Widgets no se muestra ni se guarda nada. */
+/** Historial del portapapeles; desactivado en Configuración › Portapapeles no se muestra ni se guarda nada. */
 export function ClipboardWidget() {
     const enabled = useSettingsStore((s) => s.pills.clipboard);
     const count = useClipboardStore((s) => s.items.length);
@@ -154,6 +154,7 @@ export function ClipboardWidget() {
     return (
         <PillContainer
             id="clipboard"
+            settingsSection="clipboard"
             peek={<ClipboardPeek />}
             circular
             label={`Portapapeles${count ? `, ${count} ${count === 1 ? "elemento" : "elementos"}` : ""}`}

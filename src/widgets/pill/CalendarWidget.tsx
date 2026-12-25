@@ -52,6 +52,7 @@ export function CalendarWidget() {
     return (
         <PillContainer
             id="calendar"
+            settingsSection="calendar"
             peek={<CalendarPeek />}
             label={`Calendario, ${shortDate.format(now)}${soon ? `. Próximo: ${soon.title} a las ${formatTime(soon.start)}` : ""}`}
             compact={<CalendarIcon className="w-5" />}

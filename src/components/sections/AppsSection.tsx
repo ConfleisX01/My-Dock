@@ -5,7 +5,6 @@ import { importWindowsPins, pinFromFile, pinInstalledApp } from "@/lib/apps";
 import { useTrimmedIcon } from "@/lib/icon-trim";
 import { isPinned, useAppsStore } from "@/stores/apps.store";
 import type { InstalledApp } from "@/types/apps";
-import { SectionHeader } from "./SectionHeader";
 import { SettingsGroup } from "./SettingsControls";
 
 function AppTileIcon({ icon: raw, name, size }: { icon: string | null; name: string; size: number }) {
@@ -106,7 +105,8 @@ function InstalledApps() {
 
     return (
         <SettingsGroup
-            title="Aplicaciones instaladas"
+            title="Añadir apps"
+            from="Apps › Aplicaciones instaladas"
             action={
                 <Button variant="ghost" size="sm" onPress={() => load(true)} isDisabled={loading} className="h-6 gap-1 px-2 text-[11px] text-pill-fg/50 hover:text-pill-fg">
                     <RefreshCcw className={`size-3 ${loading ? "animate-spin" : ""}`} />
@@ -192,31 +192,29 @@ function ImportFromWindows() {
     );
 }
 
-export function AppsSection() {
+/** Añadir a la barra un ejecutable o un acceso directo cualquiera */
+export function AddFileButton() {
+    return (
+        <Button variant="secondary" size="sm" onPress={() => void pinFromFile()} isDisabled={!window.dockApi} className="h-7 gap-1.5 px-3 text-xs">
+            <FilePlus2 className="size-3.5" />
+            Añadir archivo…
+        </Button>
+    );
+}
+
+/** Las apps fijadas en la barra, importar las de Windows y la lista para añadir más (antes, Apps) */
+export function PinnedAppsGroups() {
     const count = useAppsStore((s) => s.pinned.length);
 
     return (
-        <div className="flex flex-col gap-4">
-            <SectionHeader
-                title="Barra de apps"
-                description="Las apps fijadas en la barra; su aspecto y su posición están en Barra de tareas"
-                action={
-                    <Button variant="secondary" size="sm" onPress={() => void pinFromFile()} isDisabled={!window.dockApi} className="h-7 gap-1.5 px-3 text-xs">
-                        <FilePlus2 className="size-3.5" />
-                        Añadir archivo…
-                    </Button>
-                }
-            />
-
-            <SettingsGroup title="En la barra" action={<Chip size="sm" variant="soft">{count}</Chip>}>
+        <>
+            <SettingsGroup title="Apps fijadas" action={<Chip size="sm" variant="soft">{count}</Chip>}>
                 <PinnedList />
             </SettingsGroup>
 
             <ImportFromWindows />
 
             <InstalledApps />
-
-            <p className="text-center text-[10px] text-pill-fg/30">Clic derecho sobre un icono de la barra para volver aquí</p>
-        </div>
+        </>
     );
 }

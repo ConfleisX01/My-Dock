@@ -6,7 +6,7 @@ const ERROR_MS = 4000;
 
 /**
  * Luz Hue: el servicio de Python solo corre mientras la píldora está activada en
- * Configuración › Widgets; aquí se le avisa y se recibe su estado en vivo.
+ * Configuración › Píldoras; aquí se le avisa y se recibe su estado en vivo.
  */
 export function useHue() {
     const enabled = useSettingsStore((s) => s.pillLayout.some((p) => p.id === "hue" && p.visible));

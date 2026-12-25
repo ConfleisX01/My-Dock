@@ -38,7 +38,10 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function describe(state: HueState, catalog: HueCatalog | null): string {
     if (!state.power) return "Apagada";
-    const what = runningName(state, catalog) ?? (state.mode === "temperature" && state.kelvin ? `Blanco ${state.kelvin} K` : "Color");
+    const what =
+        runningName(state, catalog) ??
+        catalog?.scenes.find((s) => s.key === state.scene)?.name ??
+        (state.mode === "temperature" && state.kelvin ? `Blanco ${state.kelvin} K` : (catalog?.colors.find((c) => c.key === state.named)?.name ?? "Color"));
     return state.brightness !== null ? `${what} · ${state.brightness}%` : what;
 }
 
@@ -140,7 +143,13 @@ function ColorTab({ state, catalog }: { state: HueState; catalog: HueCatalog | n
             >
                 <div className="grid grid-cols-7 justify-items-center gap-y-2">
                     {catalog?.colors.map((c) => (
-                        <Swatch key={c.key} color={c.color} label={capitalize(c.key)} onPress={() => sendHue({ cmd: "color", color: c.color })} />
+                        <Swatch
+                            key={c.key}
+                            color={c.color}
+                            label={c.name ?? capitalize(c.key)}
+                            active={state.power === true && state.named === c.key && !state.scene}
+                            onPress={() => sendHue({ cmd: "color", color: c.color })}
+                        />
                     ))}
                 </div>
             </Section>
@@ -151,7 +160,7 @@ function ColorTab({ state, catalog }: { state: HueState; catalog: HueCatalog | n
                             key={k}
                             color={kelvinToHex(k)}
                             label={`${k} K`}
-                            active={state.power === true && state.mode === "temperature" && Math.abs((state.kelvin ?? 0) - k) < 150}
+                            active={state.power === true && !state.scene && state.mode === "temperature" && Math.abs((state.kelvin ?? 0) - k) < 150}
                             onPress={() => sendHue({ cmd: "temperature", kelvin: k })}
                         />
                     ))}
@@ -161,9 +170,10 @@ function ColorTab({ state, catalog }: { state: HueState; catalog: HueCatalog | n
     );
 }
 
-function ScenesTab({ catalog }: { catalog: HueCatalog | null }) {
+function ScenesTab({ state, catalog }: { state: HueState; catalog: HueCatalog | null }) {
     const [name, setName] = useState("");
     const scenes = catalog?.scenes ?? [];
+    const current = state.power === true ? state.scene : null;
 
     const save = (e: FormEvent) => {
         e.preventDefault();
@@ -179,8 +189,11 @@ function ScenesTab({ catalog }: { catalog: HueCatalog | null }) {
                     <div key={scene.key} className="group relative">
                         <button
                             type="button"
+                            aria-pressed={current === scene.key}
                             onClick={() => sendHue({ cmd: "scene", key: scene.key })}
-                            className="flex w-full items-center gap-2 rounded-xl bg-pill-fg/5 px-2.5 py-2 text-left text-[11px] outline-none transition hover:bg-pill-fg/10 focus-visible:ring-2 focus-visible:ring-pill-accent/60"
+                            className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] outline-none transition focus-visible:ring-2 focus-visible:ring-pill-accent/60 ${
+                                current === scene.key ? "bg-pill-fg/15 ring-1 ring-pill-fg/30" : "bg-pill-fg/5 hover:bg-pill-fg/10"
+                            }`}
                         >
                             <span className="size-3 shrink-0 rounded-full" style={{ background: scene.color, boxShadow: `0 0 8px ${scene.color}` }} />
                             <span className="min-w-0 truncate">{scene.name}</span>
@@ -364,6 +377,7 @@ export function HueWidget() {
     return (
         <PillContainer
             id="hue"
+            settingsSection="hue"
             label={`Luz ${name}, ${on ? `encendida al ${brightness}%` : "apagada"}`}
             tint={on ? color : null}
             onWheel={onWheel}
@@ -441,7 +455,7 @@ export function HueWidget() {
 
                     <div role="tabpanel" className="flex flex-col gap-3">
                         {tab === "color" && <ColorTab state={state} catalog={catalog} />}
-                        {tab === "scenes" && <ScenesTab catalog={catalog} />}
+                        {tab === "scenes" && <ScenesTab state={state} catalog={catalog} />}
                         {tab === "effects" && <EffectsTab state={state} catalog={catalog} />}
                         {tab === "more" && <MoreTab state={state} />}
                     </div>

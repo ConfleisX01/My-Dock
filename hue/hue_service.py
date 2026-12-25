@@ -34,6 +34,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 # El protocolo va por el stdout real; todo lo que imprima el controlador (print) va a stderr,
@@ -63,6 +64,10 @@ EXIT_TIMEOUT_S = 4      # margen para desconectar al cerrar
 EXIT_UNAVAILABLE = 3    # el dock no reintenta
 SCAN_DEFAULT_S = 10     # búsqueda de focos para Configuración
 MAC = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+# Las claves de los colores van sin tilde; su nombre, con ella
+COLOR_NAMES = {"ambar": "Ámbar", "indigo": "Índigo"}
+# Cómo llama el controlador al amanecer y a dormir mientras corren: "amanecer (10 min)"
+GRADUAL = re.compile(r"^(amanecer|dormir) \((\d+(?:\.\d+)?) min\)$")
 
 log = logging.getLogger("hue-service")
 
@@ -118,6 +123,28 @@ def scene_hex(scene: hc.Scene) -> str:
     return kelvin_to_hex(hc.mired_to_kelvin(scene.mired or 366))
 
 
+def color_name(key: str) -> str:
+    return COLOR_NAMES.get(key, key.capitalize())
+
+
+def scene_key(name: str) -> str:
+    """La clave de una escena propia: solo a-z, 0-9 y guiones (lo que deja pasar el dock, hue.rs
+    › key), y como mucho 48. «Noche cálida» -> "custom-noche-calida"."""
+    plain = "".join(ch for ch in unicodedata.normalize("NFKD", name.lower()) if not unicodedata.combining(ch))
+    slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:41].strip("-")
+    return "custom-" + (slug or "escena")
+
+
+def gradual_of(animation: str | None) -> dict | None:
+    """El amanecer o el dormir en marcha: {"kind": "wake" | "sleep", "minutes": 10}."""
+    match = GRADUAL.match(animation or "")
+    if not match:
+        return None
+    minutes = float(match[2])
+    return {"kind": "wake" if match[1] == "amanecer" else "sleep",
+            "minutes": int(minutes) if minutes.is_integer() else minutes}
+
+
 # ---------------------------------------------------------------------------
 # Servicio
 # ---------------------------------------------------------------------------
@@ -135,6 +162,7 @@ class HueService:
         self.watched_light = None
         self.state_dirty = False
         self.closing = False
+        self.last_scene: str | None = None  # la última escena aplicada o guardada
 
     # ----- Salida ----------------------------------------------------------
 
@@ -167,13 +195,30 @@ class HueService:
             "effects": [{"key": k, "name": label} for k, (_, label) in hc.NATIVE_EFFECTS.items()],
             "animations": [{"key": k, "name": label} for k, (label, _) in hc.ANIMATIONS.items()],
             "colors": [
-                {"key": k, "color": "#{:02x}{:02x}{:02x}".format(*rgb)} for k, rgb in hc.NAMED_COLORS.items()
+                {"key": k, "name": color_name(k), "color": "#{:02x}{:02x}{:02x}".format(*rgb)}
+                for k, rgb in hc.NAMED_COLORS.items()
             ],
         }
         text = json.dumps(catalog, ensure_ascii=False)
         if text != self.last_catalog:
             self.last_catalog = text
             self.send(catalog)
+
+    def look(self) -> tuple[str | None, str | None]:
+        """La escena y el color con nombre que tiene la luz, si los puso el dock. Se compara lo
+        último que se le pidió al foco (él devuelve el color redondeado); tras reconectar, el
+        controlador lo lee del foco y ya no coincide con ninguno."""
+        hue, st = self.hue, self.hue.state
+        if hue.animation_name or st.native_effect or (st.xy is None and st.mired is None):
+            return None, None
+        scenes = {**hc.SCENES, **hue.custom_scenes}
+        # La última aplicada primero: dos escenas pueden tener el mismo color
+        keys = sorted(scenes, key=lambda k: k != self.last_scene)
+        scene = next((k for k in keys if scenes[k].xy == st.xy and scenes[k].mired == st.mired), None)
+        named = None
+        if st.xy is not None:
+            named = next((k for k, rgb in hc.NAMED_COLORS.items() if hc.rgb_to_xy(*rgb) == st.xy), None)
+        return scene, named
 
     def snapshot(self) -> dict:
         hue, light, st = self.hue, self.hue.light, self.hue.state
@@ -194,6 +239,7 @@ class HueService:
 
         remaining = hue.timer_remaining_s
         color = xy_to_hex(xy) if xy else kelvin_to_hex(hc.mired_to_kelvin(mired)) if mired else None
+        scene, named = self.look()
         return {
             "type": "state",
             "address": hue.address,
@@ -208,6 +254,9 @@ class HueService:
             "animation": hue.animation_name,
             "timerEndsAt": round((time.time() + remaining) * 1000) if remaining is not None else None,
             "supportsEffects": hue.supports_effects,
+            "scene": scene,           # clave de la escena puesta (del catálogo), o None
+            "named": named,           # clave del color con nombre puesto, o None
+            "gradual": gradual_of(hue.animation_name),
         }
 
     def emit_state(self, force: bool = False) -> None:
@@ -364,6 +413,7 @@ class HueService:
             if not isinstance(key, str) or hue.get_scene(key) is None:
                 raise KeyError(key)
             await hue.apply_scene(key)
+            self.last_scene = key
         elif kind == "effect":
             await hue.start_native_effect(key_in(hc.NATIVE_EFFECTS), int(number("speed", 1, 10, 5)))
         elif kind == "animation":
@@ -382,8 +432,9 @@ class HueService:
             name = str(c.get("name", "")).strip()[:40]
             if not name:
                 raise ValueError("la escena necesita un nombre")
-            key = "custom-" + "".join(ch if ch.isalnum() else "-" for ch in name.lower()).strip("-")
+            key = scene_key(name)
             hue.save_current_as_scene(key, name)
+            self.last_scene = key
         elif kind == "delete_scene":
             key = c.get("key")
             if not isinstance(key, str) or not hue.delete_custom_scene(key):
@@ -456,7 +507,7 @@ async def main() -> None:
         PROTOCOL.write(json.dumps({
             "type": "status",
             "status": "unavailable",
-            "message": f"{problem}: búscalo en Configuración › Widgets › Foco Hue (o define {hc.ADDRESS_ENV}).",
+            "message": f"{problem}: búscalo en Configuración › Foco Hue (o define {hc.ADDRESS_ENV}).",
         }) + "\n")
         PROTOCOL.flush()
         sys.exit(EXIT_UNAVAILABLE)

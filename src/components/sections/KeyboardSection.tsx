@@ -7,10 +7,10 @@ import { Button } from "@heroui/react";
 import {
     acceleratorFrom, altGrConflict, SHORTCUT_ACTIONS, shortcutKeys, type ShortcutAction, type ShortcutStatus,
 } from "@/lib/shortcuts";
+import { useTaskbar } from "@/hooks/useTaskbar";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useShortcutStatusStore } from "@/stores/shortcut-status.store";
-import { SectionHeader } from "./SectionHeader";
-import { ResetButton, SettingsGroup, SettingsRow } from "./SettingsControls";
+import { PageActions, ResetButton, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
 const ICONS: Record<ShortcutAction, LucideIcon> = {
     keyboard: Keyboard,
@@ -179,17 +179,45 @@ const KEYS_HELP: [string, string][] = [
     ["Escape", "Cerrar la píldora; sin nada abierto, volver a tu app"],
 ];
 
+/** Win+1…9 para las apps de la barra: solo con la barra de apps como barra de tareas */
+function AppBarKeys() {
+    const { available, state, update } = useTaskbar();
+    if (!available || !state) return null;
+    const off = !state.settings.enabled;
+
+    return (
+        <SettingsGroup title="Barra de apps">
+            <SettingsRow
+                label="Win+1 a Win+9"
+                hint={
+                    off
+                        ? "Necesita la barra de apps como barra de tareas (en Barra de apps)"
+                        : "Abren las apps de la barra en su orden (con Mayús, otra ventana). Sin esto, son de la barra de Windows"
+                }
+                icon={Keyboard}
+                isDisabled={off}
+                from="Barra de tareas"
+            >
+                <SettingsSwitch
+                    label="Win+1 a Win+9 abren las apps de la barra"
+                    isSelected={state.settings.hotkeys}
+                    isDisabled={off}
+                    onChange={(hotkeys) => void update({ hotkeys })}
+                />
+            </SettingsRow>
+        </SettingsGroup>
+    );
+}
+
 export function KeyboardSection() {
     const resetShortcuts = useSettingsStore((s) => s.resetShortcuts);
     const available = useShortcutStatusStore((s) => s.available);
 
     return (
-        <div className="flex flex-col gap-4">
-            <SectionHeader
-                title="Teclado"
-                description="Atajos globales: funcionan aunque estés en otra app"
-                action={<ResetButton onPress={resetShortcuts} />}
-            />
+        <div className="flex flex-col gap-5">
+            <PageActions>
+                <ResetButton onPress={resetShortcuts} />
+            </PageActions>
 
             {!available && (
                 <p className="rounded-xl bg-pill-fg/5 px-3 py-2 text-[11px] text-pill-fg/50">
@@ -197,9 +225,11 @@ export function KeyboardSection() {
                 </p>
             )}
 
-            <SettingsGroup title="Atajos">
+            <SettingsGroup title="Atajos globales" action={<span className="text-[10px] text-pill-fg/45">Funcionan aunque estés en otra app</span>}>
                 {SHORTCUT_ACTIONS.map((a) => <ShortcutRow key={a.action} {...a} />)}
             </SettingsGroup>
+
+            <AppBarKeys />
 
             <SettingsGroup title="Con el dock enfocado">
                 {KEYS_HELP.map(([keys, what]) => (

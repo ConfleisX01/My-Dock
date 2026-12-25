@@ -11,7 +11,7 @@ Dock de islas para Windows hecho con [Tauri 2](https://v2.tauri.app/) + React: p
 | ![Notificación en la isla central](docs/screenshots/toast.jpg) | ![Paleta de comandos buscando "nota"](docs/screenshots/palette.jpg) |
 
 <details>
-<summary>Configuración › Widgets</summary>
+<summary>Configuración › Píldoras</summary>
 
 ![Configuración de las píldoras: orden, zona y visibilidad](docs/screenshots/settings.jpg)
 
@@ -88,7 +88,7 @@ Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra 
 
 ### Actualizaciones
 
-El dock se actualiza solo desde [GitHub Releases](https://github.com/ConfleisX01/My-Dock/releases) ([updater.rs](src-tauri/src/updater.rs), `tauri-plugin-updater`). Comprueba al arrancar y cada 6 horas, descarga la versión nueva en segundo plano y la isla de actividad avisa: «Actualización lista · Reiniciar». Al pulsarla, el dock se cierra de forma ordenada (ajustes, barra de tareas de Windows, helper y Hue), el instalador hace su trabajo y lo vuelve a abrir. En *Configuración › Pantalla › Actualizaciones* se ve la versión instalada, se busca a mano y se desactiva la comprobación automática.
+El dock se actualiza solo desde [GitHub Releases](https://github.com/ConfleisX01/My-Dock/releases) ([updater.rs](src-tauri/src/updater.rs), `tauri-plugin-updater`). Comprueba al arrancar y cada 6 horas, descarga la versión nueva en segundo plano y la isla de actividad avisa: «Actualización lista · Reiniciar». Al pulsarla, el dock se cierra de forma ordenada (ajustes, barra de tareas de Windows, helper y Hue), el instalador hace su trabajo y lo vuelve a abrir. En *Configuración › Inicio y actualizaciones* se ve la versión instalada, se busca a mano y se desactiva la comprobación automática.
 
 **Publicar una versión:**
 
@@ -149,7 +149,7 @@ Otras ayudas:
 
 ## El teléfono en la red local: archivos, textos, botones y avisos
 
-El dock abre un servidor en el puerto `47200` para el teléfono (que tiene que estar en la misma red Wi-Fi). En `GET /` sirve una página con cuatro pestañas, **Archivos**, **Texto**, **Botones** y **Aviso**. Todo se configura en *Configuración › Teléfono*:
+El dock abre un servidor en el puerto `47200` para el teléfono (que tiene que estar en la misma red Wi-Fi). En `GET /` sirve una página con cuatro pestañas, **Archivos**, **Texto**, **Botones** y **Aviso**; la app de Android usa las mismas rutas y, además, controla la luz Hue (ver [Desde el teléfono](#desde-el-teléfono)). Todo se configura en *Configuración › Teléfono*:
 
 - **Conexión:** el estado del servidor con la IP de la PC (o el motivo si no pudo abrir el puerto), la regla del firewall y un **código QR** con la página y el token. Se escanea con la cámara del teléfono y el token queda guardado en él. También están la URL y el token para copiarlos, y un botón para cambiar el token.
 - **Firewall de Windows:** sin una regla de entrada, Windows bloquea lo que llega del teléfono. *Permitir* crea la regla `My Dock - notificaciones del telefono` (TCP 47200, solo redes privadas) con `netsh`, y Windows pide permiso de administrador. Si tu red figura como pública, cámbiala a privada en la configuración de Windows.
@@ -275,14 +275,14 @@ La barra de tiempo de abajo toma el color del tipo (rosa el cargo, ámbar por co
 
 Con «Efectos de animación» desactivado en Windows no hay movimientos ni escalas: quedan los cambios de color y de opacidad (el depósito sale directo en verde y la tarjeta se parte sin moverse).
 
-- **Cómo se reconoce.** El reenvío de Android manda los avisos de Nu con el origen «Nubank». [bank-movements.ts](src/lib/bank-movements.ts) busca en el texto un monto con su moneda y el tipo de movimiento. Las promociones y los recordatorios sin monto llegan como avisos normales. No hay una lista pública de los textos de Nu, así que se reconocen por palabras clave. Si alguno no se reconoce, pega su texto en *Configuración › Notificaciones › Movimientos del banco* y verás qué entiende el dock.
+- **Cómo se reconoce.** El reenvío de Android manda los avisos de Nu con el origen «Nubank». [bank-movements.ts](src/lib/bank-movements.ts) busca en el texto un monto con su moneda y el tipo de movimiento. Las promociones y los recordatorios sin monto llegan como avisos normales. No hay una lista pública de los textos de Nu, así que se reconocen por palabras clave. Si alguno no se reconoce, pega su texto en *Configuración › Tarjetas del centro › Movimientos del banco* y verás qué entiende el dock.
 - **Encima del juego.** La tarjeta es una ventana aparte ([alert.rs](src-tauri/src/alert.rs)) siempre encima, que no toma el foco ni los clics: el juego sigue recibiendo el teclado y el ratón. Sale en el monitor del dock (el que elijas en *Configuración › Pantalla*; por defecto, un secundario), no donde esté el cursor, para no tapar el juego del monitor principal, y se va sola (6, 10, 15 o 30 s). Si llegan varias, se muestran una tras otra. Con un juego en pantalla completa exclusiva no se ve (Windows no deja dibujar encima): usa ventana sin bordes.
 - **No molestar.** El modo juego activa No molestar, así que por defecto la tarjeta sale igual. Se puede desactivar en la misma sección. Si la regla de la app es *Silencio* o *Ignorar*, no sale.
 - **Prueba sin mover la cuenta.** En la misma sección hay botones con movimientos de ejemplo. Muestran la tarjeta marcada como prueba y no entran en la lista de avisos. Para probar el camino completo desde el teléfono: en la pestaña *Aviso* de su página pon «Nubank» como origen y un mensaje como «Compraste $100.00 en OXXO».
 
 ### Suscripciones
 
-En *Configuración › Suscripciones* apuntas tus suscripciones: nombre (como sale en el banco), precio, cada cuánto se cobra, la fecha del próximo cobro y, si quieres, la hora, el plan, con qué pagas, el color y el icono. Arriba sale lo que pagas al mes en total. Antes de cada cobro te avisa la misma tarjeta del centro de la pantalla que los movimientos del banco, del color del servicio ([SubscriptionCard.tsx](src/alert/SubscriptionCard.tsx)):
+En *Configuración › Tarjetas del centro* apuntas tus suscripciones: nombre (como sale en el banco), precio, cada cuánto se cobra, la fecha del próximo cobro y, si quieres, la hora, el plan, con qué pagas, el color y el icono. Arriba sale lo que pagas al mes en total. Antes de cada cobro te avisa la misma tarjeta del centro de la pantalla que los movimientos del banco, del color del servicio ([SubscriptionCard.tsx](src/alert/SubscriptionCard.tsx)):
 
 | Tarjeta | Cuándo | Animación |
 | --- | --- | --- |
@@ -300,7 +300,7 @@ En *Configuración › Suscripciones* apuntas tus suscripciones: nombre (como sa
 
 #### Suscripciones desde el correo (Gmail)
 
-Un Google Apps Script ([suscripciones-correo.gs](scripts/apps-script/suscripciones-correo.gs)) revisa tu Gmail cada hora, en los servidores de Google (aunque la PC esté apagada). Busca los correos de suscripciones (de Netflix, Spotify, Apple, Xbox, ChatGPT… o con «suscripción», «renovación», «recibo», «prueba gratis» en el asunto) y se los manda al dock por la Edge Function `dock-send`, con el origen «Correo». No hace falta tocar Supabase: usa la misma función y el mismo token que la app del teléfono. De cada correo solo manda el remitente, la fecha, el asunto y las frases con montos, fechas o palabras clave (máx. 300 caracteres). Los enlaces, saludos y demás no salen de Google.
+Un Google Apps Script ([correo.gs](scripts/apps-script/correo.gs)) revisa tu Gmail cada hora, en los servidores de Google (aunque la PC esté apagada). Busca los correos de suscripciones (de Netflix, Spotify, Apple, Xbox, ChatGPT… o con «suscripción», «renovación», «recibo», «prueba gratis» en el asunto) y se los manda al dock por la Edge Function `dock-send`, con el origen «Correo». El mismo script lee los correos de tus compras en Mercado Libre y Amazon (ver [Paquetes](#paquetes-mercado-libre-y-amazon)). No hace falta tocar Supabase: usa la misma función y el mismo token que la app del teléfono. De cada correo solo manda el remitente, la fecha, el asunto y las frases con montos, fechas o palabras clave (máx. 300 caracteres). Los enlaces, saludos y demás no salen de Google.
 
 El dock los entiende ([subscription-email.ts](src/lib/subscription-email.ts)):
 
@@ -312,27 +312,68 @@ El dock los entiende ([subscription-email.ts](src/lib/subscription-email.ts)):
 | Fin de la prueba gratis | La marca como prueba (con sus días, si los dice) y pone la fecha en que termina. |
 | Cancelación | Pone la suscripción en pausa. |
 
-Si el servicio no está en tu lista, sale en *Configuración › Suscripciones › Encontradas en tu correo*: *Añadir* abre el editor ya relleno (revisa la fecha) y *No es mía* hace que no vuelva a salir. Las compras normales (Amazon, una app de Apple), las promociones y los correos de seguridad se ignoran. Los correos van al historial de avisos sin aviso emergente (en *Notificaciones › Reglas* puedes cambiar la regla de «Correo»). En la misma sección hay una prueba: pegas el texto de un correo y ves qué entiende el dock.
+Si el servicio no está en tu lista, sale en *Configuración › Tarjetas del centro › Encontradas en tu correo*: *Añadir* abre el editor ya relleno (revisa la fecha) y *No es mía* hace que no vuelva a salir. Las compras normales (Amazon, una app de Apple), las promociones y los correos de seguridad se ignoran. Los correos van al historial de avisos sin aviso emergente (en *Notificaciones › Reglas* puedes cambiar la regla de «Correo»). En la misma sección hay una prueba: pegas el texto de un correo y ves qué entiende el dock.
 
-**Instalación** (una vez, con Supabase ya conectado en *Configuración › Nube*):
+**Instalación** (una vez, con Supabase ya conectado en *Configuración › Nube y cuenta*):
 
 1. Entra a [script.google.com](https://script.google.com) con tu cuenta de Gmail y crea un **Proyecto nuevo**. Ponle un nombre (por ejemplo, «My Dock · suscripciones»).
-2. Borra el código de ejemplo y pega el script (*Configuración › Suscripciones › Copiar el script*, o el archivo de arriba). Guarda (Ctrl+S).
+2. Borra el código de ejemplo y pega el script (*Configuración › Tarjetas del centro › Copiar el script*, o el archivo de arriba). Guarda (Ctrl+S).
 3. En **Configuración del proyecto** (el engrane de la izquierda) › **Propiedades del script** › *Añadir propiedad del script*:
    - `DOCK_URL`: `https://<tu-proyecto>.supabase.co/functions/v1/dock-send` (botón *Copiar DOCK_URL*).
    - `DOCK_TOKEN`: tu `DOCK_SEND_TOKEN`, el mismo que pusiste en la app del teléfono.
 4. Vuelve al **Editor**, elige `probarConexion` en la lista de funciones y pulsa **Ejecutar**. La primera vez Google pide permiso: *Revisar permisos* › tu cuenta › *Configuración avanzada* › *Ir a My Dock (no seguro)* › *Permitir*. Sale «no seguro» porque el script es tuyo y Google no lo ha revisado; solo tú lo usas. En el registro debe decir «Conexión correcta» y en el historial del dock aparece la prueba (origen «Correo»).
 5. Ejecuta `instalar`: desde ahora revisa el correo cada hora.
-6. Opcional: ejecuta `importarHistorial` para mandar lo de los últimos 60 días (hasta 60 correos) y descubrir tus suscripciones.
+6. Opcional: ejecuta `importarHistorial` para mandar lo de los últimos 60 días (hasta 100 correos; de las compras, solo las de las últimas 2 semanas) y descubrir tus suscripciones.
+
+**¿Ya lo tenías instalado?** La versión anterior (`suscripciones-correo.gs`) solo leía suscripciones. Copia el script de nuevo, bórralo todo en el editor de Apps Script, pega el nuevo y guarda: el disparador de cada hora y las propiedades siguen igual.
 
 Para pararlo, ejecuta `desinstalar` (o borra el proyecto). El permiso se quita en [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Si el dock está cerrado, los correos esperan en Supabase y se aplican al abrirlo.
 
-**Desde otra cuenta (Outlook u otro Gmail).** Haz que esos correos lleguen a este Gmail con una regla. En Outlook.com: *Configuración › Correo › Reglas › Agregar nueva regla*, condición *La dirección del remitente incluye* (`netflix.com`, `spotify.com`… los de `REMITENTES` en el script) y acción *Redirigir a* o *Reenviar a* tu Gmail.
+**Desde otra cuenta (Outlook u otro Gmail).** Haz que esos correos lleguen a este Gmail con una regla. En Outlook.com: *Configuración › Correo › Reglas › Agregar nueva regla*, condición *La dirección del remitente incluye* (`netflix.com`, `spotify.com`… los de `REMITENTES` en el script; para los paquetes, `mercadolibre.com.mx` y `amazon.com.mx`) y acción *Redirigir a* o *Reenviar a* tu Gmail.
 
 - Con *Redirigir* el correo llega tal cual, con su remitente original.
 - Con *Reenviar* llega con «RV:», «FW:» o «Fwd:» y el script lee la cabecera del original (*De*, *Asunto*, *Enviado*): el dock recibe el servicio y la fecha del original, y nunca tu dirección de Outlook. Los reenviados que no son de un remitente de la lista ni tienen esas palabras en el asunto se ignoran.
 - Para los servicios que no están en la lista, haz otra regla con *El asunto incluye* (suscripción, renovación, recibo…). Si pones las dos condiciones en una sola regla, Outlook pide que se cumplan ambas.
 - En una cuenta del trabajo o la escuela, el administrador suele bloquear el reenvío fuera de la organización.
+
+### Paquetes (Mercado Libre y Amazon)
+
+Con el script de Gmail de arriba, los correos de tus compras en Mercado Libre y Amazon (México, y `amazon.com`) se convierten en tarjetas en el centro de la pantalla, como las de las suscripciones. El color va por el estado, no por la tienda ([PackageCard.tsx](src/alert/PackageCard.tsx), diseño del artefacto «Tarjetas de paquetería»):
+
+| Tarjeta | Cuándo | Animación |
+| --- | --- | --- |
+| **En camino** (azul) | Cuando se envía (o al comprar, si lo eliges) | Sube suave y se llena el paso en el que va: Preparado, Enviado, En reparto, Entregado. Dice cuándo llega y la guía (los últimos 4). |
+| **Llega hoy** (naranja) | Con el correo de «en reparto» o, el día de la entrega, a la hora de avisar (9:00 por defecto) | Cae de golpe con un halo que late tres veces. El horario en grande («2:00 – 6:00 p. m.») y, si el correo lo pide, «Alguien tiene que estar para recibirlo». Si es para recoger, dónde. |
+| **Ya está cerca** (morado) | Si el correo o el WhatsApp dice cuántas paradas o minutos faltan, o que el repartidor está cerca | El camión avanza por la ruta hasta su parada. Si el aviso anterior decía otras, el número cambia («3» → «2»). |
+| **Entregado** (verde) | Al entregarse | La palomita se dibuja; dice quién lo recibió o dónde se dejó. |
+| **Un problema** (rojo) | No se pudo entregar, se retrasó, se canceló o regresa a la tienda | Se sacude y la etiqueta parpadea; el día del nuevo intento en grande. Con *Ver detalles* (abre tus compras en la página de la tienda) y *Recordar mañana* (o *Está bien*, si ya no tiene arreglo). |
+| **Varios paquetes** (oscura) | Si llegan 2 o más avisos a la vez | «Llegan hoy: 2 de 3» y una fila por paquete. |
+
+- **Guardar en el dock.** Las que dicen el día de llegada se recogen hacia arriba al terminar, en una píldora con el producto y el día. La píldora *Paquetes* de la barra de arriba se ve mientras algo va en camino; abierta, tiene la lista, y cada uno abre tus compras en la tienda.
+- **Solo lo reciente.** Las tarjetas salen con los correos de las últimas 12 horas. Si el dock estuvo cerrado o importas el historial, solo se llena la lista.
+- **Jugando.** Con No molestar (el modo juego lo activa) esperan a que termine, salvo *Llega hoy* y *Ya está cerca* (se puede desactivar).
+- **Cómo junta los correos.** Por el número de pedido (llega como una clave que no lo revela), la guía o el nombre del producto. Un correo atrasado no cambia el estado: un «en camino» después de un «entregado» no lo desentrega. Los entregados se archivan a los 3 días y se olvidan al mes.
+- **Configuración › Paquetes.** Tu lista (ver su tarjeta, abrir la tienda, *Ya llegó* y quitar), los ajustes de los avisos, botones para ver cada tarjeta con una tienda de ejemplo y la prueba del correo: pegas uno y ves qué entiende el dock ([package-email.ts](src/lib/package-email.ts)). Para verlas sin Tauri: `npm run dev` y abre `http://127.0.0.1:5173/package-preview.html` (con `?settings`, la página y la píldora con paquetes de ejemplo).
+- Los paquetes se guardan solo en este equipo. Sus correos van al historial sin aviso emergente (la regla de «Paquetes» en *Notificaciones › Reglas*); el aviso es la tarjeta.
+
+**Desde WhatsApp.** Mercado Libre, Amazon y las paqueterías también avisan por WhatsApp («¡Hoy llega tu compra!», «El repartidor está a 10 minutos», «Entregamos tu paquete»), y esos mensajes cambian el estado del paquete al momento, sin esperar al script de cada hora ([package-chat.ts](src/lib/package-chat.ts)). Llegan como las demás notificaciones: de la app del teléfono (*Reenviar mis notificaciones*) o de WhatsApp para Windows.
+
+Mercado Libre manda tres, con el producto cortado en la línea 📦 (que se junta con el del correo por cómo empieza):
+
+| Mensaje | Tarjeta |
+| --- | --- |
+| «¡Comenzamos el recorrido! … Tendrás que darle la palabra clave *LIMA* a tu transportista» | *Llega hoy*, con la clave |
+| «¡Prepárate, estamos cerca! Tu compra llega antes de las 21:10 hs.» | *Ya está cerca*, «Llega antes de las 9:10 p. m.» |
+| «¡Hola, llegué! Estamos en la puerta … Clave para recibir: LIMA» | *Está en tu puerta*: el camión llega a la casa y la casa late |
+
+La palabra clave sale en un recuadro blanco en la tarjeta y en la fila de la píldora *Paquetes* mientras va en reparto; se borra al entregarse. La línea 📍 (tu dirección) no se lee.
+
+- **Qué chats.** Solo los de Mercado Libre, Mercado Envíos, Amazon y las paqueterías (Estafeta, DHL, FedEx, UPS, Redpack, Paquetexpress, 99 Minutos, J&T, iMile, iVoy, Sendex, Correos de México, Castores y Tresguerras), por el nombre del chat. Mercado Pago no, y tus chats tampoco: no se leen. Se ignoran los códigos de verificación, la publicidad, las preguntas («¿Ya recibiste tu compra?»), las devoluciones y tus ventas.
+- **Qué paquete.** Solo los que ya conoces por el correo: el de la guía (las paqueterías la mandan entera; cuenta con sus últimos 4), el del producto que nombra o, si no dice ninguno, el único que le queda (un «está cerca» al que va en reparto, un «llega hoy» al que llega estos días). Un chat de paquetería solo toca los que van con ella. Si dos le quedan igual, o no es de ninguno, no se cambia nada y el mensaje sale como cualquier WhatsApp. Nunca crea un paquete: sin el correo no se sabe qué compraste.
+- **El aviso.** Si cambia el estado, sale la tarjeta del paquete en lugar del aviso de WhatsApp (el mensaje va al historial, como la tarjeta del banco). El mismo mensaje por el teléfono y por Windows avisa una vez. Si trae un código que no se entiende como clave, el WhatsApp sale también, para tenerlo a la mano. Lo que llega por la nube cuenta con la hora en que se mandó, así un mensaje viejo no pisa un correo más nuevo.
+- Se apaga en *Configuración › Paquetes › Desde WhatsApp*, donde también hay una prueba: escribes el chat y el mensaje, y dice qué entendería y qué paquete cambiaría (sin cambiarlo).
+
+**Qué manda el script.** De los correos de las tiendas cuyo asunto habla de un pedido o un envío manda, con el origen «Paquetes»: el dominio, la fecha y la hora, el nombre del producto, la clave del pedido y las frases del envío (cuándo llega, la paquetería, las paradas, quién lo recibió, el motivo de un problema), en 300 caracteres como máximo. Los números largos (pedido, guía, teléfono) van tapados salvo los últimos 4, y las líneas de tu dirección no salen de Google. No manda tus ventas, las peticiones de reseñas, las preguntas ni las ofertas. Los de membresías (Prime, Meli+) siguen yendo como suscripciones. Los textos de las tiendas cambian: si un correo no se entiende, pégalo en la prueba para ver qué lee el dock.
 
 ## Apps por probar (desde el teléfono, fuera de casa)
 
@@ -362,12 +403,12 @@ Los avisos del teléfono también llegan **fuera de casa**, sin la red local, a 
    supabase secrets set DOCK_SEND_TOKEN=<token largo y aleatorio> DOCK_OWNER_ID=<id de tu usuario>
    supabase functions deploy dock-send --no-verify-jwt
    ```
-4. En el dock, *Configuración › Nube*: la URL del proyecto y la anon key (*Project Settings › API*), y entra con tu usuario. *Enviar prueba* comprueba la tabla y el tiempo real.
+4. En el dock, *Configuración › Nube y cuenta*: la URL del proyecto y la anon key (*Project Settings › API*), y entra con tu usuario. *Enviar prueba* comprueba la tabla y el tiempo real.
 5. En el teléfono (MacroDroid, Tasker, HTTP Shortcuts): `POST https://<ref>.supabase.co/functions/v1/dock-send` con `Authorization: Bearer <DOCK_SEND_TOKEN>` y el mismo JSON que `/notify`.
 
 **Seguridad.** La tabla tiene RLS: con la anon key sola no se lee ni se escribe nada, y el dock solo ve los avisos de su usuario y solo puede cambiar `delivered_at`. El token del teléfono solo sirve para enviar. La contraseña no se guarda; la sesión sí, en `dock-store.json` (`my-dock:supabase-auth`), como el resto de los ajustes.
 
-**Sincronización.** Con sesión iniciada, las notas, tareas, recordatorios y apps por probar se cargan del servidor al abrir el dock y se suben solos un momento después de cada cambio; lo que cambie en otro dispositivo (o en el panel de Supabase) llega en tiempo real. Los borrados viajan en los dos sentidos (`deleted_at`). Si lo mismo cambió en los dos lados, en las notas gana la edición más reciente y en lo demás el servidor. Para no perder nada, el dock recuerda qué sabe del servidor *por proyecto y usuario*: con otro proyecto u otra cuenta, o si la tabla aparece vacía, sube lo local en vez de borrarlo. Se desactiva en *Configuración › Nube › Sincronización*.
+**Sincronización.** Con sesión iniciada, las notas, tareas, recordatorios y apps por probar se cargan del servidor al abrir el dock y se suben solos un momento después de cada cambio; lo que cambie en otro dispositivo (o en el panel de Supabase) llega en tiempo real. Los borrados viajan en los dos sentidos (`deleted_at`). Si lo mismo cambió en los dos lados, en las notas gana la edición más reciente y en lo demás el servidor. Para no perder nada, el dock recuerda qué sabe del servidor *por proyecto y usuario*: con otro proyecto u otra cuenta, o si la tabla aparece vacía, sube lo local en vez de borrarlo. Se desactiva en *Configuración › Nube y cuenta › Sincronización*.
 
 **Ajustes.** Tema, reloj, apps fijadas, calendarios, modo juego, No molestar y la configuración general se guardan en `dock_settings` con *Respaldar* y se recuperan con *Restaurar* (reemplaza los de esta PC). Es a mano a propósito.
 
@@ -379,7 +420,7 @@ Los avisos del teléfono también llegan **fuera de casa**, sin la red local, a 
 | [src/hooks/useCloudInbox.ts](src/hooks/useCloudInbox.ts) | Pendientes al conectar, tiempo real y marcar como entregados |
 | [src/lib/cloud-sync.ts](src/lib/cloud-sync.ts) · [src/hooks/useCloudSync.ts](src/hooks/useCloudSync.ts) | Sincronización de notas, tareas, recordatorios y apps por probar |
 | [src/lib/cloud-backup.ts](src/lib/cloud-backup.ts) | Respaldar y restaurar ajustes |
-| [src/components/sections/CloudSection.tsx](src/components/sections/CloudSection.tsx) | *Configuración › Nube* |
+| [src/components/sections/CloudSection.tsx](src/components/sections/CloudSection.tsx) | *Configuración › Nube y cuenta* |
 | [supabase/functions/dock-send](supabase/functions/dock-send/index.ts) | La Edge Function que llama el teléfono |
 
 ---
@@ -395,11 +436,22 @@ La píldora de la luz controla un foco Hue por Bluetooth, sin puente. **Solo apa
 | [src-tauri/src/hue.rs](src-tauri/src/hue.rs) | Lanza el servicio, valida los comandos de la UI y lo reinicia si falla |
 
 - **Requisitos:** Python 3 en el `PATH` (o `py -3`; otro intérprete con la variable `MY_DOCK_PYTHON`) y `pip install HueBLE`. Sin ellos la píldora simplemente no aparece y la consola del dock dice qué falta.
-- **El foco** se elige en *Configuración › Widgets › Foco Hue*: «Buscar focos» lista los Hue que se anuncian cerca (unos 10 s, con `hue_service.py --scan`) y también se puede escribir su dirección Bluetooth (`AA:BB:CC:DD:EE:FF`). Se guarda con los ajustes y el servicio se relanza con él al momento. Un foco conectado a otro dispositivo (la app de Hue en el móvil) no se anuncia: ciérrala para encontrarlo.
+- **El foco** se elige en *Configuración › Foco Hue*: «Buscar focos» lista los Hue que se anuncian cerca (unos 10 s, con `hue_service.py --scan`) y también se puede escribir su dirección Bluetooth (`AA:BB:CC:DD:EE:FF`). Se guarda con los ajustes y el servicio se relanza con él al momento. Un foco conectado a otro dispositivo (la app de Hue en el móvil) no se anuncia: ciérrala para encontrarlo.
 - Sin foco elegido se usa la variable de entorno `MY_DOCK_HUE_ADDRESS` (`setx MY_DOCK_HUE_ADDRESS "AA:BB:CC:DD:EE:FF"` y vuelve a abrir el dock; en desarrollo, también la terminal desde la que lo lanzas), o `--address` al lanzar el servicio a mano. Sin ninguna de las dos la píldora no aparece y Configuración dice qué falta.
-- El servicio **solo corre con la píldora activada** en *Configuración › Widgets*; desactivarla libera el Bluetooth del foco (por ejemplo, para usar la app de Hue).
+- El servicio **solo corre con la píldora activada** en *Configuración › Píldoras*; desactivarla libera el Bluetooth del foco (por ejemplo, para usar la app de Hue).
 - Las escenas propias se guardan en `%APPDATA%\My Dock\hue-scenes.json`.
 - Si la búsqueda no encuentra nunca el foco y la consola muestra `module 'winrt._winrt' has no attribute '_C_API'`, hay paquetes `winrt-*` de versiones mezcladas: actualiza el que falle (p. ej. `pip install -U winrt-Windows.Storage`).
+
+### Desde el teléfono
+
+La app de Android controla la luz **a través de la PC**: el foco sigue conectado al Bluetooth de la PC y el teléfono solo le pide cada cambio por la red local, así que no hace falta el Bluetooth del teléfono ni soltar el foco. En la app, *Inicio* tiene la fila **Luz Hue** (el color de la luz, qué tiene puesto y el brillo), que abre su pantalla: el dial del brillo, encender y apagar, y las pestañas Color, Escenas (también guardar la luz actual y borrar las propias), Efectos y Más (apagado programado, amanecer y dormir). Usa la misma conexión que el resto de la app (*Configuración › Teléfono*), y *Configuración › Foco Hue* lo recuerda.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /hue` | `{ status, message, state, catalog, error, rev, now }`: el estado del servicio (`connected`, `searching`, `unavailable` u `off` si la píldora está desactivada), el del foco (encendido, brillo, color o blanco, la escena o el color con nombre que puso el dock, efecto, animación, amanecer o dormir en marcha y cuándo se apaga), el catálogo (escenas, efectos, animaciones y colores) y el último error del servicio con su número (`{ id, message }`). `now` es el reloj de la PC, para la cuenta atrás. Con `?rev=<rev>`, `304` si no cambió nada |
+| `POST /hue` | Un comando en JSON, el mismo que manda la píldora (`{ "cmd": "brightness", "value": 40 }`, `power`, `color`, `temperature`, `random`, `scene`, `effect`, `animation`, `stop`, `timer`, `timer_cancel`, `wake`, `sleep`, `save_scene`, `delete_scene`), con la misma lista blanca de [hue.rs](src-tauri/src/hue.rs). Responde `{ ok: true }`; `400` si no es válido, `413` si pasa de 2 KB y `503` con el motivo si la luz no está conectada. Con `?reply=text`, una línea |
+
+Las dos piden el token siempre, también desde la propia PC. Con la pantalla de la luz abierta, el teléfono pregunta cada segundo (casi siempre recibe `304`) y, mientras se arrastra el dial, manda el brillo como mucho cada 120 ms.
 
 ## Hoja de ruta
 
@@ -409,14 +461,14 @@ Marca cada casilla al terminarla. Las fases están ordenadas por relación esfue
 
 #### 1.1 Orden, zona y visibilidad de las píldoras persistentes
 
-Hoy [WidgetsSection.tsx](src/components/sections/WidgetsSection.tsx) permite reordenar, mover de zona y ocultar píldoras, pero es un `useState` local marcado como "Próximamente"; [App.tsx](src/App.tsx) usa el orden fijo de [registry.ts](src/widgets/registry.ts).
+Hoy `WidgetsSection.tsx` (ahora [PillsSection.tsx](src/components/sections/PillsSection.tsx)) permite reordenar, mover de zona y ocultar píldoras, pero es un `useState` local marcado como "Próximamente"; [App.tsx](src/App.tsx) usa el orden fijo de [registry.ts](src/widgets/registry.ts).
 
 - [x] Añadir `pillLayout: { id, zone, visible }[]` a [settings.store.ts](src/stores/settings.store.ts) con su valor por defecto derivado de `PILL_WIDGETS`.
 - [x] En el `merge` del store, conservar el orden guardado y añadir al final las píldoras nuevas que no estén en la lista guardada (y descartar las que ya no existan).
 - [x] Sustituir el `useState` de `WidgetsSection` por el store y quitar el chip "Próximamente".
 - [x] En `App.tsx`, calcular `LEFT/RIGHT` a partir de `pillLayout` (filtrando `visible`) en lugar de las constantes.
 - [x] Respetar el caso especial de `settings` (`locked`) y de `privacy` (solo aparece con mic/cámara en uso).
-- [ ] Opcional: arrastrar y soltar en lugar de botones subir/bajar.
+- [x] Opcional: arrastrar y soltar en lugar de botones subir/bajar.
 
 #### 1.2 Decidir qué hacer con `WidgetGrid`
 
@@ -449,7 +501,7 @@ Hecho ([tray.rs](src-tauri/src/tray.rs)).
 - [x] Añadir el actualizador de Tauri (`tauri-plugin-updater`) con GitHub Releases ([updater.rs](src-tauri/src/updater.rs), [release.yml](.github/workflows/release.yml)).
 - [x] Comprobar actualizaciones al iniciar y cada 6 horas; descargar en segundo plano ([useUpdater.ts](src/hooks/useUpdater.ts)).
 - [x] Avisar en la isla de actividad ("Actualización lista · Reiniciar").
-- [x] Opción en Configuración → Pantalla para desactivarlo ([UpdateSettings.tsx](src/components/sections/UpdateSettings.tsx)).
+- [x] Opción en Configuración → Inicio y actualizaciones para desactivarlo ([UpdateSettings.tsx](src/components/sections/UpdateSettings.tsx)).
 
 #### 2.3 Exportar e importar ajustes
 
@@ -497,7 +549,7 @@ Hecho en la versión con Tauri: [game_mode.rs](src-tauri/src/game_mode.rs) detec
 - [x] Detección: la ventana activa ([WindowMode.cs](helper/WindowMode.cs)) es de un ejecutable dentro de la carpeta de un juego de Steam, Epic o GOG; opcionalmente, cualquier app en pantalla completa (salvo navegadores, vídeo y presentaciones). Termina al cerrarse el juego o tras 10 min en segundo plano (p. ej. Wallpaper Engine, que vive en la bandeja); Alt+Tab no la corta.
 - [x] Al entrar: No molestar (si no estaba ya) y, opcional, una escena de la luz Hue. No se oculta el dock: la capa de la ventana ya lo pone detrás del juego.
 - [x] Al salir: resumen en la isla de actividad ("Jugaste 1 h 20 min · 3 avisos", partidas de más de 2 min) y se deshace lo anterior (la luz vuelve a como estaba). Sobrevive a reiniciar el dock a mitad de partida.
-- [x] Ajustes en *Configuración › Modo juego*: activar, pantalla completa, No molestar, escena de la luz, resumen y lista de "no son juegos" (con un botón en la partida en curso).
+- [x] Ajustes en *Configuración › Concentración › Modo juego*: activar, pantalla completa, No molestar, escena de la luz, resumen y lista de "no son juegos" (con un botón en la partida en curso).
 
 #### 3.4 Perfiles o escenas
 
@@ -537,7 +589,7 @@ Todo en [palette/commands.ts](src/lib/palette/commands.ts):
 
 #### 3.9 Barra de tareas propia (solo Tauri)
 
-La barra de apps hace de barra de tareas en su propia ventana ([taskbar.rs](src-tauri/src/taskbar.rs), [TaskbarApp.tsx](src/taskbar/TaskbarApp.tsx)); se configura en *Configuración › Barra de tareas* ([TaskbarSection.tsx](src/components/sections/TaskbarSection.tsx)).
+La barra de apps hace de barra de tareas en su propia ventana ([taskbar.rs](src-tauri/src/taskbar.rs), [TaskbarApp.tsx](src/taskbar/TaskbarApp.tsx)); se configura en *Configuración › Barra de apps* ([BarSection.tsx](src/components/sections/BarSection.tsx)).
 
 - [x] Cualquier monitor y borde (abajo, arriba, izquierda, derecha) y alineación de los iconos; el aspecto (tamaño, lupa, ocultación) pasa de *Apps* a esta sección.
 - [x] Ocultar la barra de Windows de ese monitor. Pone la ocultación automática de Windows (es global) y la devuelve al cerrar el dock, al arrancar si quedó oculta (`taskbar-restore.json`) y, si el dock muere, desde el helper ([TaskbarGuard.cs](helper/TaskbarGuard.cs)).
@@ -580,3 +632,7 @@ La ventana de la barra no guarda ajustes: refleja lo que guarda el dock (evento 
 | 2026-12-10 | 3.9 | Barra de tareas: bandeja dentro de la barra. La ficha de cada icono en el Explorador no está documentada: su versión (0 o 4) se dedujo leyéndola (Steam y otras con la API antigua dan 0). Si la app ya destruyó el HICON que le dio al Explorador, se usa el icono de su programa. |
 | 2026-12-10 | 3.9 | Barra de tareas: forma notch y soltar archivos sobre las apps. Las rutas solo pasan a un programa si son completas y existen, cada una entre comillas (nunca un modificador). |
 | 2026-12-10 | 3.9 | Barra de tareas: contenedor fijo al ampliar los iconos y vistas previas al momento. |
+| 2026-12-24 | 1.1 | Configuración reorganizada en 16 páginas y 5 grupos, con menú lateral y buscador (Ctrl+K) ([ScreenPanel.tsx](src/components/ScreenPanel.tsx), [settings-pages.ts](src/lib/settings-pages.ts)). Widgets se reparte entre Píldoras, Concentración, Actividades en vivo, Portapapeles y Foco Hue; Apps y Barra de tareas se juntan en Barra de apps. Las píldoras se ordenan y cambian de lado arrastrándolas, con eventos de puntero: el arrastre HTML5 no funciona en la ventana del dock porque Tauri tiene el drop de archivos activado. |
+| 2026-12-24 | Hue | La luz se controla desde la app del teléfono a través de la PC: `GET` y `POST /hue` en el servidor del teléfono ([hue.rs](src-tauri/src/hue.rs), [remote.rs](src-tauri/src/remote.rs)), con la misma lista blanca de comandos que la píldora. El servicio dice ahora qué escena o color con nombre tiene puesto la luz y si hay un amanecer o un dormir en marcha, y la píldora marca la escena puesta. Las claves de las escenas propias quedan en ASCII («Noche cálida» → `custom-noche-calida`): con tildes, el dock las rechazaba y no se podían poner ni borrar. |
+| 2026-12-24 | Paquetes | Tarjetas de tus compras de Mercado Libre y Amazon desde el correo ([PackageCard.tsx](src/alert/PackageCard.tsx), [package-email.ts](src/lib/package-email.ts), [packages.ts](src/lib/packages.ts)) y la píldora *Paquetes*. Las lee el mismo script de Gmail que las suscripciones, que pasa a llamarse [correo.gs](scripts/apps-script/correo.gs); las fechas y el texto plano de los correos se comparten en [email-text.ts](src/lib/email-text.ts). El resumen viaja con los totales aparte y como mucho 12 filas, porque Rust no acepta tarjetas de más de 8 KB. En las fotos de Edge sin ventana con `--virtual-time-budget`, las animaciones de opacidad con retraso se quedan a medias: se sacaron en tiempo real por el protocolo de DevTools. |
+| 2026-12-24 | Paquetes por WhatsApp | Los WhatsApp de Mercado Libre, Amazon y las paqueterías cambian el estado de los paquetes ([package-chat.ts](src/lib/package-chat.ts), `applyChatEvent` en [packages.ts](src/lib/packages.ts)), con el mismo lector que los correos (`parseShipping`, con las frases de los chats aparte para no cambiar cómo se leen los correos). Solo actualizan paquetes conocidos y, si hay duda de cuál, ninguno. *Ya está cerca* también sale sin paradas («a 10 minutos», «está cerca», con la hora límite) y como *Está en tu puerta*, con la palabra clave para recibirlo (los formatos de Mercado Libre: «Comenzamos el recorrido», «Prepárate, estamos cerca», «Llegué, estamos en la puerta»). Las notificaciones de la nube guardan `sentAt` (cuándo se mandaron): con la PC apagada, un WhatsApp de la mañana llegaba con la hora de encenderla y le ganaba al correo de «entregado». |

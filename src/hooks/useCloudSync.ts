@@ -5,7 +5,7 @@ import { useCloudStore } from "@/stores/cloud.store";
 
 let active: CloudSync | null = null;
 
-/** "Sincronizar ahora" (Configuración › Nube). false si no hay sesión */
+/** "Sincronizar ahora" (Configuración › Nube y cuenta). false si no hay sesión */
 export function syncNow(): boolean {
     if (!active) return false;
     void active.syncAll();

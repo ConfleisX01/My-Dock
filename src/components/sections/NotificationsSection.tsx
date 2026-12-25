@@ -1,25 +1,20 @@
 import { useRef, useState } from "react";
 import {
-    BellRing, CheckCircle2, Clock3, FileAudio, Flag, Layers, ListChecks, LoaderCircle, MessageSquare, Moon, Play, RefreshCcw, Repeat2, Settings2,
+    BellRing, CheckCircle2, Clock3, FileAudio, Flag, Landmark, Layers, LoaderCircle, MessageSquare, Moon, Play, RefreshCcw, Repeat2, Settings2,
     ShieldAlert, Smartphone, Sparkles, Trash2, Upload, Volume2, XCircle,
 } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { AppAvatar } from "@/components/notification/AppAvatar";
 import { IslandSurface } from "@/components/notification/IslandSurface";
 import { formatAgo, useAccent } from "@/components/notification/accent";
-import { DND_OPTIONS, dndUntilLabel, endDnd, startDnd } from "@/lib/dnd";
 import { playNotificationSound } from "@/lib/sound";
-import { useDndStore } from "@/stores/dnd.store";
 import { useNotificationMetaStore } from "@/stores/notification-meta.store";
 import { useNotificationStore, type KnownApp } from "@/stores/notification.store";
-import { useScreenPanelStore } from "@/stores/screen-panel.store";
 import { DEFAULT_NOTIFICATIONS, useSettingsStore, type NotificationEffect } from "@/stores/settings.store";
 import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import type { AppRuleLevel, NotificationsStatus } from "@/types/notification";
-import { BankAlertSettings } from "./BankAlertSettings";
-import { SectionHeader } from "./SectionHeader";
-import { ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
+import { GoTo, PageActions, ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
 const DURATIONS = [3000, 5000, 8000, 12000];
 
@@ -94,15 +89,17 @@ function RegisterIdentityButton() {
     );
 }
 
-function WindowsReplacement() {
+/** Si el dock está leyendo el centro de notificaciones de Windows */
+function WindowsReader() {
     const status = useNotificationMetaStore((s) => s.status);
     const info = STATUS[status];
     const StatusIcon = info.icon;
     const api = window.dockApi;
 
     return (
-        <SettingsGroup title="Reemplazar los avisos de Windows">
+        <SettingsGroup title="Lector de Windows">
             <SettingsRow label={info.label} hint={info.hint} icon={StatusIcon}>
+                {status === "ready" && <Chip size="sm" variant="soft" color="success">Activo</Chip>}
                 {status === "error" && <RegisterIdentityButton />}
                 {status === "denied" && (
                     <Button variant="secondary" size="sm" onPress={() => api?.openSettings("privacy")} className="h-7 px-3 text-xs">
@@ -110,6 +107,15 @@ function WindowsReplacement() {
                     </Button>
                 )}
             </SettingsRow>
+        </SettingsGroup>
+    );
+}
+
+function WindowsBanners() {
+    const api = window.dockApi;
+
+    return (
+        <SettingsGroup title="Quitar los banners de Windows">
             <div className="flex flex-col gap-2.5 px-3 py-3 text-xs text-pill-fg/70">
                 <p className="text-pill-fg/50">
                     Windows sigue mostrando sus propios banners. Para ver solo los del dock, apágalos sin quitar las notificaciones:
@@ -137,7 +143,7 @@ function WindowsReplacement() {
                         Abrir ajustes de notificaciones
                     </Button>
                     <Button variant="ghost" size="sm" isDisabled={!api} onPress={() => api?.openSettings("focus")} className="h-7 px-3 text-xs">
-                        No molestar
+                        No molestar de Windows
                     </Button>
                 </div>
             </div>
@@ -220,62 +226,6 @@ function AppRules() {
     );
 }
 
-/** No molestar: activarlo desde aquí y cómo se comporta (ver lib/dnd.ts). */
-function DndSettings() {
-    const active = useDndStore((s) => s.active);
-    const until = useDndStore((s) => s.until);
-    const silenced = useDndStore((s) => s.suppressed.length);
-    const settings = useSettingsStore((s) => s.notifications);
-    const setNotifications = useSettingsStore((s) => s.setNotifications);
-
-    return (
-        <SettingsGroup
-            title="No molestar"
-            action={active && <span className="text-[10px] text-violet-400">Activado {dndUntilLabel(until)}</span>}
-        >
-            <SettingsRow
-                label={active ? `Activado${silenced > 0 ? ` · ${silenced} sin avisar` : ""}` : "No molestar"}
-                hint="Sin sonido ni isla; las notificaciones se siguen guardando en la lista"
-                icon={Moon}
-            >
-                {active ? (
-                    <Button variant="ghost" size="sm" onPress={() => endDnd()} className="h-7 px-2.5 text-xs text-pill-fg/70 hover:text-pill-fg">
-                        Desactivar
-                    </Button>
-                ) : (
-                    <div className="flex gap-1">
-                        {DND_OPTIONS.map(({ value, label }) => (
-                            <Button
-                                key={label}
-                                variant="ghost"
-                                size="sm"
-                                onPress={() => startDnd(value)}
-                                className="h-7 rounded-full bg-pill-fg/5 px-2.5 text-[11px] font-normal text-pill-fg/80 hover:bg-violet-500/20 hover:text-pill-fg"
-                            >
-                                {label}
-                            </Button>
-                        ))}
-                    </div>
-                )}
-            </SettingsRow>
-            <SettingsRow label="Dejar pasar las prioritarias" hint="Las apps marcadas con prioridad siguen avisando y sonando" icon={Flag}>
-                <SettingsSwitch
-                    label="Dejar pasar las prioritarias"
-                    isSelected={settings.dndAllowPriority}
-                    onChange={(dndAllowPriority) => setNotifications({ dndAllowPriority })}
-                />
-            </SettingsRow>
-            <SettingsRow label="Resumen al terminar" hint="Un aviso con cuántas llegaron y de qué apps" icon={ListChecks}>
-                <SettingsSwitch
-                    label="Resumen al terminar"
-                    isSelected={settings.dndSummary}
-                    onChange={(dndSummary) => setNotifications({ dndSummary })}
-                />
-            </SettingsRow>
-        </SettingsGroup>
-    );
-}
-
 export function NotificationsSection() {
     const settings = useSettingsStore((s) => s.notifications);
     const setNotifications = useSettingsStore((s) => s.setNotifications);
@@ -308,27 +258,31 @@ export function NotificationsSection() {
         useWidgetsStore.getState().open(TOAST_ID);
     };
 
+    // Solo lo de esta página: las reglas, No molestar (Concentración) y el banco (Tarjetas) se quedan
+    const reset = () => {
+        const { toastEnabled, durationMs, soundEnabled, sound, soundName, volume, effect, syncWithWindows, groupByApp } = DEFAULT_NOTIFICATIONS;
+        setNotifications({ toastEnabled, durationMs, soundEnabled, sound, soundName, volume, effect, syncWithWindows, groupByApp });
+    };
+
     return (
-        <div className="flex flex-col gap-4">
-            <SectionHeader
-                title="Notificaciones"
-                description="Avisos emergentes, sonido y qué hacer con cada app"
-                action={
-                    <div className="flex items-center gap-1">
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            onPress={testToast}
-                            isDisabled={!settings.toastEnabled && !settings.soundEnabled}
-                            className="h-7 gap-1.5 px-3 text-xs"
-                        >
-                            <BellRing className="size-3.5" />
-                            Probar
-                        </Button>
-                        <ResetButton onPress={() => setNotifications({ ...DEFAULT_NOTIFICATIONS, rules: settings.rules })} />
-                    </div>
-                }
-            />
+        <div className="flex flex-col gap-5">
+            <PageActions>
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    onPress={testToast}
+                    isDisabled={!settings.toastEnabled && !settings.soundEnabled}
+                    className="h-7 gap-1.5 px-3 text-xs"
+                >
+                    <BellRing className="size-3.5" />
+                    Probar
+                </Button>
+                <ResetButton onPress={reset} />
+            </PageActions>
+
+            <WindowsReader />
+
+            <WindowsBanners />
 
             <EffectPreview effect={settings.effect} dimmed={!settings.toastEnabled} />
 
@@ -428,10 +382,7 @@ export function NotificationsSection() {
                     </SettingsRow>
                 </SettingsGroup>
             </div>
-
-            <DndSettings />
-
-            <BankAlertSettings />
+            {soundError && <p className="-mt-3 px-1 text-[11px] text-red-400">{soundError}</p>}
 
             <SettingsGroup title="Lista">
                 <SettingsRow label="Agrupar por app" hint="Los avisos de cada app se apilan; se despliegan al tocar la cabecera" icon={Layers}>
@@ -441,16 +392,11 @@ export function NotificationsSection() {
                         onChange={(groupByApp) => setNotifications({ groupByApp })}
                     />
                 </SettingsRow>
-            </SettingsGroup>
-            {soundError && <p className="-mt-2 px-1 text-[11px] text-red-400">{soundError}</p>}
-
-            <SettingsGroup title="Centro de notificaciones de Windows">
                 <SettingsRow
                     label="Sincronizar descartes"
                     hint="Descartar aquí la quita de Windows, y al revés (también desde el teléfono)"
                     icon={RefreshCcw}
                 >
-                    {settings.syncWithWindows && <Chip size="sm" variant="soft" color="success">Activo</Chip>}
                     <SettingsSwitch
                         label="Sincronizar con el centro de notificaciones de Windows"
                         isSelected={settings.syncWithWindows}
@@ -459,18 +405,20 @@ export function NotificationsSection() {
                 </SettingsRow>
             </SettingsGroup>
 
+            <AppRules />
+
             {/* La conexión (QR, token, firewall) es la misma que la de los archivos: está en Teléfono */}
-            <SettingsGroup title="Avisos desde el teléfono">
-                <SettingsRow label="Enviar avisos desde el teléfono" hint="El QR, el token y cómo automatizarlo están en Teléfono" icon={Smartphone}>
-                    <Button size="sm" variant="ghost" onPress={() => useScreenPanelStore.getState().setSection("phone")} className="h-7 px-3 text-xs">
-                        Abrir
-                    </Button>
+            <SettingsGroup title="Desde el teléfono">
+                <SettingsRow label="Avisos del teléfono" hint="El QR, el token y cómo automatizarlo están en Teléfono" icon={Smartphone}>
+                    <GoTo section="phone" />
+                </SettingsRow>
+                <SettingsRow label="No molestar" hint="Ahora está en Concentración, junto al Pomodoro y el modo juego" icon={Moon}>
+                    <GoTo section="focus" />
+                </SettingsRow>
+                <SettingsRow label="Movimientos del banco" hint="Ahora está en Tarjetas del centro" icon={Landmark}>
+                    <GoTo section="cards" />
                 </SettingsRow>
             </SettingsGroup>
-
-            <WindowsReplacement />
-
-            <AppRules />
         </div>
     );
 }

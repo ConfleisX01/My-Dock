@@ -1,11 +1,9 @@
-import { Check, EyeOff, LayoutPanelTop, MonitorSmartphone, MoveRight, Power, RotateCcw, Sparkles } from "lucide-react";
+import { Check, EyeOff, LayoutPanelTop, MonitorSmartphone, MoveRight, RotateCcw, Sparkles } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { useDockDisplay } from "@/hooks/useDockDisplay";
 import type { DisplayFallback, DockDisplay } from "@/types/display";
 import type { TaskbarEdge } from "@/types/taskbar";
-import { SectionHeader } from "./SectionHeader";
-import { UpdateSettings } from "./UpdateSettings";
-import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
+import { PageActions, Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
 const MAP_MAX_HEIGHT = 150;
 const MAP_MAX_WIDTH = 600;
@@ -104,15 +102,10 @@ function DisplayRow({ display, index, selected, here, onSelect }: {
 }
 
 export function DisplaySection() {
-    const { available, state, login, update, setOpenAtLogin } = useDockDisplay();
+    const { available, state, update } = useDockDisplay();
 
     if (!available) {
-        return (
-            <div className="flex flex-col gap-4">
-                <SectionHeader title="Pantalla" description="Monitor del dock e inicio con Windows" />
-                <p className="py-10 text-center text-xs text-pill-fg/40">Disponible solo en la app de escritorio</p>
-            </div>
-        );
+        return <p className="py-10 text-center text-xs text-pill-fg/40">Disponible solo en la app de escritorio</p>;
     }
 
     if (!state) return <p className="py-10 text-center text-xs text-pill-fg/40">Cargando pantallas…</p>;
@@ -123,16 +116,12 @@ export function DisplaySection() {
     const missing = !auto && !displays.some((d) => d.id === settings.displayId);
 
     return (
-        <div className="flex flex-col gap-4">
-            <SectionHeader
-                title="Pantalla"
-                description="En qué monitor vive el dock y cómo reacciona a los cambios de pantalla"
-                action={
-                    currentId === null ? (
-                        <Chip size="sm" variant="soft" color="warning">Oculto: esperando al monitor</Chip>
-                    ) : undefined
-                }
-            />
+        <div className="flex flex-col gap-5">
+            {currentId === null && (
+                <PageActions>
+                    <Chip size="sm" variant="soft" color="warning">Oculto: esperando al monitor</Chip>
+                </PageActions>
+            )}
 
             <DisplayMap
                 displays={displays}
@@ -222,26 +211,6 @@ export function DisplaySection() {
                     />
                 </SettingsRow>
             </SettingsGroup>
-
-            <SettingsGroup title="Sistema">
-                <SettingsRow
-                    label="Iniciar con Windows"
-                    hint={
-                        login?.unavailable ??
-                        (login?.dev ? "Arrancará la versión compilada (npm run build), no el modo desarrollo" : "Abre el dock al iniciar sesión")
-                    }
-                    icon={Power}
-                >
-                    <SettingsSwitch
-                        label="Iniciar con Windows"
-                        isSelected={login?.openAtLogin ?? false}
-                        isDisabled={!login || Boolean(login.unavailable)}
-                        onChange={setOpenAtLogin}
-                    />
-                </SettingsRow>
-            </SettingsGroup>
-
-            <UpdateSettings />
         </div>
     );
 }

@@ -5,6 +5,7 @@ import { ClockWidget } from "./pill/ClockWidget";
 import { HueWidget } from "./pill/HueWidget";
 import { LauncherWidget } from "./pill/LauncherWidget";
 import { NotificationsWidget } from "./pill/NotificationsWidget";
+import { PackagesWidget } from "./pill/PackagesWidget";
 import { PlayerWidget } from "./pill/PlayerWidget";
 import { PrivacyWidget } from "./pill/PrivacyWidget";
 import { ProductivityWidget } from "./pill/ProductivityWidget";
@@ -14,7 +15,7 @@ import { WeatherWidget } from "./pill/WeatherWidget";
 
 /**
  * Componente de cada píldora de la barra superior. El orden, la zona y si se muestra están en
- * Configuración › Widgets (ver pill-layout.ts y settings.store).
+ * Configuración › Píldoras (ver pill-layout.ts y settings.store).
  */
 export const PILL_COMPONENTS: Record<string, ComponentType> = {
     clock: ClockWidget,
@@ -24,6 +25,7 @@ export const PILL_COMPONENTS: Record<string, ComponentType> = {
     privacy: PrivacyWidget,
     player: PlayerWidget,
     hue: HueWidget,
+    packages: PackagesWidget,
     launcher: LauncherWidget,
     productivity: ProductivityWidget,
     clipboard: ClipboardWidget,

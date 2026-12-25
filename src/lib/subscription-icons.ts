@@ -1,7 +1,7 @@
 import { Bot, Cloud, CreditCard, Dumbbell, Gamepad2, Music, Newspaper, Package, Smartphone, Sparkles, Tv, Wifi, type LucideIcon } from "lucide-react";
 import type { SubscriptionIcon } from "@/lib/subscriptions";
 
-/** El icono de cada suscripción (se elige en Configuración › Suscripciones) */
+/** El icono de cada suscripción (se elige en Configuración › Tarjetas del centro) */
 export const SUBSCRIPTION_ICONS: Record<SubscriptionIcon, { icon: LucideIcon; label: string }> = {
     tv: { icon: Tv, label: "Video" },
     music: { icon: Music, label: "Música" },

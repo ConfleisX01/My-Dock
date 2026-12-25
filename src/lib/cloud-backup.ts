@@ -1,5 +1,5 @@
 // Respaldo de ajustes en Supabase (tabla dock_settings, una fila por usuario): tema, reloj, barra de
-// apps, calendarios, modo juego, No molestar… Se hace a mano desde Configuración › Nube, para que
+// apps, calendarios, modo juego, No molestar… Se hace a mano desde Configuración › Nube y cuenta, para que
 // restaurar nunca pise lo de esta PC sin querer. Las notas, tareas, recordatorios y apps por
 // probar no van aquí: esos se sincronizan solos (cloud-sync.ts).
 

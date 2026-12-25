@@ -11,6 +11,8 @@ import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import { appKey, type DockNotification } from "@/types/notification";
 import { noteSubscriptionCharge } from "@/hooks/useSubscriptionReminders";
+import { notePackageChat } from "@/hooks/usePackageAlerts";
+import { PACKAGE_SOURCE } from "@/lib/package-email";
 import { EMAIL_SOURCE } from "@/lib/subscription-email";
 
 /**
@@ -25,6 +27,8 @@ import { EMAIL_SOURCE } from "@/lib/subscription-email";
  *
  * Un movimiento del banco (una compra, una transferencia…) no va a la isla: sale una tarjeta en
  * el centro de la pantalla, encima de todo, también de un juego (src/lib/bank-movements.ts).
+ * Igual un WhatsApp de Mercado Libre, Amazon o una paquetería que cambia un paquete: sale la
+ * tarjeta del paquete (src/lib/package-chat.ts).
  */
 export function useIncomingNotifications() {
     useEffect(() => {
@@ -47,12 +51,18 @@ export function useIncomingNotifications() {
             // Un cobro de una suscripción la pasa a su siguiente fecha (aunque el banco esté en silencio)
             const parsed = parseBankMovement(head);
             if (parsed) noteSubscriptionCharge(parsed);
+            // Un WhatsApp de la tienda o la paquetería cambia su paquete (aunque WhatsApp esté en silencio)
+            const packageCard = notePackageChat(head);
 
             const settings = useSettingsStore.getState().notifications;
             // Los recordatorios son tuyos: prioritarios por defecto (salvo que les pongas otra regla)
-            // Los correos de las suscripciones solo actualizan la lista: al historial, sin avisar (salvo otra regla)
-            const level = settings.rules[appKey(head)] ?? (head.source === REMINDER_SOURCE && head.origin === "local" ? "priority" : head.source === EMAIL_SOURCE ? "quiet" : "normal");
+            // Los correos de las suscripciones y de las compras solo actualizan sus listas (de los paquetes avisa
+            // su tarjeta): al historial, sin avisar (salvo otra regla)
+            const fromEmail = head.source === EMAIL_SOURCE || head.source === PACKAGE_SOURCE;
+            const level = settings.rules[appKey(head)] ?? (head.source === REMINDER_SOURCE && head.origin === "local" ? "priority" : fromEmail ? "quiet" : "normal");
             if (level === "quiet" || level === "ignore") return; // al historial, sin avisar
+            // … y si sale la tarjeta del paquete, esa es el aviso (como la del banco)
+            if (packageCard) return;
 
             // Movimiento del banco: la tarjeta del centro, también con No molestar si así se eligió
             // (el modo juego lo activa al jugar, que es cuando más se escapan)

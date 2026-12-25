@@ -1,7 +1,7 @@
 //! Actualizaciones automáticas (tauri-plugin-updater con GitHub Releases).
 //!
 //! La UI pide comprobar (al arrancar y cada pocas horas, si no se desactivó en Configuración ›
-//! Pantalla, o con "Buscar ahora"). Si hay una versión nueva se descarga en segundo plano y queda
+//! Inicio y actualizaciones, o con "Buscar ahora"). Si hay una versión nueva se descarga en segundo plano y queda
 //! lista: la isla de actividad avisa y, al aceptar, se instala. En Windows el plugin lanza el
 //! instalador y cierra la app con std::process::exit, así que antes (`on_before_exit`) se hace la
 //! misma limpieza que al salir: ajustes, barra de tareas de Windows, helper y servicio de Hue.

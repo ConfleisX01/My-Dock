@@ -53,6 +53,7 @@ export const useNotificationStore = create<NotificationState>()(
                             ...existing,
                             count: (existing.count ?? 1) + 1,
                             receivedAt: notification.receivedAt,
+                            sentAt: notification.sentAt,
                             windowsIds: [...(existing.windowsIds ?? []), ...(notification.windowsIds ?? [])],
                         };
                         return {

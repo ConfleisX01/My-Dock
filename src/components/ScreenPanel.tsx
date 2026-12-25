@@ -1,40 +1,73 @@
-import { useEffect, useRef, type ComponentType, type Key } from "react";
+import { useEffect, useRef, useState, type ComponentType, type Key } from "react";
 import { AnimatePresence } from "motion/react";
 import * as motion from "motion/react-client";
-import { AppWindow, Bell, CalendarDays, Cloud, Gamepad2, Globe, Keyboard, LayoutDashboard, Monitor, PanelBottom, Pen, Smartphone, WalletCards, type LucideIcon } from "lucide-react";
-import { CloseButton, Tag, TagGroup } from "@heroui/react";
+import { CloseButton, Header, Kbd, ListBox, SearchField } from "@heroui/react";
 import { cn } from "cn";
+import { ActivitiesSection } from "@/components/sections/ActivitiesSection";
 import { AppearanceSection } from "@/components/sections/AppearanceSection";
-import { AppsSection } from "@/components/sections/AppsSection";
+import { BarSection } from "@/components/sections/BarSection";
 import { CalendarSection } from "@/components/sections/CalendarSection";
+import { ClipboardSection } from "@/components/sections/ClipboardSection";
 import { CloudSection } from "@/components/sections/CloudSection";
 import { DisplaySection } from "@/components/sections/DisplaySection";
-import { GameModeSection } from "@/components/sections/GameModeSection";
+import { FocusSection } from "@/components/sections/FocusSection";
+import { HueSection } from "@/components/sections/HueSection";
 import { KeyboardSection } from "@/components/sections/KeyboardSection";
-import { TaskbarSection } from "@/components/sections/TaskbarSection";
 import { NotificationsSection } from "@/components/sections/NotificationsSection";
+import { PackagesSection } from "@/components/sections/PackagesSection";
 import { PhoneSection } from "@/components/sections/PhoneSection";
+import { PillsSection } from "@/components/sections/PillsSection";
+import { MovedHints, PageActionsSlot } from "@/components/sections/settings-context";
+import { StartupSection } from "@/components/sections/StartupSection";
 import { SubscriptionsSection } from "@/components/sections/SubscriptionsSection";
 import { WeatherSection } from "@/components/sections/WeatherSection";
-import { WidgetsSection } from "@/components/sections/WidgetsSection";
 import { focusVisible, holdFocus, trapTab } from "@/lib/focus";
+import { matchesPage, settingsGroupOf, settingsPage, SETTINGS_GROUPS } from "@/lib/settings-pages";
 import { useScreenPanelStore, type ScreenSection } from "@/stores/screen-panel.store";
+import { useUpdaterStore } from "@/stores/updater.store";
 
-const SECTIONS: { id: ScreenSection; label: string; icon: LucideIcon; component: ComponentType }[] = [
-    { id: "appearance", label: "Apariencia", icon: Pen, component: AppearanceSection },
-    { id: "weather", label: "Clima", icon: Cloud, component: WeatherSection },
-    { id: "calendar", label: "Calendario", icon: CalendarDays, component: CalendarSection },
-    { id: "widgets", label: "Widgets", icon: LayoutDashboard, component: WidgetsSection },
-    { id: "notifications", label: "Notificaciones", icon: Bell, component: NotificationsSection },
-    { id: "subscriptions", label: "Suscripciones", icon: WalletCards, component: SubscriptionsSection },
-    { id: "phone", label: "Teléfono", icon: Smartphone, component: PhoneSection },
-    { id: "cloud", label: "Nube", icon: Globe, component: CloudSection },
-    { id: "apps", label: "Apps", icon: AppWindow, component: AppsSection },
-    { id: "taskbar", label: "Barra de tareas", icon: PanelBottom, component: TaskbarSection },
-    { id: "gamemode", label: "Modo juego", icon: Gamepad2, component: GameModeSection },
-    { id: "display", label: "Pantalla", icon: Monitor, component: DisplaySection },
-    { id: "keyboard", label: "Teclado", icon: Keyboard, component: KeyboardSection },
-];
+const PAGES: Record<ScreenSection, ComponentType> = {
+    startup: StartupSection,
+    display: DisplaySection,
+    keyboard: KeyboardSection,
+    appearance: AppearanceSection,
+    pills: PillsSection,
+    bar: BarSection,
+    notifications: NotificationsSection,
+    cards: SubscriptionsSection,
+    packages: PackagesSection,
+    focus: FocusSection,
+    activities: ActivitiesSection,
+    weather: WeatherSection,
+    calendar: CalendarSection,
+    clipboard: ClipboardSection,
+    hue: HueSection,
+    phone: PhoneSection,
+    cloud: CloudSection,
+};
+
+// Páginas ya visitadas desde la reorganización: dejan de llevar «Nueva» y «Antes en…»
+const SEEN_KEY = "my-dock:settings-seen";
+
+function readSeen(): Set<string> {
+    try {
+        const saved: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]");
+        return new Set(Array.isArray(saved) ? saved.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function markSeen(section: ScreenSection) {
+    try {
+        const seen = readSeen();
+        if (seen.has(section)) return;
+        seen.add(section);
+        localStorage.setItem(SEEN_KEY, JSON.stringify([...seen]));
+    } catch {
+        // Sin almacenamiento: los avisos siguen saliendo, nada más
+    }
+}
 
 export function ScreenPanel() {
     const isOpen = useScreenPanelStore((s) => s.isOpen);
@@ -80,14 +113,41 @@ export function ScreenPanel() {
 function SettingsDialog({ onClose }: { onClose: () => void }) {
     const section = useScreenPanelStore((s) => s.section);
     const setSection = useScreenPanelStore((s) => s.setSection);
-    const Active = (SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]).component;
+    const version = useUpdaterStore((s) => s.state?.current);
+    const Active = PAGES[section] ?? PAGES.appearance;
+    const page = settingsPage(section);
     const ref = useRef<HTMLDivElement>(null);
+    const search = useRef<HTMLInputElement>(null);
+    const [query, setQuery] = useState("");
+    // Hueco de la cabecera donde cada página pone sus botones (ver PageActions)
+    const [actions, setActions] = useState<HTMLDivElement | null>(null);
+    // Lo visto antes de abrir: «Antes en…» se queda toda esta vez en la página; «Nueva», hasta entrar
+    const [seenAtOpen] = useState(readSeen);
+    const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([section]));
+    if (!visited.has(section)) setVisited(new Set(visited).add(section));
 
-    // Foco inicial en el diálogo: Tab lleva a las pestañas y Escape lo cierra
+    // Foco inicial en el diálogo: Tab lleva al buscador y Escape lo cierra
     useEffect(() => {
         const frame = requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
         return () => cancelAnimationFrame(frame);
     }, []);
+
+    useEffect(() => markSeen(section), [section]);
+
+    // Ctrl+K: al buscador, desde cualquier parte del diálogo
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
+            e.preventDefault();
+            search.current?.focus();
+            search.current?.select();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, []);
+
+    const groups = SETTINGS_GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => matchesPage(p, query)) })).filter((g) => g.pages.length > 0);
+    const first = groups[0]?.pages[0];
 
     const handleSelection = (keys: Set<Key> | "all") => {
         if (keys === "all") return;
@@ -109,50 +169,114 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: "spring", duration: 0.35, bounce: 0.15 }}
-            style={{ width: 700, maxHeight: "min(800px, calc(100vh - 96px))" }}
+            style={{ width: "min(960px, calc(100vw - 48px))", height: "min(860px, calc(100vh - 96px))" }}
             className={cn(
                 // Colores del tema (pill-scope hace que HeroUI también los siga)
-                "pill-scope relative flex flex-col overflow-hidden rounded-2xl outline-none border border-pill-fg/10 bg-(--panel-bg)",
+                "pill-scope relative flex overflow-hidden rounded-2xl outline-none border border-pill-fg/10 bg-(--panel-bg)",
                 "text-pill-fg/80 shadow-2xl shadow-black/50 transition-colors duration-300"
             )}
         >
-            <div className="flex flex-col gap-3 border-b border-pill-fg/5 p-4 pb-3">
-                <div className="flex items-start justify-between">
-                    <div>
-                        <h2 id="screen-panel-title" className="text-lg font-bold text-pill-fg">Configuración</h2>
-                        <small className="text-pill-fg/50">Ajusta la apariencia y el comportamiento de las islas del dock</small>
-                    </div>
-                    <CloseButton aria-label="Cerrar configuración" onPress={onClose} />
+            <nav
+                aria-label="Secciones de configuración"
+                className="flex w-63 shrink-0 flex-col gap-3.5 overflow-y-auto border-r border-pill-fg/5 bg-pill-fg/[0.02] px-3 py-4.5 [scrollbar-width:none]"
+            >
+                <div className="px-1.5">
+                    <h2 id="screen-panel-title" className="text-[17px] font-bold text-pill-fg">Configuración</h2>
+                    {version && <p className="mt-0.5 text-[11px] text-pill-fg/50">Versión {version}</p>}
                 </div>
 
-                <TagGroup
-                    aria-label="Secciones de configuración"
-                    selectionMode="single"
-                    disallowEmptySelection
-                    selectedKeys={[section]}
-                    onSelectionChange={handleSelection}
+                <SearchField
+                    aria-label="Buscar ajuste"
+                    value={query}
+                    onChange={setQuery}
+                    // Enter: a la primera página que coincide
+                    onSubmit={() => first && setSection(first.id)}
+                    fullWidth
                 >
-                    <TagGroup.List>
-                        {SECTIONS.map(({ id, label, icon: Icon }) => (
-                            <Tag key={id} id={id}>
-                                <Icon className="size-3.5" />
-                                {label}
-                            </Tag>
-                        ))}
-                    </TagGroup.List>
-                </TagGroup>
-            </div>
+                    <SearchField.Group className="h-8.5 rounded-[10px] bg-pill-fg/[0.07]">
+                        <SearchField.SearchIcon className="size-3.5 text-pill-fg/60" />
+                        <SearchField.Input ref={search} placeholder="Buscar ajuste" className="w-auto min-w-0 flex-1 text-xs placeholder:text-pill-fg/45" />
+                        {query ? (
+                            <SearchField.ClearButton />
+                        ) : (
+                            <Kbd className="mr-2 h-4.5 shrink-0 gap-1 rounded-[5px] border border-pill-fg/15 bg-transparent px-1.5 text-[10px] text-pill-fg/50 shadow-none">
+                                <span>Ctrl</span>
+                                <span>K</span>
+                            </Kbd>
+                        )}
+                    </SearchField.Group>
+                </SearchField>
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-color:color-mix(in_srgb,var(--pill-fg)_20%,transparent)_transparent] [scrollbar-width:thin]">
-                <motion.div
-                    key={section}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.18 }}
-                >
-                    <Active />
-                </motion.div>
-            </div>
+                {groups.length === 0 ? (
+                    <p className="px-2 py-6 text-center text-[11px] text-pill-fg/45">Ningún ajuste coincide con «{query.trim()}»</p>
+                ) : (
+                    <ListBox
+                        aria-label="Páginas de configuración"
+                        selectionMode="single"
+                        selectionBehavior="replace"
+                        disallowEmptySelection
+                        selectedKeys={[section]}
+                        onSelectionChange={handleSelection}
+                        className="flex flex-col gap-3.5 p-0 [&>*+*]:mt-0"
+                    >
+                        {groups.map((group) => (
+                            <ListBox.Section key={group.title} className="gap-px">
+                                <Header className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-pill-fg/50">{group.title}</Header>
+                                {group.pages.map(({ id, label, icon: Icon, isNew }) => (
+                                    <ListBox.Item
+                                        key={id}
+                                        id={id}
+                                        textValue={label}
+                                        className={cn(
+                                            "min-h-7.5 gap-2.5 rounded-lg px-2 py-0 text-[12.5px] text-pill-fg/80",
+                                            "data-[hovered=true]:bg-pill-fg/5 data-[selected=true]:bg-pill-accent/15 data-[selected=true]:text-pill-fg"
+                                        )}
+                                    >
+                                        {({ isSelected }) => (
+                                            <>
+                                                <Icon className={cn("size-3.75 shrink-0", isSelected ? "text-pill-accent" : "text-pill-fg/60")} />
+                                                <span className="min-w-0 flex-1 truncate">{label}</span>
+                                                {isNew && !seenAtOpen.has(id) && !visited.has(id) && (
+                                                    <span className="text-[9.5px] font-semibold text-pill-accent">Nueva</span>
+                                                )}
+                                            </>
+                                        )}
+                                    </ListBox.Item>
+                                ))}
+                            </ListBox.Section>
+                        ))}
+                    </ListBox>
+                )}
+            </nav>
+
+            <main className="flex min-w-0 flex-1 flex-col">
+                <header className="flex items-start justify-between gap-4 px-7 pb-4 pt-5.5">
+                    <div className="min-w-0">
+                        <p className="text-[11px] text-pill-fg/50">{settingsGroupOf(section)}</p>
+                        <h3 className="mt-0.5 text-xl font-semibold text-pill-fg">{page.label}</h3>
+                        <p className="mt-1 text-[12.5px] text-pill-fg/60">{page.description}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        <div ref={setActions} className="flex items-center gap-1.5 empty:hidden" />
+                        <CloseButton aria-label="Cerrar configuración" onPress={onClose} />
+                    </div>
+                </header>
+
+                <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7 [scrollbar-color:color-mix(in_srgb,var(--pill-fg)_20%,transparent)_transparent] [scrollbar-width:thin]">
+                    <PageActionsSlot.Provider value={actions}>
+                        <MovedHints.Provider value={!seenAtOpen.has(section)}>
+                            <motion.div
+                                key={section}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.18 }}
+                            >
+                                <Active />
+                            </motion.div>
+                        </MovedHints.Provider>
+                    </PageActionsSlot.Provider>
+                </div>
+            </main>
         </motion.div>
     );
 }

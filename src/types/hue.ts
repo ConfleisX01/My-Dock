@@ -16,6 +16,10 @@ export interface HueState {
     animation: string | null; // animación por software (clave de catalog.animations, o "amanecer (15 min)"…)
     timerEndsAt: number | null; // ms epoch del apagado programado
     supportsEffects: boolean;
+    // Lo que puso el dock y sigue puesto (servicios de antes de la 1.8 no los mandan)
+    scene?: string | null; // clave de catalog.scenes
+    named?: string | null; // clave de catalog.colors
+    gradual?: { kind: "wake" | "sleep"; minutes: number } | null; // amanecer o dormir en marcha
 }
 
 export interface HueOption {
@@ -32,7 +36,7 @@ export interface HueCatalog {
     scenes: HueScene[];
     effects: HueOption[];
     animations: HueOption[];
-    colors: { key: string; color: string }[];
+    colors: { key: string; name?: string; color: string }[];
 }
 
 /** Foco encontrado al buscar en Configuración */

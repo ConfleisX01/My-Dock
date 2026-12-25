@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useSettingsStore } from "@/stores/settings.store";
 
-// Píldora oculta en Configuración › Widgets: abrirla (desde otra isla o un atajo) no haría nada
+// Píldora oculta en Configuración › Píldoras: abrirla (desde otra isla o un atajo) no haría nada
 // visible y atenuaría las demás, así que se ignora
 const hidden = (id: string) => useSettingsStore.getState().pillLayout.some((p) => p.id === id && !p.visible);
 

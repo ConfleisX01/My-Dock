@@ -135,6 +135,7 @@ export function toNotification(row: CloudMessage, announce: boolean): DockNotifi
         message: row.message,
         // Lo viejo (el dock estuvo apagado mucho tiempo) entra al historial con su hora, sin avisar
         receivedAt: announce || Number.isNaN(createdAt) ? Date.now() : createdAt,
+        ...(Number.isNaN(createdAt) ? null : { sentAt: createdAt }),
         origin: "network",
     };
 }

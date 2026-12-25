@@ -114,7 +114,7 @@ function SystemPanel({ history }: { history: SystemStats[] }) {
 
 /**
  * CPU en la barra; abierto, CPU, memoria, GPU y red con su evolución. Oculta en Configuración ›
- * Widgets no se monta, así que tampoco se mide nada.
+ * Píldoras no se monta, así que tampoco se mide nada.
  */
 export function SystemWidget() {
     const isOpen = useWidgetsStore((s) => s.activeId === "system");

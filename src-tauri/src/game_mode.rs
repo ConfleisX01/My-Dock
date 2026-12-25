@@ -42,7 +42,7 @@ const NOT_GAMES: [&str; 24] = [
     "spotify.exe", "netflix.exe", "photos.exe",
 ];
 
-/// Ajustes que manda la UI (Configuración › Modo juego)
+/// Ajustes que manda la UI (Configuración › Concentración › Modo juego)
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {

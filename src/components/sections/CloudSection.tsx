@@ -7,7 +7,6 @@ import { getCloudClient, isValidAnonKey, normalizeProjectUrl, sendCloudTest, sen
 import { backupSettings, restoreSettings } from "@/lib/cloud-backup";
 import { useCloudStore, type CloudConnection, type CloudSyncState } from "@/stores/cloud.store";
 import { CopyField } from "./PhoneConnection";
-import { SectionHeader } from "./SectionHeader";
 import { SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
 const CONNECTION: Record<CloudConnection, { label: string; dot: string }> = {
@@ -38,8 +37,8 @@ export function CloudSection() {
     const anonKey = useCloudStore((s) => s.anonKey);
 
     return (
-        <div className="flex flex-col gap-4">
-            <SectionHeader title="Nube" description="Avisos del teléfono por internet con Supabase, aunque no esté en la red de la PC" />
+        <div className="flex flex-col gap-5">
+            <p className="-mt-1 px-1 text-[11px] text-pill-fg/45">Avisos del teléfono por internet, aunque no esté en la red de la PC</p>
             {projectUrl && anonKey ? <Connected projectUrl={projectUrl} anonKey={anonKey} /> : <ProjectForm />}
         </div>
     );

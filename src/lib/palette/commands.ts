@@ -1,10 +1,11 @@
 import {
-    AppWindow, Bell, CalendarDays, ClipboardList, Clock, Cloud, Component, Eraser, Gamepad2, Globe, Keyboard, LayoutDashboard,
-    Moon, Monitor, Music, Palette, Pause, Pen, Play, Settings, SkipBack, SkipForward, Square, Timer, Volume2, VolumeX,
+    AppWindow, Bell, CalendarDays, ClipboardList, Clock, Cloud, Component, Eraser, Gamepad2, Globe,
+    Moon, Music, Palette, Pause, Play, Settings, SkipBack, SkipForward, Square, Timer, Volume2, VolumeX,
     type LucideIcon, Activity, Sun, Calculator, Clipboard, AlarmClock, ListTodo, PackagePlus, StickyNote,
 } from "lucide-react";
 import { DND_OPTIONS, endDnd, startDnd } from "@/lib/dnd";
 import { runShortcut } from "@/lib/keyboard-mode";
+import { SETTINGS_PAGES } from "@/lib/settings-pages";
 import { PRESETS, SYSTEM_PRESET_ID } from "@/lib/themes";
 import { pauseTimer, resumeTimer, startPomodoro, startTimer, stopTimer, TIMER_PRESETS_MIN } from "@/lib/timer";
 import { pasteClip } from "@/lib/clipboard";
@@ -69,16 +70,13 @@ const PILLS: { id: string; title: string; icon: LucideIcon; keywords: string[] }
     { id: "clipboard", title: "Portapapeles", icon: ClipboardList, keywords: ["copiado", "historial", "pegar"] },
 ];
 
-const SETTINGS: { id: ScreenSection; title: string; icon: LucideIcon; keywords: string[] }[] = [
-    { id: "appearance", title: "Apariencia", icon: Pen, keywords: ["tema", "colores", "acento"] },
-    { id: "weather", title: "Clima", icon: Cloud, keywords: ["ciudad", "ubicacion", "unidades"] },
-    { id: "calendar", title: "Calendario", icon: CalendarDays, keywords: ["google", "outlook", "ical", "eventos", "suscripcion"] },
-    { id: "widgets", title: "Widgets", icon: LayoutDashboard, keywords: ["pildoras", "pomodoro", "actividades", "comportamiento"] },
-    { id: "notifications", title: "Notificaciones", icon: Bell, keywords: ["sonido", "no molestar", "reglas"] },
-    { id: "apps", title: "Apps", icon: AppWindow, keywords: ["barra", "fijar", "lupa"] },
-    { id: "display", title: "Pantalla", icon: Monitor, keywords: ["monitor", "inicio con windows"] },
-    { id: "keyboard", title: "Teclado", icon: Keyboard, keywords: ["atajos", "shortcuts", "teclas"] },
-];
+// Las páginas de Configuración, con lo que hay dentro de cada una (ver lib/settings-pages.ts)
+const SETTINGS: { id: ScreenSection; title: string; icon: LucideIcon; keywords: string[] }[] = SETTINGS_PAGES.map((p) => ({
+    id: p.id,
+    title: p.label,
+    icon: p.icon,
+    keywords: p.keywords,
+}));
 
 function dockActions(): PaletteCommand[] {
     const out: PaletteCommand[] = [];

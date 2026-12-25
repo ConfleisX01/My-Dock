@@ -444,7 +444,7 @@ fn deck_dock(app: &AppHandle, function: deck::DockFunction) -> Result<(), String
         }
         DockFunction::Light => match app.try_state::<Arc<Hue>>() {
             Some(hue) if hue.command(&json!({ "cmd": "toggle" })) => Ok(()),
-            _ => Err("La luz no está conectada: actívala en Configuración › Widgets".into()),
+            _ => Err("La luz no está conectada: actívala en Configuración › Píldoras".into()),
         },
         DockFunction::Lock => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|err| format!("No se pudo bloquear la PC: {err}")),
     }
@@ -866,7 +866,7 @@ fn game_mode_get(mode: State<Arc<game_mode::GameMode>>) -> Value {
     mode.state()
 }
 
-/// Ajustes de Configuración › Modo juego; devuelve el estado (puede terminar la partida actual)
+/// Ajustes de Configuración › Concentración › Modo juego; devuelve el estado (puede terminar la partida actual)
 #[tauri::command]
 fn game_mode_set(mode: State<Arc<game_mode::GameMode>>, config: game_mode::Config) -> Value {
     mode.configure(config)
@@ -1270,9 +1270,11 @@ pub fn run() {
 
             let handle = app.handle().clone();
             let scenes = paths::data_file(&app_data, "hue-scenes.json");
-            app.manage(Hue::new(hue::python_candidates(), hue_script(app.handle()), scenes, move |event, payload| {
+            // También la usa el teléfono, a través del servidor de remote.rs (GET y POST /hue)
+            let hue = Hue::new(hue::python_candidates(), hue_script(app.handle()), scenes, move |event, payload| {
                 let _ = handle.emit_to(DOCK, event, payload);
-            }));
+            });
+            app.manage(Arc::clone(&hue));
             single_instance::watch_takeover(app.handle().clone());
             app.handle().plugin(tauri_plugin_dialog::init())?;
 
@@ -1291,7 +1293,7 @@ pub fn run() {
             );
             let deck = Deck::new(&app_data, deck::System::new(app.handle().clone(), deck_dock));
             let handle = app.handle().clone();
-            app.manage(remote::start(&app_data, Arc::clone(&share), Arc::clone(&deck), move |n| notifications::push(&handle, &n)));
+            app.manage(remote::start(&app_data, Arc::clone(&share), Arc::clone(&deck), hue, move |n| notifications::push(&handle, &n)));
             app.manage(share);
             app.manage(deck);
             app.manage(alert::Alerts::default());

@@ -2,8 +2,7 @@ import { LocateFixed, MapPin } from "lucide-react";
 import { CitySearch } from "@/components/CitySearch";
 import { placeLabel, type LocationSource, type TemperatureUnit, type WindUnit } from "@/lib/weather";
 import { DEFAULT_WEATHER, useSettingsStore } from "@/stores/settings.store";
-import { SectionHeader } from "./SectionHeader";
-import { ResetButton, Segmented, SettingsGroup, SettingsRow } from "./SettingsControls";
+import { PageActions, ResetButton, Segmented, SettingsGroup, SettingsRow } from "./SettingsControls";
 
 export function WeatherSection() {
     const weather = useSettingsStore((s) => s.weather);
@@ -12,16 +11,15 @@ export function WeatherSection() {
 
     return (
         <div className="flex flex-col gap-4 pb-1">
-            <SectionHeader
-                title="Clima"
-                description="Ubicación, unidades y actualización del pronóstico"
-                action={<ResetButton onPress={() => setWeather({ ...DEFAULT_WEATHER, location })} />} // conserva la ciudad elegida
-            />
+            <PageActions>
+                {/* Conserva la ciudad elegida */}
+                <ResetButton onPress={() => setWeather({ ...DEFAULT_WEATHER, location })} />
+            </PageActions>
 
             <div className="grid grid-cols-2 gap-4">
                 {/* Ubicación */}
                 <div className="flex flex-col gap-1.5">
-                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-pill-fg/40">Ubicación</p>
+                    <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-pill-fg/50">Ubicación</p>
                     <div className="flex items-center gap-2.5 rounded-xl bg-pill-fg/5 px-3 py-2.5 text-xs">
                         <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-pill-fg/5 text-pill-fg/60">
                             {location ? <MapPin className="size-3.5" /> : <LocateFixed className="size-3.5" />}

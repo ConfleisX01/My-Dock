@@ -305,7 +305,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
             // Clic derecho: gestionar la barra (en el contenedor: el Button de HeroUI no reenvía onContextMenu)
             onContextMenu={(e) => {
                 e.preventDefault();
-                openPanel("apps");
+                openPanel("bar");
             }}
             // Clic central: nueva instancia (sin el desplazamiento automático de Chromium)
             onMouseDown={(e) => e.button === 1 && e.preventDefault()}
@@ -803,7 +803,7 @@ function Draggable({ id, reorder, children }: { id: string; reorder: ReturnType<
 
 /**
  * Barra de apps fijadas: acceso directo a las aplicaciones de uso diario. Se gestiona en
- * Configuración › Apps (o con clic derecho). Vive en la parte inferior del monitor del dock o,
+ * Configuración › Barra de apps (o con clic derecho). Vive en la parte inferior del monitor del dock o,
  * como barra de tareas, en su propia ventana en el borde que se elija (`edge` y `align`).
  */
 export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, system, onReorder = reorderPinned, covered = false, dropOver = null }: {
@@ -1035,7 +1035,7 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                                 variant="ghost"
                                 isIconOnly
                                 aria-label="Añadir o gestionar apps"
-                                onPress={() => openPanel("apps")}
+                                onPress={() => openPanel("bar")}
                                 className="size-full min-w-0 rounded-[28%] text-(--pill-fg) opacity-60 hover:bg-pill-fg/10 hover:opacity-100"
                             >
                                 <Plus className="size-5" />

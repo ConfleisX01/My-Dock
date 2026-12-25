@@ -3,7 +3,7 @@
 //! El servicio en Python (hue/hue_service.py, que usa hue/hue_controller.py) habla por líneas
 //! JSON: stdout trae el estado ("status", "state", "catalog", "error") y stdin recibe los
 //! comandos ya validados aquí (la UI nunca manda texto libre al proceso). Solo corre mientras
-//! la píldora está activada en Configuración › Widgets; la UI la muestra cuando el foco conecta.
+//! la píldora está activada en Configuración › Píldoras; la UI la muestra cuando el foco conecta.
 //!
 //! Al desactivarla (o cerrar el dock) se cierra stdin: el servicio se desconecta del foco y
 //! termina solo. Si no lo hace en STOP_KILL, se mata.
@@ -11,15 +11,27 @@
 //! El foco lo elige la UI (set_address, guardado en los ajustes); sin él, el servicio usa la
 //! variable de entorno MY_DOCK_HUE_ADDRESS. scan() lanza el servicio con --scan para buscar los
 //! focos cercanos.
+//!
+//! El teléfono la controla a través de la PC, sin conectarse al foco (route, desde el servidor de
+//! remote.rs y con el token):
+//!
+//!   GET  /hue  -> { status, message, state, catalog, error: { id, message } | null, rev, now }
+//!                 (con ?rev=<rev>, 304 si no cambió nada; now: la hora de la PC, en ms)
+//!   POST /hue  <- { "cmd": "brightness", "value": 40 }: los mismos comandos que la UI, con la
+//!                 misma lista blanca -> { ok: true } o { error } (503 si la luz no está conectada;
+//!                 con ?reply=text, una línea)
 
+use crate::remote::{query_param, respond_empty, respond_json};
+use crate::share::{respond_error, respond_text, wants_text};
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tiny_http::{Method, Request};
 
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 /// Caídas seguidas antes de conectar: después se deja de reintentar
@@ -31,8 +43,12 @@ const EXIT_UNAVAILABLE: i32 = 3;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Segundos buscando focos (scan)
 const SCAN_SECONDS: u32 = 10;
+/// Un comando del teléfono (el más largo, guardar una escena, ocupa menos de 200 bytes)
+const MAX_COMMAND: u64 = 2 * 1024;
 
 type Emit = Box<dyn Fn(&str, &Value) + Send + Sync>;
+/// La entrada del servicio (en las pruebas, un búfer)
+type Input = Box<dyn Write + Send>;
 
 /// Intérprete a probar y sus argumentos previos ("py" necesita "-3")
 pub type Candidate = (OsString, Vec<String>);
@@ -54,6 +70,8 @@ pub struct Hue {
     script: Option<PathBuf>,
     scenes: PathBuf,
     emit: Emit,
+    /// Cuándo arrancó (ms): con él, la revisión del teléfono no se repite al reiniciar el dock
+    boot: u64,
     inner: Mutex<Inner>,
 }
 
@@ -65,12 +83,17 @@ struct Inner {
     /// retira sin tocar el estado
     run: u64,
     child: Option<Arc<Mutex<Child>>>,
-    stdin: Option<ChildStdin>,
+    stdin: Option<Input>,
     quick_crashes: u32,
     status: String,
     message: String,
     state: Value,
     catalog: Value,
+    /// Sube con cada cambio de conexión, estado, catálogo o error: el teléfono pregunta con ?rev=
+    changes: u64,
+    /// El último error del servicio y cuántos van (el teléfono enseña cada uno una vez)
+    errors: u64,
+    error: Option<String>,
 }
 
 impl Hue {
@@ -87,6 +110,7 @@ impl Hue {
             script,
             scenes,
             emit: Box::new(emit),
+            boot: now_ms(),
             inner: Mutex::new(Inner {
                 enabled: false,
                 address: None,
@@ -98,6 +122,9 @@ impl Hue {
                 message: String::new(),
                 state: Value::Null,
                 catalog: Value::Null,
+                changes: 0,
+                errors: 0,
+                error: None,
             }),
         })
     }
@@ -180,15 +207,70 @@ impl Hue {
     /// Valida el comando y lo manda al servicio. false si no es válido o no hay servicio
     pub fn command(&self, raw: &Value) -> bool {
         let Some(command) = sanitize(raw) else { return false };
+        Self::write(&mut self.inner.lock().unwrap(), &command)
+    }
+
+    /// Para el teléfono (POST /hue): como command, pero dice por qué no llegó (código HTTP y
+    /// motivo). Sin el foco conectado no se manda nada: el servicio solo respondería con un error
+    pub fn send(&self, raw: &Value) -> Result<(), (u16, String)> {
+        let Some(command) = sanitize(raw) else {
+            return Err((400, "Ese comando no es válido".into()));
+        };
         let mut inner = self.inner.lock().unwrap();
+        if inner.status != "connected" {
+            return Err((503, not_connected(&inner.status, &inner.message)));
+        }
+        if Self::write(&mut inner, &command) { Ok(()) } else { Err((503, "El servicio de la luz no responde".into())) }
+    }
+
+    /// Una línea al servicio. Si el proceso ya terminó, la escritura falla (como el EPIPE en Node)
+    fn write(inner: &mut Inner, line: &str) -> bool {
         let Some(stdin) = inner.stdin.as_mut() else { return false };
-        // Si el proceso ya terminó, la escritura falla (como el EPIPE en Node)
-        writeln!(stdin, "{command}").and_then(|_| stdin.flush()).is_ok()
+        writeln!(stdin, "{line}").and_then(|_| stdin.flush()).is_ok()
     }
 
     pub fn snapshot(&self) -> Value {
         let inner = self.inner.lock().unwrap();
         json!({ "status": inner.status, "message": inner.message, "state": inner.state, "catalog": inner.catalog })
+    }
+
+    /// La revisión de lo que ve el teléfono: cambia con la conexión, el estado, el catálogo, cada
+    /// error y al reiniciar el dock
+    pub fn rev(&self) -> String {
+        Self::rev_of(self.boot, &self.inner.lock().unwrap())
+    }
+
+    fn rev_of(boot: u64, inner: &Inner) -> String {
+        format!("{boot}-{}", inner.changes)
+    }
+
+    /// Para el teléfono (GET /hue): lo de snapshot, el último error del servicio (con su número,
+    /// para enseñar cada uno una vez), la revisión y la hora de la PC (así la cuenta atrás del
+    /// temporizador no depende del reloj del teléfono)
+    pub fn phone(&self) -> Value {
+        let inner = self.inner.lock().unwrap();
+        json!({
+            "status": inner.status,
+            "message": inner.message,
+            "state": inner.state,
+            "catalog": inner.catalog,
+            "error": inner.error.as_ref().map(|message| json!({ "id": inner.errors, "message": message })),
+            "rev": Self::rev_of(self.boot, &inner),
+            "now": now_ms(),
+        })
+    }
+
+    /// Pruebas del servidor: una línea como si la mandara el servicio
+    #[cfg(test)]
+    pub(crate) fn feed(&self, line: &str) {
+        let run = self.inner.lock().unwrap().run;
+        self.handle_line(run, line);
+    }
+
+    /// Pruebas del servidor: lo que se le mande al servicio va a `input`
+    #[cfg(test)]
+    pub(crate) fn attach(&self, input: Input) {
+        self.inner.lock().unwrap().stdin = Some(input);
     }
 
     /// Al cerrar el dock: cierra stdin y deja que el servicio se desconecte y termine solo
@@ -225,6 +307,7 @@ impl Hue {
         if status != "connected" {
             inner.state = Value::Null; // sin conexión no hay estado que mostrar
         }
+        inner.changes += 1;
         (self.emit)("hue:status", &json!({ "status": status, "message": message }));
     }
 
@@ -319,7 +402,7 @@ impl Hue {
                 drop(stdin);
                 return None;
             }
-            inner.stdin = stdin;
+            inner.stdin = stdin.map(|s| Box::new(s) as Input);
             inner.child = Some(Arc::clone(&child));
             return Some((child, stdout));
         }
@@ -350,19 +433,77 @@ impl Hue {
             }
             Some("state") => {
                 inner.state = Value::Object(msg);
+                inner.changes += 1;
                 (self.emit)("hue:state", &inner.state);
             }
             Some("catalog") => {
                 inner.catalog = Value::Object(msg);
+                inner.changes += 1;
                 (self.emit)("hue:catalog", &inner.catalog);
             }
             Some("error") => {
-                if let Some(message) = msg.get("message").filter(|m| m.is_string()) {
-                    (self.emit)("hue:error", message);
+                if let Some(message) = msg.get("message").and_then(Value::as_str) {
+                    inner.errors += 1;
+                    inner.error = Some(message.to_owned());
+                    inner.changes += 1;
+                    (self.emit)("hue:error", &json!(message));
                 }
             }
             _ => {}
         }
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Por qué el teléfono no puede cambiar la luz ahora
+fn not_connected(status: &str, message: &str) -> String {
+    match status {
+        "off" => "La luz está desactivada en la PC: actívala en Configuración › Píldoras".into(),
+        "searching" => "La PC todavía está buscando el foco".into(),
+        _ if !message.is_empty() => message.into(),
+        _ => "La luz no está disponible en la PC".into(),
+    }
+}
+
+// --- Teléfono (GET y POST /hue; remote.rs ya comprobó el token) -----------------------------------
+
+pub fn route(hue: &Arc<Hue>, req: Request, path: &str) {
+    if path != "/hue" {
+        return respond_empty(req, 404);
+    }
+    if *req.method() == Method::Get {
+        if query_param(req.url(), "rev") == Some(hue.rev().as_str()) {
+            return respond_empty(req, 304);
+        }
+        return respond_json(req, 200, hue.phone());
+    }
+    if *req.method() == Method::Post {
+        // El cuerpo se lee en otro hilo: un cliente lento no bloquea al servidor
+        let hue = Arc::clone(hue);
+        std::thread::spawn(move || read_and_send(&hue, req));
+        return;
+    }
+    respond_empty(req, 405)
+}
+
+fn read_and_send(hue: &Hue, mut req: Request) {
+    let mut body = Vec::new();
+    if req.as_reader().take(MAX_COMMAND + 1).read_to_end(&mut body).is_err() {
+        return respond_error(req, 400, json!({ "error": "No se pudo leer el comando" }));
+    }
+    if body.len() as u64 > MAX_COMMAND {
+        return respond_error(req, 413, json!({ "error": "El comando es demasiado largo" }));
+    }
+    let Ok(command) = serde_json::from_slice::<Value>(&body) else {
+        return respond_error(req, 400, json!({ "error": "El comando no es JSON" }));
+    };
+    match hue.send(&command) {
+        Ok(()) if wants_text(&req) => respond_text(req, 200, "✓ Hecho"),
+        Ok(()) => respond_json(req, 200, json!({ "ok": true })),
+        Err((status, error)) => respond_error(req, status, json!({ "error": error })),
     }
 }
 
@@ -502,12 +643,76 @@ pub fn sanitize(c: &Value) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::mpsc;
 
+    /// Lo que se le escribe al servicio, para leerlo después
+    #[derive(Clone, Default)]
+    pub(crate) struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+    impl SharedBuf {
+        pub(crate) fn text(&self) -> String {
+            String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+        }
+    }
+
+    impl Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
     fn parsed(c: Value) -> Option<Value> {
         sanitize(&c).map(|s| serde_json::from_str(&s).unwrap())
+    }
+
+    #[test]
+    fn phone_view_and_send() {
+        let hue = Hue::new(Vec::new(), None, "s.json".into(), |_, _| {});
+        let view = hue.phone();
+        assert_eq!((view["status"].as_str(), view["state"].is_null(), view["error"].is_null()), (Some("off"), true, true));
+        let rev = hue.rev();
+        assert_eq!(view["rev"], rev.as_str());
+        assert!(view["now"].as_u64().unwrap() > 1_700_000_000_000);
+
+        // Sin el foco conectado no se manda nada; un comando que no existe, nunca
+        let (code, why) = hue.send(&json!({ "cmd": "toggle" })).unwrap_err();
+        assert_eq!(code, 503);
+        assert!(why.contains("Píldoras"), "{why}");
+        assert_eq!(hue.send(&json!({ "cmd": "rm -rf" })).unwrap_err().0, 400);
+
+        hue.feed(r#"{"type": "status", "status": "connected", "message": ""}"#);
+        hue.feed(r#"{"type": "state", "power": true, "brightness": 55, "scene": "sunset"}"#);
+        assert_ne!(hue.rev(), rev);
+        assert_eq!(hue.phone()["state"], json!({ "power": true, "brightness": 55, "scene": "sunset" }));
+        assert_eq!(hue.send(&json!({ "cmd": "toggle" })).unwrap_err(), (503, "El servicio de la luz no responde".into()));
+
+        let written = SharedBuf::default();
+        hue.attach(Box::new(written.clone()));
+        hue.send(&json!({ "cmd": "brightness", "value": 40.4 })).unwrap();
+        assert!(hue.command(&json!({ "cmd": "toggle" })));
+        assert_eq!(written.text(), "{\"cmd\":\"brightness\",\"value\":40}\n{\"cmd\":\"toggle\"}\n");
+
+        // Los errores, con su número; uno que no es texto no cuenta
+        hue.feed(r#"{"type": "error", "message": "La luz no está conectada"}"#);
+        hue.feed(r#"{"type": "error", "message": 3}"#);
+        hue.feed(r#"{"type": "error", "message": "No se pudo enviar a la luz"}"#);
+        assert_eq!(hue.phone()["error"], json!({ "id": 2, "message": "No se pudo enviar a la luz" }));
+
+        // Al perder el foco, el estado se borra y la revisión cambia
+        let rev = hue.rev();
+        hue.feed(r#"{"type": "status", "status": "searching", "message": "Se perdió la conexión con el foco"}"#);
+        assert_ne!(hue.rev(), rev);
+        assert!(hue.phone()["state"].is_null());
+        assert_eq!(hue.send(&json!({ "cmd": "toggle" })).unwrap_err().1, "La PC todavía está buscando el foco");
+        hue.feed(r#"{"type": "status", "status": "unavailable", "message": "Falta HueBLE en Python"}"#);
+        assert_eq!(hue.send(&json!({ "cmd": "toggle" })).unwrap_err().1, "Falta HueBLE en Python");
     }
 
     #[test]

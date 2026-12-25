@@ -5,7 +5,7 @@ import type { AppRuleLevel } from "@/types/notification";
 import type { LocationSource, TemperatureUnit, WeatherLocation, WindUnit } from "@/lib/weather";
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type ShortcutMap } from "@/lib/shortcuts";
 import {
-    DEFAULT_PILL_LAYOUT, LOCKED_PILLS, movePillInLayout, normalizePillLayout, setPillZone,
+    DEFAULT_PILL_LAYOUT, LOCKED_PILLS, movePillInLayout, normalizePillLayout, placePillInLayout, setPillZone,
     type PillLayoutItem, type PillZone,
 } from "@/widgets/pill-layout";
 
@@ -186,6 +186,8 @@ interface SettingsState {
     pillLayout: PillLayoutItem[];
     movePill: (id: string, dir: -1 | 1) => void;
     setPillZone: (id: string, zone: PillZone) => void;
+    // Junto a otra píldora (antes o después); sin `targetId`, al final de `zone`
+    placePill: (id: string, zone: PillZone, targetId: string | null, position?: "before" | "after") => void;
     setPillVisible: (id: string, visible: boolean) => void;
     resetPillLayout: () => void;
     notifications: NotificationSettings;
@@ -230,6 +232,8 @@ export const useSettingsStore = create<SettingsState>()(
             pillLayout: normalizePillLayout(DEFAULT_PILL_LAYOUT),
             movePill: (id, dir) => set((s) => ({ pillLayout: movePillInLayout(s.pillLayout, id, dir) })),
             setPillZone: (id, zone) => set((s) => ({ pillLayout: setPillZone(s.pillLayout, id, zone) })),
+            placePill: (id, zone, targetId, position) =>
+                set((s) => ({ pillLayout: placePillInLayout(s.pillLayout, id, zone, targetId, position) })),
             setPillVisible: (id, visible) =>
                 set((s) => ({
                     pillLayout: s.pillLayout.map((p) => (p.id === id ? { ...p, visible: visible || LOCKED_PILLS.has(id) } : p)),
