@@ -14,11 +14,12 @@ export function useGameMode() {
     const enabled = useSettingsStore((s) => s.gameMode.enabled);
     const fullscreen = useSettingsStore((s) => s.gameMode.fullscreen);
     const excluded = useSettingsStore((s) => s.gameMode.excluded);
+    const boost = useSettingsStore((s) => s.gameMode.boost);
 
-    // Solo lo que usa la detección: cambiar la escena de la luz no hace falta mandarlo
+    // Solo lo que usa Rust (la detección y la prioridad): cambiar la escena de la luz no hace falta mandarlo
     useEffect(() => {
-        void window.dockApi?.gameMode?.configure({ enabled, fullscreen, excluded: excluded.map((e) => e.id) });
-    }, [enabled, fullscreen, excluded]);
+        void window.dockApi?.gameMode?.configure({ enabled, fullscreen, excluded: excluded.map((e) => e.id), boost });
+    }, [enabled, fullscreen, excluded, boost]);
 
     useEffect(() => {
         const api = window.dockApi?.gameMode;

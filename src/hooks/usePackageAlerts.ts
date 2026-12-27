@@ -2,16 +2,17 @@ import { useEffect } from "react";
 import { isDndActive } from "@/stores/dnd.store";
 import { playNotificationSound } from "@/lib/sound";
 import { plain } from "@/lib/email-text";
-import { parsePackageChat } from "@/lib/package-chat";
+import { parsePackageChat, type ChatEvent } from "@/lib/package-chat";
 import { describePackageEvent, ordersUrl, parsePackageEmail, splitPackageMessage } from "@/lib/package-email";
-import { planPackages, snoozeUntil, stateKey, type PackageAction, type PackageAlert } from "@/lib/packages";
+import { parsePackagePush } from "@/lib/package-push";
+import { planPackages, snoozeUntil, stateKey, type PackageAction, type PackageAlert, type TrackedPackage } from "@/lib/packages";
 import { formatTime } from "@/lib/subscriptions";
 import { usePackagesStore } from "@/stores/packages.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import type { DockNotification } from "@/types/notification";
 
-// Los avisos de tus paquetes (src/lib/packages.ts): cada correo o WhatsApp nuevo y, el día de la
-// entrega, el «llega hoy». Mira cada minuto qué toca, lo muestra en la tarjeta del centro
+// Los avisos de tus paquetes (src/lib/packages.ts): cada correo, WhatsApp o aviso de la app nuevo y,
+// el día de la entrega, el «llega hoy». Mira cada minuto qué toca, lo muestra en la tarjeta del centro
 // (src/alert/PackageCard.tsx) y atiende sus botones
 
 const TICK_MS = 60_000;
@@ -53,39 +54,60 @@ export function notePackageEmail(title: string, message: string): string {
     return describePackageEvent(event);
 }
 
-// Los WhatsApp cuya tarjeta ya salió: el mismo mensaje por el teléfono y por WhatsApp para Windows
-// no vuelve a avisar (si el paquete sigue como lo dejó)
-const CHAT_MEMORY_MS = 3 * 60_000;
-const recentChats = new Map<string, { at: number; id: string; state: string }>();
+// Las tarjetas que acaban de salir por un mensaje: otro que llega enseguida y no cambia lo que dicen
+// (el mismo WhatsApp por el teléfono y por WhatsApp para Windows, o el WhatsApp y el aviso de la app
+// de lo mismo) no vuelve a avisar en la isla
+const CARD_MEMORY_MS = 3 * 60_000;
+const recentCards = new Map<string, { at: number; news: string }>();
+/** Lo que cuenta la tarjeta de un paquete: el estado y lo que dice de él (la hora, la clave, quién lo recibió…) */
+const cardNews = (p: TrackedPackage) => JSON.stringify([stateKey(p), p.window, p.minutes, p.deliveryKey ?? null, p.receivedBy, p.reason]);
 // Un código para recibirlo que no se entendió (la tarjeta muestra la clave si la encuentra): ese mensaje se ve también, tal cual
 const DELIVERY_CODE = /\b(codigo|clave|pin|nip)\b\D{0,40}\d{4,8}\b/;
 
 /**
- * Una notificación de WhatsApp de Mercado Libre, Amazon o una paquetería (src/lib/package-chat.ts):
- * cambia el estado de su paquete, si se sabe cuál. true si su tarjeta es el aviso (sale por este
- * cambio, o ya salió por este mismo mensaje): entonces la notificación va al historial sin la isla.
+ * Un mensaje de un envío (un WhatsApp o un aviso de la app de la tienda): cambia el estado de su
+ * paquete, si se sabe cuál, o crea el de un envío nuevo. true si su tarjeta es el aviso (sale por
+ * este cambio, o acaba de salir por otro mensaje de lo mismo): entonces la notificación va al
+ * historial sin la isla.
  */
-export function notePackageChat(n: DockNotification): boolean {
-    const { settings } = usePackagesStore.getState();
-    if (!settings.whatsapp) return false;
-    const event = parsePackageChat(n);
+function noteShippingMessage(n: DockNotification, event: ChatEvent | null): boolean {
     if (!event) return false;
     const now = Date.now();
-    for (const [key, seen] of recentChats) if (now - seen.at > CHAT_MEMORY_MS) recentChats.delete(key);
-    // Por el chat ya limpio: el teléfono dice «Mercado Libre (2 mensajes)» y Windows, «Mercado Libre»
-    const key = `${event.chat}\n${n.message.trim()}`;
-    // Ya se aplicó y salió su tarjeta (llegó por el teléfono y por Windows)
-    const seen = recentChats.get(key);
-    const before = seen && usePackagesStore.getState().packages.find((p) => p.id === seen.id);
-    if (before && stateKey(before) === seen.state) return true;
-
+    for (const [id, seen] of recentCards) if (now - seen.at > CARD_MEMORY_MS) recentCards.delete(id);
     const id = usePackagesStore.getState().applyChat(event);
     if (!id) return false;
-    const pkg = usePackagesStore.getState().packages.find((p) => p.id === id);
-    const card = !!pkg && settings.enabled && !!window.dockApi?.alert && pkg.announced !== stateKey(pkg) && !(pkg.status === "ordered" && !settings.onOrder);
-    if (!pkg || !card || (!event.deliveryKey && DELIVERY_CODE.test(plain(n.message)))) return false;
-    recentChats.set(key, { at: now, id, state: stateKey(pkg) });
+    const { packages, settings } = usePackagesStore.getState();
+    const pkg = packages.find((p) => p.id === id);
+    if (!pkg || (!event.deliveryKey && DELIVERY_CODE.test(plain(n.message)))) return false;
+    // Lo mismo que dijo la tarjeta que acaba de salir: esa es el aviso
+    const news = cardNews(pkg);
+    if (recentCards.get(id)?.news === news) return true;
+    const card = settings.enabled && !!window.dockApi?.alert && pkg.announced !== stateKey(pkg) && !(pkg.status === "ordered" && !settings.onOrder);
+    if (!card) return false;
+    recentCards.set(id, { at: now, news });
     return true;
+}
+
+/** Una notificación de WhatsApp de Mercado Libre, Amazon o una paquetería (src/lib/package-chat.ts). true si su tarjeta es el aviso */
+export function notePackageChat(n: DockNotification): boolean {
+    if (!usePackagesStore.getState().settings.whatsapp) return false;
+    return noteShippingMessage(n, parsePackageChat(n));
+}
+
+/** Un aviso de la app de Mercado Libre del teléfono (src/lib/package-push.ts). true si su tarjeta es el aviso */
+export function notePackagePush(n: DockNotification): boolean {
+    if (!usePackagesStore.getState().settings.push) return false;
+    return noteShippingMessage(n, parsePackagePush(n));
+}
+
+/**
+ * Un WhatsApp o un aviso de la app que llegó tarde (los pendientes viejos de la nube, que no son una
+ * llegada): solo cambia su paquete; la tarjeta no sale (es de hace más de 12 horas).
+ */
+export function noteLatePackage(n: DockNotification) {
+    const { settings, applyChat } = usePackagesStore.getState();
+    const event = (settings.whatsapp ? parsePackageChat(n) : null) ?? (settings.push ? parsePackagePush(n) : null);
+    if (event) applyChat(event);
 }
 
 /** «Ver detalles»: tus compras en la página de la tienda */

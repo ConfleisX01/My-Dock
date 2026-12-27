@@ -8,10 +8,11 @@
 //! como Wallpaper Engine). Salir un momento con Alt+Tab no corta la partida.
 //!
 //! Qué hacer al empezar y al terminar (No molestar, la luz, el resumen) lo decide la UI con el
-//! evento dock:game-mode.
+//! evento dock:game-mode. La prioridad del dock durante la partida (priority.rs), aquí.
 
 use crate::games::Games;
 use crate::helper::Helper;
+use crate::priority::Priority;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::c_void;
@@ -43,7 +44,7 @@ const NOT_GAMES: [&str; 24] = [
 ];
 
 /// Ajustes que manda la UI (Configuración › Concentración › Modo juego)
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
     pub enabled: bool,
@@ -51,6 +52,14 @@ pub struct Config {
     pub fullscreen: bool,
     /// Ids que no cuentan: "steam:431960" o, para apps en pantalla completa, "exe:<nombre>.exe"
     pub excluded: Vec<String>,
+    /// Más prioridad para el dock durante la partida (priority.rs)
+    pub boost: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { enabled: false, fullscreen: false, excluded: Vec::new(), boost: true }
+    }
 }
 
 struct Session {
@@ -99,13 +108,14 @@ struct Inner {
 pub struct GameMode {
     games: Arc<Games>,
     own_pid: u32,
+    priority: Arc<Priority>,
     inner: Mutex<Inner>,
     emit: Box<dyn Fn(&Value) + Send + Sync>,
 }
 
 /// Se suscribe al módulo "window" del helper; hay que llamarlo antes de `helper.start()`
 pub fn start(helper: &Arc<Helper>, games: Arc<Games>, emit: impl Fn(&Value) + Send + Sync + 'static) -> Arc<GameMode> {
-    let mode = Arc::new(GameMode { games, own_pid: std::process::id(), inner: Mutex::default(), emit: Box::new(emit) });
+    let mode = Arc::new(GameMode { games, own_pid: std::process::id(), priority: Priority::new(), inner: Mutex::default(), emit: Box::new(emit) });
     let m = Arc::clone(&mode);
     helper.on("window", move |msg| {
         if msg["type"] != "foreground" {
@@ -142,6 +152,7 @@ impl GameMode {
             (self.emit)(&session.json(Some((now_ms(), "cancelled"))));
         }
 
+        self.sync_priority(&inner);
         let state = Self::state_of(&inner);
         let foreground = inner.foreground;
         drop(inner);
@@ -153,6 +164,12 @@ impl GameMode {
 
     pub fn state(&self) -> Value {
         Self::state_of(&self.inner.lock().unwrap())
+    }
+
+    /// Prioridad alta mientras haya partida (si está activado); con el bloqueo puesto, para que dos
+    /// cambios seguidos no se apliquen al revés
+    fn sync_priority(&self, inner: &Inner) {
+        self.priority.set(inner.session.is_some() && inner.config.enabled && inner.config.boost);
     }
 
     fn state_of(inner: &Inner) -> Value {
@@ -226,6 +243,7 @@ impl GameMode {
         (self.emit)(&session.json(None));
         let id = session.id;
         inner.session = Some(session);
+        self.sync_priority(&inner);
         drop(inner);
 
         // Esperar a que se cierre o se quede en segundo plano (en un hilo: la espera bloquea)
@@ -270,6 +288,7 @@ impl GameMode {
         }
         let session = inner.session.take().unwrap();
         inner.checked = None; // la ventana activa se vuelve a comprobar (p. ej. el mismo juego relanzado)
+        self.sync_priority(&inner);
         let (ended_at, reason) = match idle_since {
             Some(at) => (at, "idle"),
             // Se cerró estando en segundo plano: acabó al salir de él

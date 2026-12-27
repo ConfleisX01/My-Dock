@@ -140,6 +140,7 @@ export interface GameModeSettings {
     hueScene: string | null; // escena de la luz al empezar (clave de su catálogo); null = no tocarla
     summary: boolean; // al terminar, cuánto jugaste y qué avisos llegaron
     excluded: { id: string; name: string }[]; // "no es un juego"
+    boost: boolean; // más prioridad para el dock durante la partida (src-tauri/src/priority.rs)
 }
 
 export const DEFAULT_GAME_MODE: GameModeSettings = {
@@ -149,6 +150,7 @@ export const DEFAULT_GAME_MODE: GameModeSettings = {
     hueScene: null,
     summary: true,
     excluded: [],
+    boost: true,
 };
 
 // Luz Philips Hue (ver hooks/useHue.ts)

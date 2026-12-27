@@ -12,7 +12,7 @@ import { useWidgetsStore } from "@/stores/widgets.store";
 import { appKey, type DockNotification } from "@/types/notification";
 import { noteSubscriptionCharge } from "@/hooks/useSubscriptionReminders";
 import { noteExpense } from "@/hooks/useExpenses";
-import { notePackageChat } from "@/hooks/usePackageAlerts";
+import { notePackageChat, notePackagePush } from "@/hooks/usePackageAlerts";
 import { PACKAGE_SOURCE } from "@/lib/package-email";
 import { EMAIL_SOURCE } from "@/lib/subscription-email";
 
@@ -29,8 +29,9 @@ import { EMAIL_SOURCE } from "@/lib/subscription-email";
  * Un movimiento del banco (una compra, una transferencia…) no va a la isla: sale una tarjeta en
  * el centro de la pantalla, encima de todo, también de un juego (src/lib/bank-movements.ts), y se
  * apunta en tus gastos (src/lib/expenses.ts).
- * Igual un WhatsApp de Mercado Libre, Amazon o una paquetería que cambia un paquete: sale la
- * tarjeta del paquete (src/lib/package-chat.ts).
+ * Igual un WhatsApp de Mercado Libre, Amazon o una paquetería, o un aviso de la app de Mercado
+ * Libre, que cambia un paquete: sale la tarjeta del paquete (src/lib/package-chat.ts y
+ * src/lib/package-push.ts).
  */
 export function useIncomingNotifications() {
     useEffect(() => {
@@ -62,8 +63,9 @@ export function useIncomingNotifications() {
             const parsed = parseBankMovement(head);
             if (parsed) noteSubscriptionCharge(parsed);
             const budget = parsed ? noteExpense(parsed, head) : undefined;
-            // Un WhatsApp de la tienda o la paquetería cambia su paquete (aunque WhatsApp esté en silencio)
-            const packageCard = notePackageChat(head);
+            // Un WhatsApp de la tienda o la paquetería, o un aviso de la app de la tienda, cambia su paquete
+            // (aunque esa app esté en silencio)
+            const packageCard = notePackageChat(head) || notePackagePush(head);
 
             const settings = useSettingsStore.getState().notifications;
             // Los recordatorios son tuyos: prioritarios por defecto (salvo que les pongas otra regla)

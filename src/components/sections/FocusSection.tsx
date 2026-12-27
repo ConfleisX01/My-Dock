@@ -1,4 +1,4 @@
-import { Armchair, BellOff, BellRing, Coffee, Flag, Gamepad2, Lightbulb, ListChecks, MonitorPlay, Moon, Power, Repeat, ScrollText, Timer, X } from "lucide-react";
+import { Armchair, BellOff, BellRing, Coffee, Flag, Gamepad2, Gauge, Lightbulb, ListChecks, MonitorPlay, Moon, Power, Repeat, ScrollText, Timer, X } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { useNow } from "@/hooks/useNow";
 import { DND_OPTIONS, dndUntilLabel, endDnd, startDnd } from "@/lib/dnd";
@@ -220,6 +220,14 @@ function GameModeSettings() {
                 )}
                 <SettingsRow label="Resumen de la partida" hint="Cuánto jugaste y qué avisos llegaron (partidas de más de 2 min)" icon={ScrollText} isDisabled={!s.enabled}>
                     <SettingsSwitch label="Resumen de la partida" isSelected={s.summary} isDisabled={!s.enabled} onChange={(summary) => setGameMode({ summary })} />
+                </SettingsRow>
+                <SettingsRow
+                    label="Píldoras fluidas mientras juegas"
+                    hint="Windows le da preferencia al juego en la CPU y la GPU; el dock pide más durante la partida"
+                    icon={Gauge}
+                    isDisabled={!s.enabled}
+                >
+                    <SettingsSwitch label="Píldoras fluidas mientras juegas" isSelected={s.boost} isDisabled={!s.enabled} onChange={(boost) => setGameMode({ boost })} />
                 </SettingsRow>
             </SettingsGroup>
 

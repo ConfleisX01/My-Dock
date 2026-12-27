@@ -383,7 +383,8 @@ function deliveryKeyOf(original: string): string | null {
 
 const NOT_A_PRODUCT = /^(tus?|your|el|la|los|las|hola|hi|gracias|thanks|pedido|compra|order|env[ií]o|entrega|total|subtotal|precio|cantidad|llega|mercado ?libre|amazon)\b/i;
 
-function cleanProduct(raw: string): string | null {
+/** El nombre de un producto, sin «y 2 productos más», el precio ni la cantidad. null si no parece un producto */
+export function cleanProduct(raw: string): string | null {
     const name = tidy(
         raw
             .replace(/["“”«»]/g, "")

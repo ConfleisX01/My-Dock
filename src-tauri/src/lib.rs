@@ -37,6 +37,7 @@ mod multipart;
 mod notifications;
 mod open_with;
 mod paths;
+mod priority;
 mod remote;
 mod search;
 mod search_index;

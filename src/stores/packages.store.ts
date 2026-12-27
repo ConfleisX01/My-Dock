@@ -5,8 +5,9 @@ import type { PackageEvent } from "@/lib/package-email";
 import type { ChatEvent } from "@/lib/package-chat";
 import { applyChatEvent, applyPackageEvent, stateKey, type PackageSettings, type TrackedPackage } from "@/lib/packages";
 
-// Tus paquetes de Mercado Libre y Amazon (desde el correo: src/lib/package-email.ts, y los WhatsApp
-// de la tienda o la paquetería: src/lib/package-chat.ts) y cómo avisar de ellos (src/lib/packages.ts).
+// Tus paquetes de Mercado Libre y Amazon (desde el correo: src/lib/package-email.ts, los WhatsApp de
+// la tienda o la paquetería: src/lib/package-chat.ts, y los avisos de la app de Mercado Libre:
+// src/lib/package-push.ts) y cómo avisar de ellos (src/lib/packages.ts).
 // Solo en este equipo
 
 export const DEFAULT_PACKAGE_SETTINGS: PackageSettings = {
@@ -17,6 +18,7 @@ export const DEFAULT_PACKAGE_SETTINGS: PackageSettings = {
     todayInDnd: true,
     onOrder: false,
     whatsapp: true,
+    push: true,
 };
 
 interface PackagesState {
@@ -24,7 +26,7 @@ interface PackagesState {
     settings: PackageSettings;
     /** Un correo: cambia su paquete o crea uno */
     apply: (event: PackageEvent) => void;
-    /** Un WhatsApp: cambia su paquete, si se sabe cuál, o crea el de un envío nuevo de la tienda. El id del paquete, o null */
+    /** Un WhatsApp o un aviso de la app: cambia su paquete, si se sabe cuál, o crea el de un envío nuevo de la tienda. El id del paquete, o null */
     applyChat: (event: ChatEvent) => string | null;
     /** Del planificador: los paquetes ya calculados */
     replace: (packages: TrackedPackage[]) => void;

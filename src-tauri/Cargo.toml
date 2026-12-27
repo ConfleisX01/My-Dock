@@ -67,6 +67,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Memory",
     "Win32_System_DataExchange",
     "Win32_System_Diagnostics_Debug",
+    # Prioridad mientras juegas: los procesos de WebView2 del dock
+    "Win32_System_Diagnostics_ToolHelp",
     # Buscador: vigilar carpetas y discos (ReadDirectoryChangesW) y saber si un disco es USB
     "Win32_System_IO",
     "Win32_System_Com",

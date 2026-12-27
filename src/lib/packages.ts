@@ -64,6 +64,8 @@ export interface PackageSettings {
     onOrder: boolean;
     /** Los WhatsApp de Mercado Libre, Amazon y las paqueterías también cambian el estado */
     whatsapp: boolean;
+    /** Los avisos de la app de Mercado Libre del teléfono también (los push) */
+    push: boolean;
 }
 
 export type PackageVariant = "transit" | "today" | "near" | "delivered" | "problem" | "summary";

@@ -28,4 +28,6 @@ export interface GameModeConfig {
     enabled: boolean;
     fullscreen: boolean;
     excluded: string[];
+    /** Más prioridad para el dock (CPU y GPU) mientras dura la partida */
+    boost: boolean;
 }

@@ -70,7 +70,7 @@ export function knownChat(name: string): KnownChat | null {
 
 const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:com|mx|la|ly|me|link|app)(?:\.[a-z]{2})?\/\S*/gi;
 // La publicidad que mandan esos mismos chats («¡Envío gratis en tus compras!»)
-const PROMO = /\b(descuentos?|ofertas?|promo(cion)?(es)?|cupon(es)?|envio gratis|aprovecha|rebajas?|buen fin|hot sale|black friday|cyber monday|meses sin intereses|msi|\d{1,2} ?% (de descuento|off)|hasta \d{1,2} ?%)\b/;
+export const PROMO = /\b(descuentos?|ofertas?|promo(cion)?(es)?|cupon(es)?|envio gratis|aprovecha|rebajas?|buen fin|hot sale|black friday|cyber monday|meses sin intereses|msi|\d{1,2} ?% (de descuento|off)|hasta \d{1,2} ?%)\b/;
 // Una guía, un número de envío: 8 o más letras y números con 6 cifras seguidas
 const CODE = /(?<![a-z0-9])(?=[a-z0-9-]*\d{6})[a-z0-9][a-z0-9-]{7,39}(?![a-z0-9])/gi;
 

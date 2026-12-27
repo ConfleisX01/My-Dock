@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { RealtimeChannel, Session } from "@supabase/supabase-js";
 import { CLOUD_TABLE, getCloudClient, toNotification, watchSession, type CloudMessage } from "@/lib/cloud";
 import { noteLateExpense } from "@/hooks/useExpenses";
-import { notePackageEmail } from "@/hooks/usePackageAlerts";
+import { noteLatePackage, notePackageEmail } from "@/hooks/usePackageAlerts";
 import { noteSubscriptionEmail } from "@/hooks/useSubscriptionReminders";
 import { PACKAGE_SOURCE } from "@/lib/package-email";
 import { EMAIL_SOURCE } from "@/lib/subscription-email";
@@ -56,8 +56,12 @@ export function useCloudInbox() {
                 notifications.recordApp(notification); // para que aparezca en las reglas por app
                 // La isla, el sonido, la tarjeta del banco y No molestar los pone useIncomingNotifications
                 notifications.addNotification(notification);
-                // Lo viejo no pasa por useIncomingNotifications (no es una llegada): sus movimientos se apuntan aquí
-                if (!announce) noteLateExpense(notification);
+                // Lo viejo no pasa por useIncomingNotifications (no es una llegada): sus movimientos se apuntan
+                // aquí, y los WhatsApp y los avisos de la app cambian sus paquetes (sin tarjeta)
+                if (!announce) {
+                    noteLateExpense(notification);
+                    noteLatePackage(notification);
+                }
             }
             if (seen.size > MAX_SEEN) [...seen].slice(0, seen.size - MAX_SEEN).forEach((id) => seen.delete(id));
 

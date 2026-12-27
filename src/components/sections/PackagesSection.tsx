@@ -1,10 +1,11 @@
 import { createElement, useState } from "react";
-import { AlarmClock, BellRing, Clock3, ExternalLink, Gamepad2, Layers, MessageCircle, MessageSquareText, Package, PackageCheck, Power, ShoppingBag, Sparkles, Trash2 } from "lucide-react";
+import { AlarmClock, BellRing, Clock3, ExternalLink, Gamepad2, Layers, MessageCircle, MessageSquareText, Package, PackageCheck, Power, ShoppingBag, Smartphone, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@heroui/react";
 import { openPackageOrders, showPackageAlert } from "@/hooks/usePackageAlerts";
 import { productIcon } from "@/lib/package-icons";
-import { knownChat, parseChatMessage } from "@/lib/package-chat";
+import { knownChat, parseChatMessage, type ChatEvent } from "@/lib/package-chat";
 import { arrivalText, describePackageEvent, parsePackageEmail, windowText } from "@/lib/package-email";
+import { parsePushMessage } from "@/lib/package-push";
 import { applyChatEvent, cardData, isActive, shortName, statusText, toneOf, variantOf, type PackageAlert, type PackageCardData, type TrackedPackage } from "@/lib/packages";
 import { addDays, isoDate } from "@/lib/subscriptions";
 import { DEFAULT_PACKAGE_SETTINGS, usePackagesStore } from "@/stores/packages.store";
@@ -142,6 +143,18 @@ function PackageRow({ pkg, today }: { pkg: TrackedPackage; today: string }) {
     );
 }
 
+/** Qué haría el dock con un mensaje de un envío (un WhatsApp o un aviso de la app), sin cambiar tus paquetes */
+function describeMessage(event: ChatEvent, packages: TrackedPackage[], today: string): string {
+    const what = describePackageEvent({ ...event, store: event.store ?? "mercadolibre", storeName: event.chat, domain: "" }, today);
+    const result = applyChatEvent(packages, event);
+    const before = result && packages.find((p) => p.id === result.id);
+    const after = result?.list.find((p) => p.id === result.id);
+    if (!before && after) return `${what}\n→ Es un envío que no conoces: crearía «${shortName(after.product)}»`;
+    if (!before || !after) return `${what}\n→ No sé de cuál de tus paquetes es: no cambiaría ninguno.`;
+    const [from, to] = [statusText(before, today), statusText(after, today)];
+    return `${what}\n→ ${from === to ? `Es de «${shortName(before.product)}» (ya decía «${to}»)` : `Cambiaría «${shortName(before.product)}»: ${from} → ${to}`}`;
+}
+
 /** Pega un WhatsApp y mira qué haría el dock con él, sin cambiar tus paquetes */
 function ChatTest({ packages, today }: { packages: TrackedPackage[]; today: string }) {
     const [chat, setChat] = useState("Mercado Libre");
@@ -155,17 +168,26 @@ function ChatTest({ packages, today }: { packages: TrackedPackage[]; today: stri
             aside={<input value={chat} onChange={(e) => setChat(e.target.value)} placeholder="Chat" aria-label="Nombre del chat" className={`${emailField} w-32 self-start`} />}
             describe={(_subject, _text, whole) => {
                 const event = parseChatMessage({ chat, text: whole, at: Date.now() });
-                if (!event) return null;
-                const what = describePackageEvent({ ...event, store: event.store ?? "mercadolibre", storeName: event.chat, domain: "" }, today);
-                const result = applyChatEvent(packages, event);
-                const before = result && packages.find((p) => p.id === result.id);
-                const after = result?.list.find((p) => p.id === result.id);
-                if (!before && after) return `${what}\n→ Es un envío que no conoces: crearía «${shortName(after.product)}»`;
-                if (!before || !after) return `${what}\n→ No sé de cuál de tus paquetes es: no cambiaría ninguno.`;
-                const [from, to] = [statusText(before, today), statusText(after, today)];
-                return `${what}\n→ ${from === to ? `Es de «${shortName(before.product)}» (ya decía «${to}»)` : `Cambiaría «${shortName(before.product)}»: ${from} → ${to}`}`;
+                return event ? describeMessage(event, packages, today) : null;
             }}
             ignored={knownChat(chat) ? "No parece un aviso de un envío (se ignoraría)." : "Ese chat no se lee: solo los de Mercado Libre, Amazon y las paqueterías."}
+        />
+    );
+}
+
+/** Pega un aviso de la app de Mercado Libre (el título y su texto) y mira qué haría el dock con él */
+function PushTest({ packages, today }: { packages: TrackedPackage[]; today: string }) {
+    return (
+        <EmailTest
+            title="Prueba con un aviso de la app"
+            icon={BellRing}
+            label="Título y texto de un aviso de prueba de la app de Mercado Libre"
+            placeholder={"El título en la primera línea y el texto debajo, por ejemplo:\n¡En camino!\nLlega mañana. Lámpara De Escrit... y 1 más."}
+            describe={(title, text) => {
+                const event = parsePushMessage({ title, text, at: Date.now() });
+                return event ? describeMessage(event, packages, today) : null;
+            }}
+            ignored="No parece un aviso de un envío (se ignoraría, como la publicidad de la app)."
         />
     );
 }
@@ -178,7 +200,7 @@ function sortPackages(list: TrackedPackage[], today: string) {
 
 /**
  * Paquetes: tus compras de Mercado Libre y Amazon, desde el correo (el mismo script de Gmail que las
- * suscripciones). Cada cambio del envío sale en la tarjeta del centro (src/alert/PackageCard.tsx) y
+ * suscripciones), los WhatsApp de la tienda o la paquetería y los avisos de la app de Mercado Libre. Cada cambio del envío sale en la tarjeta del centro (src/alert/PackageCard.tsx) y
  * los que van en camino, en la píldora «Paquetes» del dock.
  */
 export function PackagesSection() {
@@ -215,7 +237,7 @@ export function PackagesSection() {
                 {visible.length === 0 && (
                     <div className="flex flex-col items-center gap-1 px-3 py-5 text-center text-[11px] text-pill-fg/45">
                         <Package className="size-4" />
-                        Tus compras de Mercado Libre y Amazon salen aquí cuando llega su correo (conecta Gmail abajo).
+                        Tus compras de Mercado Libre y Amazon salen aquí cuando llega su correo, un WhatsApp de la tienda o un aviso de la app (abajo eliges de dónde).
                     </div>
                 )}
             </SettingsGroup>
@@ -303,6 +325,24 @@ export function PackagesSection() {
                     </p>
                 </div>
                 <ChatTest packages={packages} today={today} />
+            </SettingsGroup>
+
+            <SettingsGroup title="Desde la app de Mercado Libre">
+                <SettingsRow label="Leer los avisos de la app" hint="Los que te llegan al teléfono" icon={Smartphone}>
+                    <SettingsSwitch label="Leer los avisos de la app de Mercado Libre" isSelected={settings.push} onChange={(push) => setSettings({ push })} />
+                </SettingsRow>
+                <div className="flex flex-col gap-2 px-3 py-2.5 text-[11px] leading-relaxed text-pill-fg/55">
+                    <p>
+                        «¡En camino! Llega mañana», «¡Llega hoy!», «Entregamos tu paquete»: cambian el estado del paquete al momento y sale su tarjeta (en
+                        lugar del aviso de la app).
+                    </p>
+                    <p>
+                        Llegan de la app del teléfono (con «Reenviar mis notificaciones»). El producto viene cortado («Lámpara De Escrit... y 1 más»): se
+                        junta con el del correo o el del WhatsApp por el principio del nombre. Si el envío no es de ninguno de tus paquetes (la app no
+                        siempre avisa al comprar), el primer aviso con el producto lo crea. La publicidad de la app no se lee.
+                    </p>
+                </div>
+                <PushTest packages={packages} today={today} />
             </SettingsGroup>
         </div>
     );
