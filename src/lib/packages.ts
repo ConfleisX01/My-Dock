@@ -1,5 +1,5 @@
 import { addDays, daysBetween, fold, isoDate, shortDate } from "@/lib/subscriptions";
-import type { DeliveryWindow, PackageEvent, PackageProblem, PackageStatus, PackageStore } from "@/lib/package-email";
+import { storeHome, type DeliveryWindow, type PackageEvent, type PackageProblem, type PackageStatus, type PackageStore } from "@/lib/package-email";
 import type { ChatEvent } from "@/lib/package-chat";
 
 // Tus paquetes: lo que se sabe de cada compra (juntando sus correos) y qué tarjeta toca mostrar
@@ -320,14 +320,33 @@ function findForChat(list: TrackedPackage[], e: ChatEvent): TrackedPackage | nul
 }
 
 /**
+ * El respaldo de los correos: un WhatsApp de la tienda sobre un envío que no conoces crea su paquete
+ * con lo que dice (el producto, cortado, el estado, la hora, la clave). Solo de Mercado Libre o
+ * Amazon (una paquetería no dice de qué tienda es), con el producto y de algo que sigue en camino.
+ * Si puede ser de uno que ya tienes (el mismo producto, o uno de esa tienda todavía sin nombre), no
+ * crea nada: mejor no duplicarlo. Cuando llegue el correo, se junta con él por el producto.
+ */
+function newFromChat(list: TrackedPackage[], e: ChatEvent): TrackedPackage | null {
+    const product = e.product;
+    if (!e.store || !product || !isActive({ status: e.status, problem: e.problem })) return null;
+    const mine = list.filter((p) => !p.archived && p.store === e.store && Math.abs(e.at - p.updatedAt) < 60 * DAY);
+    if (mine.some((p) => (p.product !== null ? sameProduct(p.product, product) : isActive(p)))) return null;
+    const home = storeHome(e.store);
+    return fromEvent({ ...e, store: e.store, storeName: home.name, domain: home.domain, key: null, carrier: e.carrier ?? e.chatCarrier });
+}
+
+/**
  * Un WhatsApp de la tienda o de la paquetería (src/lib/package-chat.ts) cambia el paquete al que le
  * toca: el de la guía, el del producto o, si no dice ninguno, el único que le queda (el que va en
- * reparto, el que llega estos días…). Nunca crea uno (sin el correo no se sabe qué compraste) y, si
- * dos le quedan igual, no toca ninguno. null si no se aplicó.
+ * reparto, el que llega estos días…). Si dos le quedan igual, no toca ninguno. Si no es de ninguno,
+ * puede crearlo (newFromChat). null si no se aplicó.
  */
 export function applyChatEvent(list: TrackedPackage[], e: ChatEvent): { list: TrackedPackage[]; id: string } | null {
     const found = findForChat(list, e);
-    if (!found) return null;
+    if (!found) {
+        const created = newFromChat(list, e);
+        return created ? { list: [created, ...list].slice(0, PACKAGE_MAX), id: created.id } : null;
+    }
     const event: PackageEvent = {
         ...e,
         store: found.store,

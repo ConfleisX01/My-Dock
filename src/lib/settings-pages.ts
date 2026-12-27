@@ -1,6 +1,6 @@
 import {
     Bell, CalendarDays, ClipboardList, Cloud, createLucideIcon, Globe, Keyboard, Lightbulb, Monitor, Moon, Package, PanelBottom, Pen, Power,
-    Smartphone, Sparkles, WalletCards, type LucideIcon,
+    Search, Smartphone, Sparkles, Wallet, WalletCards, type LucideIcon,
 } from "lucide-react";
 import type { ScreenSection } from "@/stores/screen-panel.store";
 
@@ -33,6 +33,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
             { id: "startup", label: "Inicio y actualizaciones", description: "Arrancar con Windows y buscar versiones nuevas", icon: Power, keywords: ["iniciar con windows", "arranque", "actualizar", "version", "update"], isNew: true },
             { id: "display", label: "Pantalla", description: "En qué monitor vive el dock y qué hace si cambian las pantallas", icon: Monitor, keywords: ["monitor", "pantallas", "desconecta", "reconectar"] },
             { id: "keyboard", label: "Teclado", description: "Atajos globales y teclas con el dock enfocado", icon: Keyboard, keywords: ["atajos", "shortcuts", "teclas", "win+1", "combinacion"] },
+            { id: "search", label: "Buscador", description: "La tecla Windows, qué busca y en qué carpetas", icon: Search, keywords: ["buscar", "tecla windows", "win+s", "inicio", "archivos", "carpetas", "indice", "programas"], isNew: true },
         ],
     },
     {
@@ -47,8 +48,9 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         title: "Avisos",
         pages: [
             { id: "notifications", label: "Notificaciones", description: "Aviso emergente, sonido, lista y reglas por app", icon: Bell, keywords: ["sonido", "reglas", "banner", "volumen", "prioridad", "windows"] },
-            { id: "cards", label: "Tarjetas del centro", description: "La tarjeta grande del centro: banco y suscripciones", icon: WalletCards, keywords: ["suscripciones", "cobros", "banco", "nu", "gmail", "correo", "netflix"], isNew: true },
+            { id: "cards", label: "Tarjetas del centro", description: "La tarjeta grande del centro: banco y suscripciones", icon: WalletCards, keywords: ["suscripciones", "cobros", "banco", "nu", "klar", "gmail", "correo", "netflix"], isNew: true },
             { id: "packages", label: "Paquetes", description: "Tus compras de Mercado Libre y Amazon, desde el correo y WhatsApp", icon: Package, keywords: ["mercado libre", "amazon", "envios", "entregas", "pedidos", "compras", "paqueteria", "gmail", "correo", "whatsapp", "repartidor"], isNew: true },
+            { id: "expenses", label: "Gastos", description: "Lo que gastas con Nu, Klar y en efectivo: el mes, categorías y presupuestos", icon: Wallet, keywords: ["control de gastos", "presupuesto", "dinero", "finanzas", "banco", "nu", "klar", "efectivo", "categorias", "ahorro", "ingresos", "csv", "excel"], isNew: true },
             { id: "focus", label: "Concentración", description: "No molestar, Pomodoro y Modo juego en un solo lugar", icon: Moon, keywords: ["no molestar", "dnd", "pomodoro", "temporizador", "modo juego", "juegos", "descanso"], isNew: true },
             { id: "activities", label: "Actividades en vivo", description: "Avisos breves del sistema en la isla central", icon: Sparkles, keywords: ["isla", "cancion", "volumen", "auriculares", "bateria", "microfono", "camara"], isNew: true },
         ],

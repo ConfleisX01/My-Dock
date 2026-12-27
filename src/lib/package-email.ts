@@ -78,9 +78,12 @@ export function storeOf(domain: string): { store: PackageStore; name: string; do
     return { store, name: STORE_NAMES[store], domain: m[1] };
 }
 
+/** La tienda en México, para un paquete que no llegó por correo (de un WhatsApp) */
+export const storeHome = (store: PackageStore) => ({ name: STORE_NAMES[store], domain: store === "amazon" ? "amazon.com.mx" : "mercadolibre.com.mx" });
+
 /** Tus compras en la página de la tienda (solo de los dominios de arriba) */
 export function ordersUrl(store: PackageStore, domain: string): string {
-    const base = storeOf(domain)?.domain ?? (store === "amazon" ? "amazon.com.mx" : "mercadolibre.com.mx");
+    const base = storeOf(domain)?.domain ?? storeHome(store).domain;
     return store === "amazon" ? `https://www.${base}/gp/css/order-history` : `https://myaccount.${base}/my_purchases/list`;
 }
 

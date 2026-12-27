@@ -2,9 +2,9 @@ import { create } from "zustand";
 
 // Páginas de Configuración (el menú y sus grupos están en lib/settings-pages.ts)
 const SECTIONS = [
-    "startup", "display", "keyboard",
+    "startup", "display", "keyboard", "search",
     "appearance", "pills", "bar",
-    "notifications", "cards", "packages", "focus", "activities",
+    "notifications", "cards", "packages", "expenses", "focus", "activities",
     "weather", "calendar", "clipboard", "hue",
     "phone", "cloud",
 ] as const;
@@ -18,6 +18,7 @@ const RENAMED: Record<string, ScreenSection> = {
     taskbar: "bar",
     subscriptions: "cards",
     paquetes: "packages",
+    gastos: "expenses",
     gamemode: "focus",
 };
 

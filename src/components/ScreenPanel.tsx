@@ -10,6 +10,7 @@ import { CalendarSection } from "@/components/sections/CalendarSection";
 import { ClipboardSection } from "@/components/sections/ClipboardSection";
 import { CloudSection } from "@/components/sections/CloudSection";
 import { DisplaySection } from "@/components/sections/DisplaySection";
+import { ExpensesSection } from "@/components/sections/ExpensesSection";
 import { FocusSection } from "@/components/sections/FocusSection";
 import { HueSection } from "@/components/sections/HueSection";
 import { KeyboardSection } from "@/components/sections/KeyboardSection";
@@ -17,6 +18,7 @@ import { NotificationsSection } from "@/components/sections/NotificationsSection
 import { PackagesSection } from "@/components/sections/PackagesSection";
 import { PhoneSection } from "@/components/sections/PhoneSection";
 import { PillsSection } from "@/components/sections/PillsSection";
+import { SearchSection } from "@/components/sections/SearchSection";
 import { MovedHints, PageActionsSlot } from "@/components/sections/settings-context";
 import { StartupSection } from "@/components/sections/StartupSection";
 import { SubscriptionsSection } from "@/components/sections/SubscriptionsSection";
@@ -30,12 +32,14 @@ const PAGES: Record<ScreenSection, ComponentType> = {
     startup: StartupSection,
     display: DisplaySection,
     keyboard: KeyboardSection,
+    search: SearchSection,
     appearance: AppearanceSection,
     pills: PillsSection,
     bar: BarSection,
     notifications: NotificationsSection,
     cards: SubscriptionsSection,
     packages: PackagesSection,
+    expenses: ExpensesSection,
     focus: FocusSection,
     activities: ActivitiesSection,
     weather: WeatherSection,

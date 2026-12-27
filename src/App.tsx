@@ -2,12 +2,13 @@ import { useEffect } from "react";
 import { LayoutGroup } from "motion/react";
 import { NotificationIsland } from "@/components/NotificationIsland";
 import { ActivityIsland } from "@/components/ActivityIsland";
-import { CommandPalette } from "@/components/CommandPalette";
+import { SearchPanel } from "@/components/search/SearchPanel";
 import { useActivities } from "@/hooks/useActivities";
 import { useCalendar } from "@/hooks/useCalendar";
 import { useReminders } from "@/hooks/useReminders";
 import { useSubscriptionReminders } from "@/hooks/useSubscriptionReminders";
 import { usePackageAlerts } from "@/hooks/usePackageAlerts";
+import { useExpenses } from "@/hooks/useExpenses";
 import { useAppInbox } from "@/hooks/useAppInbox";
 import { useCloudInbox } from "@/hooks/useCloudInbox";
 import { useCloudSync } from "@/hooks/useCloudSync";
@@ -108,6 +109,7 @@ function App() {
   useReminders();
   useSubscriptionReminders();
   usePackageAlerts();
+  useExpenses();
   useAppInbox();
   useCloudInbox();
   useCloudSync();
@@ -138,7 +140,7 @@ function App() {
         <IslandBoundary name="notification-island"><NotificationIsland /></IslandBoundary>
 
         <IslandBoundary name="screen-panel"><ScreenPanel /></IslandBoundary>
-        <IslandBoundary name="command-palette"><CommandPalette /></IslandBoundary>
+        <IslandBoundary name="search"><SearchPanel /></IslandBoundary>
       </div>
     </LayoutGroup>
   );

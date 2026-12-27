@@ -14,6 +14,7 @@ import type { PackageAction, PackageAlert } from "@/lib/packages";
 import type { ShareAddResult, SharePatch, ShareState, ShareTarget } from "@/types/share";
 import type { UpdaterState } from "@/types/updater";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
+import type { AppInfo, FileOpen, SearchHits, SearchPatch, SearchState, SystemAction } from "@/types/search";
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
 
 /** API del dock: la implementa src/lib/tauri-bridge.ts. */
@@ -60,7 +61,27 @@ declare global {
                 message?: string;
             }>;
             webSearch?: (query: string) => void;
+            /** Buscador del dock (src-tauri/src/search.rs): ajustes, índice propio y qué hacer con un resultado */
+            search?: {
+                get: () => Promise<SearchState>;
+                set: (patch: SearchPatch) => Promise<SearchState>;
+                pickFolder: () => Promise<SearchState>;
+                query: (text: string) => Promise<SearchHits | null>;
+                /** Rehace el índice si ya tiene un rato (o siempre, con force) */
+                refresh: (force?: boolean) => void;
+                open: (path: string, how: FileOpen) => Promise<boolean>;
+                appInfo: (id: string) => Promise<AppInfo | null>;
+                appAction: (id: string, how: "admin" | "reveal") => Promise<boolean>;
+                system: (action: SystemAction) => Promise<boolean>;
+                /** Icono de Windows de un archivo o programa (data URL) */
+                icon: (path: string) => Promise<string | null>;
+                onChange: (callback: (state: SearchState) => void) => () => void;
+            };
             openLink?: (url: string) => Promise<boolean>; // solo http(s), en el navegador
+            // Tus gastos en CSV: Windows pregunta dónde; la ruta guardada, o null si cancelas
+            expenses?: {
+                saveCsv: (name: string, csv: string) => Promise<string | null>;
+            };
             fetchCalendar?: (url: string) => Promise<{ ok: true; text: string } | { ok: false; message: string }>;
             clipboard?: {
                 list: () => Promise<ClipItem[]>;

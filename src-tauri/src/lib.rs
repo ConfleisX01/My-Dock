@@ -25,6 +25,7 @@ mod click_through;
 mod clipboard;
 mod deck;
 mod display;
+mod expenses;
 mod game_mode;
 mod games;
 mod helper;
@@ -37,6 +38,9 @@ mod notifications;
 mod open_with;
 mod paths;
 mod remote;
+mod search;
+mod search_index;
+mod search_watch;
 mod share;
 mod share_text;
 mod shortcuts;
@@ -47,7 +51,7 @@ mod thumbnails;
 mod tray_icons;
 mod tray;
 mod updater;
-mod win_numbers;
+mod win_keys;
 mod window_layer;
 
 use accent::Accent;
@@ -60,6 +64,7 @@ use games::Games;
 use helper::Helper;
 use hue::Hue;
 use remote::Remote;
+use search::Search;
 use share::{Share, Target};
 use media::Media;
 use notifications::WindowsNotifications;
@@ -210,6 +215,9 @@ fn shutdown_services(app: &AppHandle) {
     // Antes que el helper: avisa a su guardián de que ya se ha devuelto
     if let Some(taskbar) = app.try_state::<Arc<Taskbar>>() {
         taskbar.shutdown();
+    }
+    if let Some(search) = app.try_state::<Arc<Search>>() {
+        search.shutdown();
     }
     if let Some(helper) = app.try_state::<Arc<Helper>>() {
         helper.stop();
@@ -964,9 +972,16 @@ async fn taskbar_reserve(app: AppHandle, thickness: f64) {
     app.state::<Arc<Taskbar>>().set_reserve(thickness);
 }
 
-/// Botones de la barra de tareas que son atajos de Windows: start | search | desktop
+/// Botones de la barra de tareas que son atajos de Windows: start | search | desktop. Con el
+/// buscador del dock en lugar del de Windows, Inicio y Buscar abren el del dock: así no sale el
+/// menú Inicio (con su búsqueda) encima de la barra. Ctrl+Esc, o «Menú Inicio de Windows» en el
+/// buscador, siguen abriéndolo
 #[tauri::command]
 async fn taskbar_press(app: AppHandle, action: String) -> bool {
+    if (action == "search" || action == "start") && app.state::<Arc<Search>>().replaces_windows() {
+        on_shortcut(&app, "palette");
+        return true;
+    }
     app.state::<Arc<Taskbar>>().press(&action)
 }
 
@@ -1007,8 +1022,105 @@ fn shortcuts_set(app: AppHandle, shortcuts: State<Arc<Shortcuts>>, map: Value) -
 }
 
 #[tauri::command]
-fn shortcuts_suspend(app: AppHandle, shortcuts: State<Arc<Shortcuts>>, value: bool) -> Value {
+fn shortcuts_suspend(app: AppHandle, shortcuts: State<Arc<Shortcuts>>, search: State<Arc<Search>>, value: bool) -> Value {
+    // Grabando un atajo, la tecla Windows tampoco abre el buscador
+    search.suspend(value);
     shortcuts.suspend(&app, value)
+}
+
+// --- Buscador (src-tauri/src/search.rs) ------------------------------------------------------------
+
+#[tauri::command]
+fn search_get(search: State<Arc<Search>>) -> Value {
+    search.state()
+}
+
+#[tauri::command]
+fn search_set(search: State<Arc<Search>>, patch: Value) -> Value {
+    search.set(&patch)
+}
+
+/// Añadir una carpeta donde buscar archivos (diálogo de Windows)
+#[tauri::command]
+async fn search_pick_folder(app: AppHandle, window: WebviewWindow) -> Value {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().set_title("Buscar también en esta carpeta").set_parent(&window).pick_folder(move |folder| {
+        let _ = tx.send(folder);
+    });
+    let search = app.state::<Arc<Search>>().inner().clone();
+    match rx.await.ok().flatten().and_then(|f| f.into_path().ok()) {
+        Some(folder) if folder.is_dir() => search.add_folder(&folder),
+        _ => search.state(),
+    }
+}
+
+/// Archivos y programas del índice propio que casan (en otro hilo: con muchos tarda unos ms)
+#[tauri::command]
+async fn search_query(app: AppHandle, query: String) -> Value {
+    let search = app.state::<Arc<Search>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || search.query(&query)).await.unwrap_or(Value::Null)
+}
+
+/// Al abrir el buscador: rehace el índice si ya tiene un rato (o siempre, con force)
+#[tauri::command]
+fn search_refresh(search: State<Arc<Search>>, force: bool) {
+    search.refresh(force);
+}
+
+/// Un archivo o carpeta: open | reveal | openwith | admin
+#[tauri::command]
+async fn search_open(path: String, how: String) -> bool {
+    search::open(&path, &how)
+}
+
+/// Tus gastos en CSV (src-tauri/src/expenses.rs): Windows pregunta dónde, en Descargas y con el
+/// nombre propuesto. La ruta guardada, o null si cancelas
+#[tauri::command]
+async fn expenses_save_csv(app: AppHandle, window: WebviewWindow, name: String, csv: String) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Guardar tus gastos")
+        .set_file_name(expenses::file_name(&name))
+        .add_filter("CSV (Excel)", &["csv"])
+        .set_parent(&window);
+    if let Ok(dir) = app.path().download_dir() {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.save_file(move |path| {
+        let _ = tx.send(path);
+    });
+    let Some(path) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let mut path = path.into_path().map_err(|err| err.to_string())?;
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("csv")) {
+        path.set_extension("csv");
+    }
+    expenses::write_csv(&path, &csv).map_err(|err| err.to_string())?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Una app instalada: info | admin | reveal
+#[tauri::command]
+async fn search_app(id: String, how: String) -> Value {
+    search::app(&id, &how)
+}
+
+/// Comandos de Windows y páginas de su Configuración
+#[tauri::command]
+async fn search_system(action: String) -> bool {
+    search::system(&action)
+}
+
+/// Icono de Windows de un archivo o programa que existe (el del Excel para un .xlsx)
+#[tauri::command]
+async fn search_icon(app: AppHandle, path: String) -> Value {
+    if !open_with::sound(&path) || !Path::new(&path).exists() {
+        return Value::Null;
+    }
+    apps_module(&app).file_icon(&path).await
 }
 
 /// Al pulsar un atajo el dock toma el foco, para que Escape funcione; la UI lo devuelve si la
@@ -1211,6 +1323,16 @@ pub fn run() {
             open_link,
             shortcuts_set,
             shortcuts_suspend,
+            search_get,
+            search_set,
+            search_pick_folder,
+            search_query,
+            search_refresh,
+            search_open,
+            expenses_save_csv,
+            search_app,
+            search_system,
+            search_icon,
             display_get,
             display_set,
             set_islands,
@@ -1299,6 +1421,27 @@ pub fn run() {
             app.manage(alert::Alerts::default());
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
+            // Las carpetas de siempre, con el nombre con que las enseña el Explorador
+            let known = [
+                (app.path().desktop_dir(), "Escritorio"),
+                (app.path().document_dir(), "Documentos"),
+                (app.path().download_dir(), "Descargas"),
+                (app.path().picture_dir(), "Imágenes"),
+                (app.path().video_dir(), "Vídeos"),
+                (app.path().audio_dir(), "Música"),
+            ]
+            .into_iter()
+            .filter_map(|(path, name)| Some(search::KnownFolder { path: path.ok()?, name }))
+            .collect();
+            let (open, changed) = (app.handle().clone(), app.handle().clone());
+            app.manage(Search::start(
+                &app_data,
+                known,
+                move || on_shortcut(&open, "palette"),
+                move |state| {
+                    let _ = changed.emit_to(DOCK, "dock:search", state);
+                },
+            ));
             app.manage(WindowListUsers::default());
             app.manage(thumbnails::Thumbnails::default());
             app.manage(Arc::new(tray_icons::TrayIcons::default()));

@@ -81,7 +81,7 @@ export function openSettings() {
     panel.open(); // retiene el foco mientras está abierta
 }
 
-// La paleta retiene el foco mientras está abierta (ver CommandPalette)
+// El buscador retiene el foco mientras está abierto (ver components/search/SearchPanel)
 function togglePalette() {
     const palette = usePaletteStore.getState();
     if (palette.isOpen) palette.close();

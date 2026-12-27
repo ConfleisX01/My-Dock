@@ -4,13 +4,15 @@ import {
     Nfc, RotateCcw, ShieldAlert, ShoppingBag, ShoppingCart, Smartphone, Store, TrendingUp, Tv, UserRound, Utensils, Wifi, Zap, type LucideIcon,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { BANKS, MOVEMENT_KINDS, type BankAlert, type BankProfile, type MovementKind } from "@/lib/bank-movements";
+import { BANKS, MOVEMENT_KINDS, type BankAlert, type BankProfile, type BudgetLine, type MovementKind } from "@/lib/bank-movements";
+import { budgetLevel, money, moneyRound } from "@/lib/expenses";
 import { ACCENT, entranceOf } from "./card-motion";
 import { AnimatedAmount, Halo, IconMotion } from "./effects";
 
 // La tarjeta de un movimiento del banco: del color del banco, con el monto en grande, qué fue y
 // con quién. La muestra src/alert/AlertApp.tsx en el centro de la pantalla. Cada tipo tiene su
-// animación (src/alert/effects.tsx), y una tarjeta temporal que expiró se rompe en dos (aquí abajo)
+// animación (src/alert/effects.tsx), y una tarjeta temporal que expiró se rompe en dos (aquí abajo).
+// Si su categoría tiene presupuesto (src/lib/expenses.ts), abajo va cuánto llevas
 
 // El icono de con quién fue, por el nombre del comercio (lo más concreto primero)
 const MERCHANTS: [RegExp, LucideIcon][] = [
@@ -96,7 +98,10 @@ export function BankCard({ alert }: { alert: BankAlert }) {
             <Halo kind={alert.kind} />
             <div className="relative w-[380px] overflow-hidden rounded-[30px] p-5 text-white ring-1 ring-white/15 select-none" style={surface}>
                 <header className="flex items-center gap-3">
-                    <span className="flex size-10 items-center justify-center rounded-[13px] bg-white text-[17px] font-bold lowercase tracking-tight" style={{ color: bank.color }}>
+                    <span
+                        className={`flex size-10 items-center justify-center rounded-[13px] bg-white font-bold lowercase tracking-tight ${bank.name.length > 2 ? "text-[12px]" : "text-[17px]"}`}
+                        style={{ color: bank.color }}
+                    >
                         {bank.name}
                     </span>
                     <div className="min-w-0 flex-1 leading-tight">
@@ -134,6 +139,8 @@ export function BankCard({ alert }: { alert: BankAlert }) {
                     </div>
                 )}
 
+                {alert.budget && !expired && <BudgetMeter budget={alert.budget} />}
+
                 {/* Cuánto le queda en pantalla */}
                 <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/12">
                     <motion.div
@@ -146,6 +153,37 @@ export function BankCard({ alert }: { alert: BankAlert }) {
                 </div>
             </div>
         </motion.div>
+    );
+}
+
+// Lo que llevas: blanco si vas bien, ámbar desde el 80 % y rosa si te pasaste (el texto lo dice también)
+const METER: Record<ReturnType<typeof budgetLevel>, string> = { ok: "rgba(255,255,255,0.9)", near: "#fcd34d", over: "#fda4af" };
+
+/** Cuánto llevas del presupuesto de la categoría (o del mes) */
+function BudgetMeter({ budget }: { budget: BudgetLine }) {
+    const level = budgetLevel(budget.spent, budget.limit);
+    const share = budget.limit > 0 ? Math.min(1, budget.spent / budget.limit) : 0;
+    const left = budget.limit - budget.spent;
+    return (
+        <div className="mt-4 px-1" aria-label={`${budget.name}: ${money(budget.spent)} de ${money(budget.limit)}`}>
+            <div className="flex items-baseline justify-between gap-3 text-[12px] leading-tight">
+                <span className="min-w-0 truncate text-white/75">
+                    {budget.name} · {level === "over" ? `${money(-left)} de más` : `te quedan ${money(left)}`}
+                </span>
+                <span className="shrink-0 font-semibold">
+                    {moneyRound(budget.spent)} <span className="font-normal text-white/60">de {moneyRound(budget.limit)}</span>
+                </span>
+            </div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/15">
+                <motion.div
+                    className="h-full rounded-full"
+                    style={{ background: METER[level] }}
+                    initial={{ width: 0 }}
+                    animate={{ width: `${share * 100}%` }}
+                    transition={{ delay: 0.45, duration: 0.8, ease: "easeOut" }}
+                />
+            </div>
+        </div>
     );
 }
 

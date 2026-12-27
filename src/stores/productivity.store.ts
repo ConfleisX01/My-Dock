@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 /**
  * Píldora de Productividad: sección visible y nota abierta en el editor. Se pueden fijar desde fuera
- * (p. ej. la paleta de comandos abre directamente una nota).
+ * (p. ej. el buscador abre directamente una nota).
  */
 interface ProductivityState {
     section: string;

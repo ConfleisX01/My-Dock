@@ -2,15 +2,15 @@ import type { DockNotification } from "@/types/notification";
 
 // Movimientos del banco: de un aviso de la app del banco (reenviado desde el teléfono o de Windows)
 // se sacan el monto, el tipo de operación y con quién fue, para la tarjeta del centro de la
-// pantalla (src/alert/BankCard.tsx). Por ahora solo Nu (México).
+// pantalla (src/alert/BankCard.tsx) y para tus gastos (src/lib/expenses.ts). Nu y Klar (México).
 //
-// Nu no publica el texto exacto de sus avisos, así que no se busca una frase fija: se reconoce el
+// Ni Nu ni Klar publican el texto exacto de sus avisos, así que no se busca una frase fija: se reconoce el
 // monto ($1,234.56, MXN, USD…), el verbo (compraste, recibiste, enviaste…) y el comercio o la
 // persona (lo que va después de «en», «de» o «a»). Un aviso sin monto, o con monto pero de
 // publicidad o un recordatorio («tu pago vence…»), sigue siendo un aviso normal. La excepción es
 // una tarjeta temporal que expiró: no trae monto.
 
-export type BankId = "nu";
+export type BankId = "nu" | "klar";
 
 export interface BankProfile {
     id: BankId;
@@ -22,6 +22,8 @@ export interface BankProfile {
     dark: string;
     /** Nombres con los que llega su app ("source" del aviso) */
     sources: RegExp;
+    /** Cómo sale en el aviso de otro banco (sin tildes ni mayúsculas): «Enviaste $500 a Klar» es entre tus cuentas */
+    aliases: string[];
 }
 
 export const BANKS: Record<BankId, BankProfile> = {
@@ -33,8 +35,26 @@ export const BANKS: Record<BankId, BankProfile> = {
         dark: "#5c0699",
         // En Android la app se llama «Nubank» desde que Nu México es banco (antes «Nu»)
         sources: /^(nu|nubank|nu m[eé]xico|nu bank)$/i,
+        aliases: ["nu", "nubank", "nu mexico", "nu bank"],
+    },
+    klar: {
+        id: "klar",
+        name: "Klar",
+        // Grafito, casi negro: el de su app y su tarjeta
+        color: "#2b2b31",
+        light: "#4d4d57",
+        dark: "#0f0f12",
+        sources: /^(klar|klar m[eé]xico|klar bank)$/i,
+        aliases: ["klar"],
     },
 };
+
+/** Cuánto llevas del presupuesto de la categoría (src/lib/expenses.ts), para la tarjeta */
+export interface BudgetLine {
+    name: string;
+    spent: number;
+    limit: number;
+}
 
 export type MovementKind =
     | "purchase" // compra con tarjeta
@@ -69,6 +89,8 @@ export interface BankAlert extends BankMovement {
     durationMs: number;
     /** De la prueba de Configuración: no es un movimiento real */
     test?: boolean;
+    /** Lo que llevas gastado este mes en su categoría, si le pusiste presupuesto */
+    budget?: BudgetLine;
 }
 
 /** Cómo se cuenta cada tipo: etiqueta corta, la frase de encima del monto y hacia dónde va el dinero */
@@ -104,13 +126,14 @@ const KINDS: [MovementKind, RegExp][] = [
     ["verify", /reconoces|fuiste tu|confirma(r)? (tu|la|esta) compra|valida(r)? (tu|la|esta) compra|validacion de (tu |la )?compra|aprueba(r)? (la|esta) compra|estas (haciendo|intentando)/],
     ["declined", /rechazad|declinad|no (fue|pudo ser) aprobad|no se (pudo|aprobo)|no paso|fondos insuficientes/],
     ["refund", /reembolso|devolucion|te devolvi|bonificacion|cashback|contracargo/],
-    ["received", /recibiste|te (depositaron|enviaron|transfirieron|llego|pagaron)|deposito recibido|(llego|cayo) (tu|un|una|el) (dinero|deposito|transferencia|pago)|ingreso|abono a tu cuenta|te mando|te envio|te transfirio/],
+    ["received", /recibiste|te (depositaron|enviaron|transfirieron|llego|pagaron)|deposito recibido|transferencia recibida|recibimos tu (deposito|transferencia)|(llego|cayo) (tu|un|una|el) (dinero|deposito|transferencia|pago)|ingreso|abono a tu cuenta|te mando|te envio|te transfirio/],
     ["sent", /enviaste|transferiste|mandaste|transferencia (enviada|realizada|exitosa)|envio (de dinero )?exitoso|envio realizado/],
     ["withdrawal", /retiro|retiraste|cajero/],
-    ["card-payment", /pago (de|a) (tu )?tarjeta|pagaste (tu )?tarjeta|recibimos tu pago|tu pago (fue|ha sido) (recibido|aplicado)/],
+    ["card-payment", /pago (de|a) (tu )?tarjeta|pago (de )?\$?[\d,.]+( mxn)? a (tu )?tarjeta|pagaste (tu )?tarjeta|recibimos tu pago|tu pago (fue|ha sido) (recibido|aplicado)/],
     ["charge", /cargo|cobro|cobramos|te cobraron|domiciliacion|suscripcion|recurrente/],
-    ["purchase", /compra|compraste|pagaste|pago (en|con)|gastaste|usaste tu tarjeta|aprobad/],
-    ["yield", /rendimiento|cajitas? (generaron|genero)|generaste|ganaste|intereses/],
+    ["purchase", /compra|compraste|pagaste|pago (en|con)|(hiciste|realizaste) (un|una) pago|pago (realizado|exitoso|aprobado)|pago de servicio|gastaste|usaste tu tarjeta|aprobad/],
+    // Las Cajitas de Nu y la inversión de Klar
+    ["yield", /rendimiento|cajitas? (generaron|genero)|generaste|ganaste|intereses|tu inversion|ganancias?/],
 ];
 
 // Una tarjeta temporal (dura 24 horas) que ya no sirve. «Expira en 1 hora» es un aviso previo: no cuenta
@@ -149,7 +172,7 @@ export function findAmount(text: string): FoundAmount | null {
 // (un punto pegado no corta: «NETFLIX.COM»)
 const STOP = /\s+(?:con|por|el d[ií]a|el\s+\d|desde|mediante|v[ií]a|usando|a las|hoy|ayer|en tu|de tu|a tu|para|y|ya|fue|ha)\b|[.!?;,](?=\s|$)|[\n(?¿!¡]|\s+[-–]\s+/i;
 // Lo que no es un comercio ni una persona («LA COMER» sí lo es)
-const NOT_A_NAME = /^(tu|su|mi|tus|sus)\b|^(la|el|una?|esta|este) (tarjeta|cuenta|app|compra|transferencia|operacion)|^(nu|nubank|cuenta|tarjeta|app|linea|internet|meses)\b|^[\d$]/;
+const NOT_A_NAME = /^(tu|su|mi|tus|sus)\b|^(la|el|una?|esta|este) (tarjeta|cuenta|app|compra|transferencia|operacion)|^(nu|nubank|klar|cuenta|tarjeta|app|linea|internet|meses)\b|^las\s+\d|^(el |un )?(cajero( automatico)?|atm)$|^[\d$]/;
 
 function nameAfter(text: string, preposition: RegExp): string | null {
     for (const match of text.matchAll(preposition)) {
@@ -175,7 +198,14 @@ function counterpartOf(kind: MovementKind, text: string, amount: FoundAmount): s
         case "yield":
             return null;
         default:
-            return nameAfter(after, /\ben\s+/gi) ?? nameAfter(after, /\bde\s+/gi) ?? nameAfter(before, /\ben\s+/gi) ?? nameAfter(before, /\bde\s+(?!\$)/gi);
+            return (
+                nameAfter(after, /\ben\s+/gi) ??
+                nameAfter(after, /\bde\s+/gi) ??
+                nameAfter(before, /\ben\s+/gi) ??
+                nameAfter(before, /\bde\s+(?!\$)/gi) ??
+                // «Realizaste un pago de $350.00 a CFE»
+                (kind === "purchase" || kind === "charge" ? nameAfter(after, /\ba\s+/gi) : null)
+            );
     }
 }
 
@@ -238,11 +268,11 @@ export function formatAmount(amount: number) {
     return new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", currencyDisplay: "narrowSymbol" }).format(amount);
 }
 
-/** Avisos de ejemplo, como los de Nu, para la prueba de Configuración */
+/** Avisos de ejemplo, como los de Nu y Klar, para la prueba de Configuración */
 export const SAMPLES: { id: string; label: string; title: string; message: string }[] = [
     { id: "purchase", label: "Compra", title: "Compra aprobada", message: "Compraste $1,249.00 en AMAZON MX con tu tarjeta de crédito terminación 4821." },
     { id: "received", label: "Te enviaron", title: "Recibiste una transferencia", message: "Recibiste $3,500.00 de ANA LOPEZ GARCIA por SPEI." },
-    { id: "sent", label: "Enviaste", title: "Transferencia enviada", message: "Enviaste $480.00 a Carlos Ruiz desde tu cuenta Nu." },
+    { id: "sent", label: "Enviaste", title: "Transferencia enviada", message: "Enviaste $480.00 a Carlos Ruiz por SPEI." },
     { id: "charge", label: "Cargo", title: "Cargo recurrente", message: "Se realizó un cargo de $299.00 de NETFLIX.COM a tu tarjeta de crédito." },
     { id: "declined", label: "Rechazada", title: "Compra rechazada", message: "Tu compra de $2,999.00 en STEAMGAMES.COM fue rechazada por fondos insuficientes." },
     { id: "verify", label: "Confirmar", title: "¿Reconoces esta compra?", message: "¿Estás haciendo una compra de $8,450.00 en LIVERPOOL? Confírmala en la app." },

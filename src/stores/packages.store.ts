@@ -24,7 +24,7 @@ interface PackagesState {
     settings: PackageSettings;
     /** Un correo: cambia su paquete o crea uno */
     apply: (event: PackageEvent) => void;
-    /** Un WhatsApp: cambia su paquete, si se sabe cuál (nunca crea uno). El id del paquete, o null */
+    /** Un WhatsApp: cambia su paquete, si se sabe cuál, o crea el de un envío nuevo de la tienda. El id del paquete, o null */
     applyChat: (event: ChatEvent) => string | null;
     /** Del planificador: los paquetes ya calculados */
     replace: (packages: TrackedPackage[]) => void;

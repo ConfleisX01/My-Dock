@@ -2414,6 +2414,7 @@ dependencies = [
  "crc32fast",
  "getrandom 0.3.4",
  "image",
+ "memchr",
  "regex",
  "reqwest",
  "serde",

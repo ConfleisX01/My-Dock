@@ -1,14 +1,14 @@
 # My Dock
 
-Dock de islas para Windows hecho con [Tauri 2](https://v2.tauri.app/) + React: píldoras superiores (reloj, calendario, clima, sistema, música, luz Hue, juegos, productividad, portapapeles, notificaciones), barra de apps inferior o barra de tareas propia, isla de actividad, isla de notificaciones y paleta de comandos (`Ctrl+Alt+Espacio`). La UI corre sobre WebView2 con un backend en Rust ([src-tauri/](src-tauri/)), y un helper nativo en .NET ([helper/](helper/)) lee notificaciones, multimedia, ventana activa, apps instaladas, portapapeles, privacidad y estadísticas del sistema.
+Dock de islas para Windows hecho con [Tauri 2](https://v2.tauri.app/) + React: píldoras superiores (reloj, calendario, clima, sistema, música, luz Hue, juegos, productividad, portapapeles, notificaciones, paquetes y gastos), barra de apps inferior o barra de tareas propia, isla de actividad, isla de notificaciones y un buscador que sustituye al de Windows (tecla Windows o `Ctrl+Alt+Espacio`). La UI corre sobre WebView2 con un backend en Rust ([src-tauri/](src-tauri/)), y un helper nativo en .NET ([helper/](helper/)) lee notificaciones, multimedia, ventana activa, apps instaladas, portapapeles, privacidad y estadísticas del sistema.
 
 ![Barra superior con píldoras y barra de apps](docs/screenshots/dock.jpg)
 
 | Reproductor | Calendario |
 | --- | --- |
 | ![Píldora del reproductor abierta](docs/screenshots/player.jpg) | ![Píldora del calendario abierta](docs/screenshots/calendar.jpg) |
-| **Isla de notificaciones** | **Paleta de comandos** |
-| ![Notificación en la isla central](docs/screenshots/toast.jpg) | ![Paleta de comandos buscando "nota"](docs/screenshots/palette.jpg) |
+| **Isla de notificaciones** | **Buscador** |
+| ![Notificación en la isla central](docs/screenshots/toast.jpg) | ![Buscador con "nota": una app, un archivo, acciones del dock y la web](docs/screenshots/search.jpg) |
 
 <details>
 <summary>Configuración › Píldoras</summary>
@@ -64,6 +64,7 @@ Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra 
 | [media.rs](src-tauri/src/media.rs) | Multimedia, volumen, privacidad y monitor del sistema |
 | [notifications.rs](src-tauri/src/notifications.rs), [remote.rs](src-tauri/src/remote.rs) | Notificaciones de Windows y de la red local |
 | [alert.rs](src-tauri/src/alert.rs) | Tarjeta de movimientos del banco en el centro de la pantalla |
+| [expenses.rs](src-tauri/src/expenses.rs) | Guardar tus gastos en un CSV para Excel |
 | [apps.rs](src-tauri/src/apps.rs), [clipboard.rs](src-tauri/src/clipboard.rs) | Barra de apps e historial del portapapeles |
 | [shortcuts.rs](src-tauri/src/shortcuts.rs), [display.rs](src-tauri/src/display.rs) | Atajos globales y monitor del dock |
 | [window_layer.rs](src-tauri/src/window_layer.rs) | Ponerse detrás de la ventana que tapa las islas |
@@ -72,7 +73,8 @@ Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra 
 | [thumbnails.rs](src-tauri/src/thumbnails.rs) | Vistas previas de las ventanas en la barra de tareas (3.9) |
 | [open_with.rs](src-tauri/src/open_with.rs) | Abrir archivos soltados en la barra de tareas con una app (3.9) |
 | [tray_icons.rs](src-tauri/src/tray_icons.rs) | Iconos de la bandeja de Windows en la barra de tareas (3.9) |
-| [win_numbers.rs](src-tauri/src/win_numbers.rs) | Win+1…9 para las apps de la barra de tareas (3.9) |
+| [win_keys.rs](src-tauri/src/win_keys.rs) | La tecla Windows: Win+1…9 para las apps de la barra de tareas (3.9) y Win, Win+S y Win+Q para el buscador |
+| [search.rs](src-tauri/src/search.rs), [search_index.rs](src-tauri/src/search_index.rs), [search_watch.rs](src-tauri/src/search_watch.rs) | Buscador: índice propio de archivos (de todos los discos) y programas, qué discos hay y qué cambió, y abrir lo que encuentra |
 | [hue.rs](src-tauri/src/hue.rs) | Servicio de la luz Hue |
 | [tray.rs](src-tauri/src/tray.rs) | Icono en la bandeja del sistema |
 | [store.rs](src-tauri/src/store.rs), [single_instance.rs](src-tauri/src/single_instance.rs) | Ajustes y una sola instancia |
@@ -81,7 +83,7 @@ Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra 
 
 - `dist:tauri` empaqueta el helper de `helper\bin` y `hue\*.py` (ver [tauri.bundle.conf.json](src-tauri/tauri.bundle.conf.json)), así que compila antes el helper. Va aparte de [tauri.conf.json](src-tauri/tauri.conf.json) para que `desktop:tauri` funcione sin el helper compilado.
 - Se instala como *My Dock* (`com.mydock.app`) en `%LOCALAPPDATA%\My Dock`, con su acceso directo e inicio con Windows. Al desinstalarla se quita también su inicio con Windows.
-- Los datos (ajustes, iconos de las notificaciones, token de las notificaciones de la red local, monitor, barra de tareas y escenas de Hue) van en `%APPDATA%\My Dock`. La primera vez que falta un archivo se copia de la carpeta de una versión anterior, si lo tiene: `%APPDATA%\my-dock-tauri-spike` (cuando esta versión era una prueba) y, si no, `%APPDATA%\my-dock` (la de Electron). Esas carpetas no se tocan.
+- Los datos (ajustes, iconos de las notificaciones, token de las notificaciones de la red local, monitor, barra de tareas, buscador y escenas de Hue) van en `%APPDATA%\My Dock`. La primera vez que falta un archivo se copia de la carpeta de una versión anterior, si lo tiene: `%APPDATA%\my-dock-tauri-spike` (cuando esta versión era una prueba) y, si no, `%APPDATA%\my-dock` (la de Electron). Esas carpetas no se tocan.
 - Antes de esta versión se instalaba como *My Dock Tauri* (`com.mydock.tauri`): es otra app para Windows, así que hay que desinstalarla aparte (*Configuración de Windows › Aplicaciones*). Después, vuelve a registrar la identidad del helper en *Configuración › Notificaciones*, porque apuntaba a su carpeta.
 - En desarrollo, `desktop:tauri` cierra un dock que ya esté abierto y ocupa su lugar; el inicio con Windows solo se puede activar en la versión instalada.
 - Instalador: 7,3 MB; instalado: 38 MB (25 MB son el helper .NET). `.\scripts\measure-memory.ps1` suma la memoria de todo el árbol de procesos del dock (WebView2, el helper y Python).
@@ -251,9 +253,9 @@ Windows no deja que las teclas simuladas lleguen a una app abierta como administ
 
 Para el **reenvío automático**: con *Enlace Móvil* los avisos del teléfono pasan por el centro de notificaciones de Windows y el dock los muestra sin usar este servidor. En Android también vale una app de automatización (MacroDroid, Tasker…) con «Notificación recibida» → «Petición HTTP»; *Configuración › Teléfono* muestra los datos que hay que copiar.
 
-### Movimientos del banco (Nu)
+### Movimientos del banco (Nu y Klar)
 
-Las compras, cargos y transferencias de **Nu** no se quedan en un aviso más: salen en una tarjeta del color del banco en el centro de la pantalla, con el monto en grande, qué fue (compra, cargo, transferencia recibida o enviada, compra rechazada o por confirmar, retiro, reembolso, pago de la tarjeta, rendimiento de las Cajitas), con quién y con qué tarjeta. El icono sale del comercio (Amazon, Netflix, Steam, Oxxo, Uber…) o del tipo de movimiento.
+Las compras, cargos y transferencias de **Nu** y **Klar** no se quedan en un aviso más: salen en una tarjeta del color del banco (morada la de Nu, gris oscuro la de Klar) en el centro de la pantalla, con el monto en grande, qué fue (compra, cargo, transferencia recibida o enviada, compra rechazada o por confirmar, retiro, reembolso, pago de la tarjeta, rendimiento de las Cajitas), con quién y con qué tarjeta. El icono sale del comercio (Amazon, Netflix, Steam, Oxxo, Uber…) o del tipo de movimiento.
 
 Cada tipo tiene su propia animación, para reconocerlo de reojo sin leer ([effects.tsx](src/alert/effects.tsx); entradas y colores en [card-motion.ts](src/alert/card-motion.ts)):
 
@@ -275,10 +277,28 @@ La barra de tiempo de abajo toma el color del tipo (rosa el cargo, ámbar por co
 
 Con «Efectos de animación» desactivado en Windows no hay movimientos ni escalas: quedan los cambios de color y de opacidad (el depósito sale directo en verde y la tarjeta se parte sin moverse).
 
-- **Cómo se reconoce.** El reenvío de Android manda los avisos de Nu con el origen «Nubank». [bank-movements.ts](src/lib/bank-movements.ts) busca en el texto un monto con su moneda y el tipo de movimiento. Las promociones y los recordatorios sin monto llegan como avisos normales. No hay una lista pública de los textos de Nu, así que se reconocen por palabras clave. Si alguno no se reconoce, pega su texto en *Configuración › Tarjetas del centro › Movimientos del banco* y verás qué entiende el dock.
+- **Cómo se reconoce.** El reenvío de Android manda los avisos de Nu con el origen «Nubank» y los de Klar con «Klar». [bank-movements.ts](src/lib/bank-movements.ts) busca en el texto un monto con su moneda y el tipo de movimiento. Las promociones y los recordatorios sin monto llegan como avisos normales. Ni Nu ni Klar publican una lista de sus textos, así que se reconocen por palabras clave. Si alguno no se reconoce, pega su texto en *Configuración › Tarjetas del centro › Movimientos del banco* (con su banco en *Banco de la prueba*) y verás qué entiende el dock.
+- **Cuánto llevas.** Si la categoría del movimiento (o el mes) tiene presupuesto en *Gastos*, la tarjeta lo dice abajo, con una barra que se pone amarilla al 80 % y rosa al pasarte.
 - **Encima del juego.** La tarjeta es una ventana aparte ([alert.rs](src-tauri/src/alert.rs)) siempre encima, que no toma el foco ni los clics: el juego sigue recibiendo el teclado y el ratón. Sale en el monitor del dock (el que elijas en *Configuración › Pantalla*; por defecto, un secundario), no donde esté el cursor, para no tapar el juego del monitor principal, y se va sola (6, 10, 15 o 30 s). Si llegan varias, se muestran una tras otra. Con un juego en pantalla completa exclusiva no se ve (Windows no deja dibujar encima): usa ventana sin bordes.
 - **No molestar.** El modo juego activa No molestar, así que por defecto la tarjeta sale igual. Se puede desactivar en la misma sección. Si la regla de la app es *Silencio* o *Ignorar*, no sale.
-- **Prueba sin mover la cuenta.** En la misma sección hay botones con movimientos de ejemplo. Muestran la tarjeta marcada como prueba y no entran en la lista de avisos. Para probar el camino completo desde el teléfono: en la pestaña *Aviso* de su página pon «Nubank» como origen y un mensaje como «Compraste $100.00 en OXXO».
+- **Prueba sin mover la cuenta.** En la misma sección hay botones con movimientos de ejemplo. Muestran la tarjeta marcada como prueba y no entran en la lista de avisos ni en tus gastos. Para probar el camino completo desde el teléfono: en la pestaña *Aviso* de su página pon «Nubank» o «Klar» como origen y un mensaje como «Compraste $100.00 en OXXO» (este sí se apunta en tus gastos: bórralo después en *Configuración › Gastos*).
+
+### Gastos
+
+En *Configuración › Gastos* ves lo que gastas en el mes sin apuntar nada a mano: cada aviso de un movimiento de **Nu** o **Klar** que llega del teléfono se guarda como gasto o ingreso, con el comercio o la persona, la categoría, la cuenta y la hora ([expenses.ts](src/lib/expenses.ts), [expenses.store.ts](src/stores/expenses.store.ts), [useExpenses.ts](src/hooks/useExpenses.ts)). Se apuntan aunque la regla del banco sea *Silencio* o *Ignorar*. Lo que pagas en efectivo lo apuntas tú, en la misma página o desde el buscador.
+
+- **El mes.** Lo gastado (contra el mes anterior en el mismo punto), lo que entró y el balance; una gráfica con lo gastado cada día y la línea del ritmo de tu presupuesto (o de tu promedio); en qué categorías se fue, y los movimientos por día, con buscador y filtros por tipo, cuenta, categoría y día. Un clic en un día de la gráfica o en una categoría filtra la lista. Con ‹ › ves los meses anteriores ([ExpensesSection.tsx](src/components/sections/ExpensesSection.tsx), [src/components/expenses/](src/components/expenses/)).
+- **Categorías.** 16 de gasto y 3 de ingreso (ingresos, reembolsos y rendimientos). Salen del comercio (Oxxo y Walmart van a *Súper y tiendas*; Uber y Pemex, a *Transporte*; Netflix y Spotify, a *Suscripciones*; CFE y Telcel, a *Servicios*…) o del tipo de movimiento (un retiro va a *Retiros de efectivo*, y lo que le mandas a alguien, a *Transferencias*). Si cambias la de un movimiento con *también para los demás* marcado, el dock la aprende para ese comercio: cambian los que ya tienes (menos los que cambiaste a mano) y los que lleguen. Lo aprendido sale en *Lo que aprendió*, donde se puede olvidar.
+- **Lo que no cuenta.** Pasar dinero entre tus cuentas no es gasto ni ingreso: se reconoce por el nombre del otro banco en el aviso («Enviaste $3,000.00 a Klar») o porque sale una transferencia de una cuenta y entra el mismo monto en la otra en menos de 30 minutos. El pago de tu tarjeta de crédito tampoco cuenta, porque sus compras ya contaron. Salen tachados en la lista, y con *Cuenta en los totales* decides tú. Si el mismo aviso llega dos veces (el mismo texto en la misma cuenta en menos de 5 minutos), se apunta una vez.
+- **Presupuestos.** Uno para todo el mes y, si quieres, uno por categoría. Al llegar al 80 % y al pasarte te avisa la isla (una vez en cada caso por mes), y la tarjeta del banco dice cuánto llevas de la categoría del movimiento, o del mes si la categoría no tiene: «Comida · te quedan $359.50 — $2,141 de $2,500». Las dos cosas se apagan en *Cómo se apuntan*.
+- **Tu mes.** Si cobras a mitad de mes, puede empezar otro día, del 1 al 28 («15 nov – 14 dic»).
+- **Dólares.** Lo que pagas en dólares (Steam, una app) se suma en pesos con el tipo de cambio que pongas (18 por defecto). En la lista sale el monto en dólares y, debajo, cuánto es en pesos.
+- **Píldora *Gastos*.** Lo gastado en el mes, del color de tu presupuesto (o solo el icono). Al abrirla: el total, lo de hoy, las tres categorías en las que más gastas y los últimos movimientos ([ExpensesWidget.tsx](src/widgets/pill/ExpensesWidget.tsx)). Solo sale si el mes tiene movimientos.
+- **Desde el buscador.** «gasto 120 tacos», «gasté $85.50 en uber» o «ingreso 500 venta» apuntan un movimiento en efectivo con `↵`, con la categoría que aprendió o que adivina por el texto. `Ctrl+↵` abre tus gastos.
+- **Exportar.** El mes o todo, a un CSV que abre Excel, con el monto en pesos y si cuenta en los totales. El diálogo *Guardar como* se abre en Descargas ([expenses.rs](src-tauri/src/expenses.rs)).
+- **Solo en este equipo.** Se guardan en los ajustes del dock (los 4000 más recientes), pero no van al respaldo de Supabase.
+- **Si uno no se apunta bien.** Pega el texto del aviso en *Configuración › Tarjetas del centro › Movimientos del banco*, con su banco en *Banco de la prueba*: dice qué entiende el dock y en qué categoría lo pondría. Los botones de prueba no apuntan nada; un aviso de prueba desde el teléfono, sí.
+- **Sin Tauri.** `npm run dev` y abre `http://127.0.0.1:5173/expenses-preview.html` (movimientos de ejemplo de este mes y del anterior). Con `?empty` sale vacío y con `?cards`, la tarjeta del banco con el presupuesto.
 
 ### Suscripciones
 
@@ -294,7 +314,7 @@ En *Configuración › Tarjetas del centro* apuntas tus suscripciones: nombre (c
 
 - **Botones.** Las de antes del cobro llevan *Recordar mañana* (la tarjeta se recoge hacia arriba, queda un momento una píldora y vuelve a avisar al día siguiente a la hora de avisar) y *Está bien*. Solo los botones reciben el ratón: el resto de la tarjeta lo deja pasar al juego, como el dock ([click_through.rs](src-tauri/src/click_through.rs)).
 - **Jugando.** Con No molestar (el modo juego lo activa) los avisos esperan a que termine, salvo el del día del cobro, que sale sin botones (se puede desactivar).
-- **Con Nu.** Cuando llega un cargo o una compra de Nu con el nombre de una suscripción (±5 días de su fecha), la suscripción pasa sola a la siguiente fecha. Si el monto cambió, el próximo aviso es el de *Sube el precio*. También si cambias el precio a mano. Si el dock estuvo cerrado, las fechas pasadas avanzan solas al abrirlo.
+- **Con Nu o Klar.** Cuando llega un cargo o una compra de Nu o Klar con el nombre de una suscripción (±5 días de su fecha), la suscripción pasa sola a la siguiente fecha. Si el monto cambió, el próximo aviso es el de *Sube el precio*. También si cambias el precio a mano. Si el dock estuvo cerrado, las fechas pasadas avanzan solas al abrirlo.
 - **Prueba.** En la misma sección hay botones para ver cada tarjeta con servicios de ejemplo, y en cada suscripción uno para ver su aviso (de prueba: sus botones no cambian nada). Para verlas todas sin Tauri: `npm run dev` y abre `http://127.0.0.1:5173/subscription-preview.html`.
 - Las suscripciones se guardan solo en este equipo (no se sincronizan con Supabase).
 
@@ -369,7 +389,8 @@ Mercado Libre manda tres, con el producto cortado en la línea 📦 (que se junt
 La palabra clave sale en un recuadro blanco en la tarjeta y en la fila de la píldora *Paquetes* mientras va en reparto; se borra al entregarse. La línea 📍 (tu dirección) no se lee.
 
 - **Qué chats.** Solo los de Mercado Libre, Mercado Envíos, Amazon y las paqueterías (Estafeta, DHL, FedEx, UPS, Redpack, Paquetexpress, 99 Minutos, J&T, iMile, iVoy, Sendex, Correos de México, Castores y Tresguerras), por el nombre del chat. Mercado Pago no, y tus chats tampoco: no se leen. Se ignoran los códigos de verificación, la publicidad, las preguntas («¿Ya recibiste tu compra?»), las devoluciones y tus ventas.
-- **Qué paquete.** Solo los que ya conoces por el correo: el de la guía (las paqueterías la mandan entera; cuenta con sus últimos 4), el del producto que nombra o, si no dice ninguno, el único que le queda (un «está cerca» al que va en reparto, un «llega hoy» al que llega estos días). Un chat de paquetería solo toca los que van con ella. Si dos le quedan igual, o no es de ninguno, no se cambia nada y el mensaje sale como cualquier WhatsApp. Nunca crea un paquete: sin el correo no se sabe qué compraste.
+- **Qué paquete.** El de la guía (las paqueterías la mandan entera; cuenta con sus últimos 4), el del producto que nombra o, si no dice ninguno, el único que le queda (un «está cerca» al que va en reparto, un «llega hoy» al que llega estos días). Un chat de paquetería solo toca los que van con ella. Si dos le quedan igual, o no es de ninguno, no se cambia nada y el mensaje sale como cualquier WhatsApp.
+- **Si no llegó el correo.** Mercado Libre no siempre manda correo, así que un WhatsApp de la tienda sobre un envío que no es de ninguno de tus paquetes lo crea con lo que dice: el producto (cortado), el estado, la hora y la clave. Solo de Mercado Libre o Amazon (una paquetería no dice de qué tienda es), si nombra el producto y si sigue en camino (un «entregado» suelto no crea nada). Si puede ser de uno que ya tienes (el mismo producto, o uno de esa tienda todavía sin nombre), no crea otro. Cuando llega el correo, se junta con él por el producto y toma su nombre completo.
 - **El aviso.** Si cambia el estado, sale la tarjeta del paquete en lugar del aviso de WhatsApp (el mensaje va al historial, como la tarjeta del banco). El mismo mensaje por el teléfono y por Windows avisa una vez. Si trae un código que no se entiende como clave, el WhatsApp sale también, para tenerlo a la mano. Lo que llega por la nube cuenta con la hora en que se mandó, así un mensaje viejo no pisa un correo más nuevo.
 - Se apaga en *Configuración › Paquetes › Desde WhatsApp*, donde también hay una prueba: escribes el chat y el mensaje, y dice qué entendería y qué paquete cambiaría (sin cambiarlo).
 
@@ -383,7 +404,7 @@ La palabra clave sale en un recuadro blanco en la tarjeta y en la fila de la pí
 2. En el teléfono, escanéalo: se abre la página del canal en ntfy.sh, donde *Publish* envía al dock (guárdala en la pantalla de inicio). También vale la app ntfy suscrita al canal (en Android se puede compartir desde Play Store hacia ntfy) o cualquier petición `POST https://ntfy.sh/<canal>` con el texto en el cuerpo.
 3. Escribe `Nombre - para qué sirve https://enlace` (o `Nombre: …`; el título del mensaje de ntfy, si lo pones, es el nombre). Un enlace de Play Store o App Store solo también vale: el nombre sale del enlace.
 
-La app aparece en la lista y avisa en la isla. Cada una se marca como instalada o descartada, y el enlace se abre en el navegador (solo `http(s)`, con el comando `open_link`). También se pueden añadir a mano desde el dock y desde la paleta de comandos («Apps por probar»).
+La app aparece en la lista y avisa en la isla. Cada una se marca como instalada o descartada, y el enlace se abre en el navegador (solo `http(s)`, con el comando `open_link`). También se pueden añadir a mano desde el dock y desde el buscador («Apps por probar»).
 
 - [useAppInbox.ts](src/hooks/useAppInbox.ts) escucha el canal (`/<canal>/sse`) mientras el dock está abierto y se reconecta solo pidiendo los mensajes desde el último recibido, así no se repiten ni se pierden. ntfy.sh guarda los mensajes **12 horas**: lo enviado con la PC apagada llega al encenderla si no ha pasado más tiempo.
 - El nombre del canal es la única protección: quien lo conozca puede leer y escribir en él. No lo compartas; en *Avanzado* se crea otro o se usa un servidor ntfy propio.
@@ -391,7 +412,7 @@ La app aparece en la lista y avisa en la isla. Cada una se marca como instalada 
 
 ## Avisos por internet (Supabase)
 
-Los avisos del teléfono también llegan **fuera de casa**, sin la red local, a través de un proyecto gratuito de [Supabase](https://supabase.com). El teléfono llama a una Edge Function con un token solo para enviar; el aviso queda en la tabla `dock_messages` y el dock, que entra con tu usuario, lo recibe en tiempo real y lo marca como entregado. Lo que llega con la PC apagada se recoge al encenderla (lo de más de 12 horas va al historial sin avisar).
+Los avisos del teléfono también llegan **fuera de casa**, sin la red local, a través de un proyecto gratuito de [Supabase](https://supabase.com). El teléfono llama a una Edge Function con un token solo para enviar; el aviso queda en la tabla `dock_messages` y el dock, que entra con tu usuario, lo recibe en tiempo real y lo marca como entregado. Lo que llega con la PC apagada se recoge al encenderla (lo de más de 12 horas va al historial sin avisar, pero sus movimientos del banco sí se apuntan en *Gastos*).
 
 **Puesta en marcha (una vez):**
 
@@ -452,6 +473,34 @@ La app de Android controla la luz **a través de la PC**: el foco sigue conectad
 | `POST /hue` | Un comando en JSON, el mismo que manda la píldora (`{ "cmd": "brightness", "value": 40 }`, `power`, `color`, `temperature`, `random`, `scene`, `effect`, `animation`, `stop`, `timer`, `timer_cancel`, `wake`, `sleep`, `save_scene`, `delete_scene`), con la misma lista blanca de [hue.rs](src-tauri/src/hue.rs). Responde `{ ok: true }`; `400` si no es válido, `413` si pasa de 2 KB y `503` con el motivo si la luz no está conectada. Con `?reply=text`, una línea |
 
 Las dos piden el token siempre, también desde la propia PC. Con la pantalla de la luz abierta, el teléfono pregunta cada segundo (casi siempre recibe `304`) y, mientras se arrastra el dial, manda el brillo como mucho cada 120 ms.
+
+## Buscador
+
+Sustituye al de Windows, que es lento y no encuentra muchas apps: apps (también las que no salen en el menú Inicio), archivos y carpetas de todos tus discos, páginas de la Configuración de Windows, comandos del sistema, acciones del dock, cálculos y la web en una sola caja. Se abre con la tecla Windows (pulsarla y soltarla sola), Win+S, Win+Q, los botones *Inicio* y *Buscar* de la barra de tareas propia o `Ctrl+Alt+Espacio` (se cambia en *Configuración › Teclado*).
+
+- **Pestañas:** *Todo*, *Apps*, *Archivos*, *Sistema*, *Dock* y *Web*; `Tab` y `Mayús+Tab` las recorren. *Todo* pone arriba el mejor resultado y como mucho 4 de cada tipo. Sin escribir nada salen las apps fijadas en el dock y lo que abriste hace poco. Las ventanas abiertas entran en *Apps* (y en *Todo* al escribir): se buscan por su título o por el nombre de la app.
+- **Teclas:** `↑` `↓` para moverse y `↵` para abrir. `Ctrl+↵` abre como administrador (apps y programas) o con *Abrir con…* (archivos); `Alt+↵` enseña el archivo o el programa en su carpeta; `Ctrl+P` fija o quita la app del dock; `Ctrl+C` copia la ruta del archivo, el enlace del ajuste o, en *Web*, el texto. `Esc` borra el texto y, con la caja vacía, cierra. En una ventana abierta, `↵` cambia a ella (y la restaura si estaba minimizada), `Alt+↵` la cierra (hay que pulsarlo dos veces), `Ctrl+P` fija su app en el dock y `Ctrl+C` copia el título. El panel de la derecha muestra todas las acciones del resultado elegido con su tecla.
+- **Cálculos y conversiones:** `128*3+40`, `5 km a mi`, `70 kg en lb`, `30 c a f` (longitud, peso, volumen y temperatura; nada que necesite internet). `↵` copia el resultado y `Ctrl+↵` abre la Calculadora.
+- **Sistema:** 60 páginas de la Configuración de Windows (se abren con `ms-settings:`), bloquear, suspender, reiniciar, apagar y vaciar la papelera, y *Menú Inicio de Windows* (como `Ctrl+Esc`). Reiniciar y apagar piden un segundo `↵`.
+- **Aspecto:** sigue el tema elegido, como las píldoras y los menús de la barra: su color, degradado, borde y cristal, y el acento en el icono del resultado elegido. Debajo lleva el fondo opaco de Configuración (sale del mismo tema): la ventana del dock no puede desenfocar lo que hay detrás y, con un tema transparente como *Cristal*, el texto se mezclaría con el de la ventana de detrás.
+- **La tecla Windows** ([win_keys.rs](src-tauri/src/win_keys.rs)) se lee con un gancho de teclado de bajo nivel. Solo Win sola, Win+S y Win+Q abren el buscador; las demás combinaciones (Win+E, Win+D, Win+L, Win+Mayús+S…) siguen siendo de Windows. Windows nunca ve una Win sola, así que no abre Inicio ni su búsqueda: al bajarla se pulsa una tecla sin uso (`0xE8`) y, al soltarla sin otra tecla de por medio, el soltar real se cambia por `0xE8` y un soltar simulado (también si se dejó pulsada y se repitió). Lo simulado pasa sin mirarlo. Los botones *Inicio* y *Buscar* de la barra propia también abren el buscador; `Ctrl+Esc` y el resultado *Menú Inicio de Windows* abren el menú Inicio. El gancho va con prioridad alta y se renueva cada 30 s con el teclado quieto, porque Windows quita sin avisar los que tardan en responder. Con una app abierta como administrador en primer plano, Windows no le pasa las teclas al gancho y la tecla Windows abre Inicio como siempre. Mientras se graba un atajo en Configuración, la tecla Windows no abre el buscador.
+- **El índice** ([search_index.rs](src-tauri/src/search_index.rs), [search.rs](src-tauri/src/search.rs), [search_watch.rs](src-tauri/src/search_watch.rs)) es propio y está en memoria (no usa Windows Search). Solo guarda nombres, tamaños y fechas, nunca el contenido:
+  - Archivos y carpetas de las carpetas elegidas (al empezar: Escritorio, Documentos, Descargas, Imágenes, Vídeos y Música; hasta 24) y de los discos enteros encendidos en *Configuración › Buscador › Discos* (al empezar, todos menos las unidades de red; los USB, mientras están conectados). Hasta 1 500 000 entre todo, unos 90 bytes de memoria cada uno. Lo de una carpeta sale con su nombre («Documentos › Trabajo») y un poco por delante; lo de un disco, con su letra («D: › Fotos»). Una carpeta que queda dentro de otra raíz (Documentos dentro de C:) se recorre una sola vez, como la suya.
+  - Se salta las carpetas ocultas o del sistema, los enlaces, lo que generan las herramientas de programación (`node_modules`, `.git`… y toda carpeta con `CACHEDIR.TAG`, como el `target` de Rust) y las bibliotecas de juegos (`steamapps`, `XboxGames`, *Epic Games*…: los juegos ya salen en *Apps*). En un disco entero, además, Windows, *Archivos de programa*, `ProgramData` y lo demás que deja Windows en su raíz, y toda carpeta que empieza por punto (`.rustup`, `.vscode`…: datos de herramientas). Los archivos se buscan desde 2 letras.
+  - Programas: los `.exe` de *Archivos de programa* (también los de los otros discos encendidos) y de `AppData\Local\Programs` que no están en el menú Inicio, sin desinstaladores, actualizadores ni ayudantes, con el nombre de su descripción («Visual Studio Code»).
+  - Cada carpeta y cada disco es un árbol aparte, y solo se recorre de nuevo el que lo necesita, en segundo plano y con prioridad baja (también para el disco). Los discos internos se vigilan con `ReadDirectoryChangesW`, que avisa de los cambios de nombre sin recorrer nada: uno se recorre si cambió algo que está en el índice, al abrir el buscador (pasados 30 s) o cada 20 min. Los USB, los discos externos y la red no se vigilan (con una carpeta abierta para vigilarla, Windows no deja expulsarlos): se recorren al conectarlos, al abrir el buscador si pasaron 3 min y cada 20 min. Todo, cada 6 h (tamaños y fechas). Cuando termina uno, el buscador abierto vuelve a buscar. La primera vuelta empieza 20 s después de arrancar.
+  - Lo que se busca se encuentra de una pasada entre todos los nombres seguidos (`memchr`), separados por `\0` para que nada case a caballo entre dos: unos 30 ms entre 330 000 entradas con la compilación de desarrollo, que no está optimizada.
+- **Apps:** las instaladas (menú Inicio y Microsoft Store), las fijadas en el dock, los juegos de Steam, Epic y GOG y los programas del índice. Un acceso directo con el nombre de una app de la lista no se repite en *Archivos*. Los iconos de archivos y programas son los de Windows ([icons.ts](src/lib/search/icons.ts)).
+- **Ajustes** en *Configuración › Buscador* ([SearchSection.tsx](src/components/sections/SearchSection.tsx)): la tecla Windows (apagada, Win y los botones *Inicio* y *Buscar* vuelven a ser de Windows y el buscador queda en su atajo), los programas, los discos (uno por letra), las carpetas (añadir, quitar o volver a las de siempre) y el estado del índice con *Actualizar ahora*. Se guardan en `%APPDATA%\My Dock\search.json`.
+- **Sin Tauri:** `npm run dev` y abre `http://127.0.0.1:5173/search-preview.html` (datos de demostración). `?theme=` con el id de un tema (`light`, `glass`, `neon`…) lo pone junto a unas píldoras y una barra de ejemplo con ese tema, `?desk=busy` pone detrás una ventana con texto y `?settings` enseña la página de ajustes. Desde la consola, `__type("texto")` escribe y `__key("Tab")` pulsa una tecla. Si sale «Invalid hook call», el optimizador de Vite dejó dos copias de React: `npm run dev -- --force`. Con `tauri dev` abierto no hace falta otro `npm run dev` (la vista previa sale del mismo servidor), y no conviene: falla por el puerto, pero antes vacía la caché de dependencias (`node_modules/.vite`).
+
+| Archivo | Qué hace |
+| --- | --- |
+| [SearchPanel.tsx](src/components/search/SearchPanel.tsx) | La ventana: caja, pestañas, teclas y qué pasa al elegir un resultado |
+| [SearchList.tsx](src/components/search/SearchList.tsx), [SearchPreview.tsx](src/components/search/SearchPreview.tsx) | La lista de resultados y el panel de la derecha con las acciones |
+| [results.ts](src/lib/search/results.ts) | Cada fuente (apps, archivos, Windows, dock, cálculos, web) convertida en resultados con sus acciones |
+| [arrange.ts](src/lib/search/arrange.ts) | Puntuación, orden y grupos (mejor resultado, recientes, sugerencias) |
+| [windows.ts](src/lib/search/windows.ts), [convert.ts](src/lib/search/convert.ts) | Páginas de la Configuración de Windows y comandos; conversiones de unidades |
 
 ## Hoja de ruta
 
@@ -520,7 +569,7 @@ Hecho ([tray.rs](src-tauri/src/tray.rs)).
 - [ ] Añadir Vitest (`npm run test`).
 - [ ] Tests de la lógica pura de [src/lib/](src/lib/):
   - [ ] [calendar/ics.ts](src/lib/calendar/ics.ts) (eventos recurrentes, zonas horarias, todo el día)
-  - [ ] [palette/calc.ts](src/lib/palette/calc.ts) y [palette/match.ts](src/lib/palette/match.ts)
+  - [ ] [palette/calc.ts](src/lib/palette/calc.ts), [search/arrange.ts](src/lib/search/arrange.ts) y [search/convert.ts](src/lib/search/convert.ts)
   - [ ] [timer.ts](src/lib/timer.ts), [reminders.ts](src/lib/reminders.ts), [dnd.ts](src/lib/dnd.ts)
 - [ ] GitHub Actions: `lint` + `tsc -b` + `test` + compilación del helper en `windows-latest`.
 
@@ -534,7 +583,7 @@ Sustituye a los antiguos QuickToggles de maqueta (eliminados en 1.2). Empezar po
 - [ ] Brillo del monitor (WMI `WmiMonitorBrightnessMethods` en portátiles; DDC/CI en externos).
 - [ ] Luz nocturna, Wi-Fi y Bluetooth (APIs `Windows.Devices.Radios`).
 - [ ] Interruptor de No molestar y de "modo juego" (ver 3.3).
-- [ ] UI: nueva píldora o sección dentro de la píldora de Sistema; comandos en la paleta.
+- [ ] UI: nueva píldora o sección dentro de la píldora de Sistema; acciones en el buscador.
 
 #### 3.2 Mezclador de volumen por app
 
@@ -556,7 +605,7 @@ Hecho en la versión con Tauri: [game_mode.rs](src-tauri/src/game_mode.rs) detec
 Depende de **1.1**.
 
 - [ ] Modelo `Profile { name, theme, dnd, pillLayout, appBarVisible }` en un store nuevo.
-- [ ] Guardar el estado actual como perfil y aplicarlo con un clic, desde la paleta o con un atajo.
+- [ ] Guardar el estado actual como perfil y aplicarlo con un clic, desde el buscador o con un atajo.
 - [ ] Opcional: aplicar un perfil automáticamente por horario o al entrar en modo juego.
 
 #### 3.5 "Próxima reunión" en la isla de actividad
@@ -573,17 +622,19 @@ Depende de **1.1**.
 
 #### 3.7 Paleta de comandos más potente
 
-Todo en [palette/commands.ts](src/lib/palette/commands.ts):
+La paleta pasó a ser el [buscador](#buscador) ([src/lib/search/](src/lib/search/)); las acciones del dock siguen en [palette/commands.ts](src/lib/palette/commands.ts).
 
-- [ ] Cambiar a una ventana abierta (datos de [RunningApps.cs](helper/RunningApps.cs)).
-- [ ] Comandos de sistema: bloquear, suspender, reiniciar, apagar (con confirmación).
-- [ ] Conversor de unidades, divisas y zonas horarias junto a la calculadora.
+- [x] Cambiar a una ventana abierta (datos de [RunningApps.cs](helper/RunningApps.cs)).
+- [x] Comandos de sistema: bloquear, suspender, reiniciar, apagar (con confirmación) y vaciar la papelera ([windows.ts](src/lib/search/windows.ts)).
+- [x] Conversor de unidades junto a la calculadora: longitud, peso, volumen y temperatura ([convert.ts](src/lib/search/convert.ts)).
+- [ ] Divisas y zonas horarias.
 - [ ] Selector de emoji.
-- [ ] Opcional: búsqueda de archivos con Windows Search.
+- [x] Búsqueda de archivos: con un índice propio ([search_index.rs](src-tauri/src/search_index.rs)) en vez de Windows Search.
+- [x] En todos los discos (los USB, mientras están conectados); los internos se vigilan para no recorrerlos sin necesidad ([search_watch.rs](src-tauri/src/search_watch.rs)).
 
 #### 3.8 Portapapeles avanzado
 
-- [ ] Fragmentos fijos (snippets) con nombre, buscables desde la paleta.
+- [ ] Fragmentos fijos (snippets) con nombre, que salgan en el buscador.
 - [ ] OCR de imágenes copiadas (`Windows.Media.Ocr` en [ClipboardMode.cs](helper/ClipboardMode.cs)).
 - [ ] "Pegar como texto sin formato".
 
@@ -595,8 +646,8 @@ La barra de apps hace de barra de tareas en su propia ventana ([taskbar.rs](src-
 - [x] Ocultar la barra de Windows de ese monitor. Pone la ocultación automática de Windows (es global) y la devuelve al cerrar el dock, al arrancar si quedó oculta (`taskbar-restore.json`) y, si el dock muere, desde el helper ([TaskbarGuard.cs](helper/TaskbarGuard.cs)).
 - [x] Reservar espacio (appbar con `SHAppBarMessage`) para que las ventanas maximizadas no queden debajo. Solo se aparta de una ventana en pantalla completa en su monitor.
 - [x] Ventanas abiertas de las apps sin fijar ([RunningApps.cs](helper/RunningApps.cs)): clic para traerla o minimizarla, lista de ventanas si tiene varias, y fijar, minimizar o cerrar con clic derecho.
-- [x] Botón de Inicio (tecla Windows) y de la bandeja: la barra de Windows asoma con el foco en sus iconos (Win+B) y se oculta sola al dejar de usarla.
-- [x] Búsqueda (Win+S), reloj y fecha (clic: calendario y notificaciones de Windows, Win+Alt+D), batería si la hay y franja de *Mostrar escritorio* (Win+D) al final; cada uno se puede quitar en *Elementos* ([SystemItems.tsx](src/widgets/taskbar/SystemItems.tsx)).
+- [x] Botón de Inicio (tecla Windows, o el [buscador del dock](#buscador) si tiene la tecla Windows) y de la bandeja: la barra de Windows asoma con el foco en sus iconos (Win+B) y se oculta sola al dejar de usarla.
+- [x] Búsqueda (Win+S, o el [buscador del dock](#buscador) si tiene la tecla Windows), reloj y fecha (clic: calendario y notificaciones de Windows, Win+Alt+D), batería si la hay y franja de *Mostrar escritorio* (Win+D) al final; cada uno se puede quitar en *Elementos* ([SystemItems.tsx](src/widgets/taskbar/SystemItems.tsx)).
 - [x] Arrastrar los iconos para reordenarlos ([useReorder.ts](src/widgets/taskbar/useReorder.ts)): el orden de las fijadas se guarda (también en el dock); el de las abiertas sin fijar dura mientras sigan abiertas.
 - [x] Contador de notificaciones también en las apps abiertas sin fijar (por el nombre de la app).
 - [x] Importar las apps fijadas en la barra de Windows (*Apps*): sus accesos directos de `User Pinned\TaskBar`. Las de la Store no dejan acceso directo ahí y no se importan.
@@ -609,7 +660,7 @@ La barra de apps hace de barra de tareas en su propia ventana ([taskbar.rs](src-
 - [ ] Listas de accesos (jump lists).
 - [x] Una barra en cada monitor (*En todos los monitores*): ventanas `taskbar-<monitor>` además de la principal (`taskbar`), que es la del monitor elegido. Oculta la barra de Windows de cada uno y reserva en cada uno. Todas muestran las mismas apps y ventanas.
 - [x] Apartarse de las ventanas: se esconde (queda la pestaña) con una ventana maximizada en su monitor o con una que pise su franja; con el puntero encima sigue a la vista. Mientras está puesto no se reserva espacio.
-- [x] Win+1…9 abren las apps de la barra en su orden (con Mayús, otra instancia) con un gancho de teclado de bajo nivel ([win_numbers.rs](src-tauri/src/win_numbers.rs)): la barra de Windows se queda esas teclas aunque esté oculta. Mismo enfoque que PixelPerch (MIT). Solo los atiende la barra principal.
+- [x] Win+1…9 abren las apps de la barra en su orden (con Mayús, otra instancia) con un gancho de teclado de bajo nivel ([win_keys.rs](src-tauri/src/win_keys.rs)): la barra de Windows se queda esas teclas aunque esté oculta. Mismo enfoque que PixelPerch (MIT). Solo los atiende la barra principal.
 
 La ventana de la barra no guarda ajustes: refleja lo que guarda el dock (evento `store:changed`) y le pide a él abrir la configuración o fijar una app.
 
@@ -636,3 +687,9 @@ La ventana de la barra no guarda ajustes: refleja lo que guarda el dock (evento 
 | 2026-12-24 | Hue | La luz se controla desde la app del teléfono a través de la PC: `GET` y `POST /hue` en el servidor del teléfono ([hue.rs](src-tauri/src/hue.rs), [remote.rs](src-tauri/src/remote.rs)), con la misma lista blanca de comandos que la píldora. El servicio dice ahora qué escena o color con nombre tiene puesto la luz y si hay un amanecer o un dormir en marcha, y la píldora marca la escena puesta. Las claves de las escenas propias quedan en ASCII («Noche cálida» → `custom-noche-calida`): con tildes, el dock las rechazaba y no se podían poner ni borrar. |
 | 2026-12-24 | Paquetes | Tarjetas de tus compras de Mercado Libre y Amazon desde el correo ([PackageCard.tsx](src/alert/PackageCard.tsx), [package-email.ts](src/lib/package-email.ts), [packages.ts](src/lib/packages.ts)) y la píldora *Paquetes*. Las lee el mismo script de Gmail que las suscripciones, que pasa a llamarse [correo.gs](scripts/apps-script/correo.gs); las fechas y el texto plano de los correos se comparten en [email-text.ts](src/lib/email-text.ts). El resumen viaja con los totales aparte y como mucho 12 filas, porque Rust no acepta tarjetas de más de 8 KB. En las fotos de Edge sin ventana con `--virtual-time-budget`, las animaciones de opacidad con retraso se quedan a medias: se sacaron en tiempo real por el protocolo de DevTools. |
 | 2026-12-24 | Paquetes por WhatsApp | Los WhatsApp de Mercado Libre, Amazon y las paqueterías cambian el estado de los paquetes ([package-chat.ts](src/lib/package-chat.ts), `applyChatEvent` en [packages.ts](src/lib/packages.ts)), con el mismo lector que los correos (`parseShipping`, con las frases de los chats aparte para no cambiar cómo se leen los correos). Solo actualizan paquetes conocidos y, si hay duda de cuál, ninguno. *Ya está cerca* también sale sin paradas («a 10 minutos», «está cerca», con la hora límite) y como *Está en tu puerta*, con la palabra clave para recibirlo (los formatos de Mercado Libre: «Comenzamos el recorrido», «Prepárate, estamos cerca», «Llegué, estamos en la puerta»). Las notificaciones de la nube guardan `sentAt` (cuándo se mandaron): con la PC apagada, un WhatsApp de la mañana llegaba con la hora de encenderla y le ganaba al correo de «entregado». |
+| 2026-12-25 | Buscador | Buscador propio en lugar de la paleta de comandos y del de Windows ([SearchPanel.tsx](src/components/search/SearchPanel.tsx), [src/lib/search/](src/lib/search/), [search.rs](src-tauri/src/search.rs), [search_index.rs](src-tauri/src/search_index.rs)): apps, programas fuera del menú Inicio, archivos, ajustes y comandos de Windows, acciones del dock, cálculos y la web, con pestañas y un panel con las acciones de cada resultado. La tecla Windows va en el gancho de Win+1…9, que pasa a llamarse [win_keys.rs](src-tauri/src/win_keys.rs): al bajar Win se pulsa una tecla sin significado (`0xE8`), así Windows no la ve sola y no abre Inicio al soltarla; lo simulado pasa sin mirarlo para que `Ctrl+Esc` siga abriendo Inicio. Las letras en orden con saltos metían ruido («code» encontraba «Opciones de inicio de sesión»): ahora solo cuentan las iniciales (cada letra empieza una palabra). `run_as_admin` no espera a UAC, así que cancelarlo no sale como fallo. Se quitaron `palette/match.ts` y los comandos de apps, juegos, calculadora y web de la paleta. Con Vite 8, el optimizador de dependencias puede dejar dos copias de React («Invalid hook call»): `npm run dev -- --force`. |
+| 2026-12-25 | Buscador: Inicio y temas | Windows aún abría Inicio, con su búsqueda y su barra encima de la propia: con Win pulsada un rato, la tecla se repite después de `0xE8`, así que lo último que Windows veía al soltarla era Win, y el botón Inicio de la barra propia simulaba Win. Ahora, al soltar una Win sin otra tecla que Windows viera, el gancho se traga el soltar real y manda `0xE8` y un soltar simulado en una sola llamada a `SendInput` (si falla, deja pasar el real para que Win no se quede pulsada), y los botones Inicio y Buscar abren el buscador del dock; `Ctrl+Esc` y el resultado *Menú Inicio de Windows* abren el de Windows. Un gancho de bajo nivel que tarda más de `LowLevelHooksTimeout` en responder (como mucho 1 s desde Windows 10 1709) se quita sin avisar: el hilo del gancho va con prioridad alta y lo renueva cada 30 s con el teclado quieto, poniendo el nuevo antes de quitar el viejo. El panel sigue el tema ([SearchPanel.tsx](src/components/search/SearchPanel.tsx)): `pill-surface` (color, degradado, borde y cristal) sobre el fondo opaco de Configuración; al 72 % y al 95 % todavía se leía el texto de una ventana clara de detrás. Con `tauri dev` abierto, otro `npm run dev` falla por el puerto, pero antes vacía la caché de dependencias de Vite. |
+| 2026-12-25 | Buscador: todos los discos | El índice busca también en los demás discos ([search_watch.rs](src-tauri/src/search_watch.rs)): uno por letra en *Configuración › Buscador › Discos*, todos encendidos menos la red. Medido en la PC de desarrollo (cinco discos, contando sin nombres): las bibliotecas de juegos eran casi nueve de cada diez entradas de un disco, y C: entero, un millón, con 700 000 de Windows y los programas y 150 000 en carpetas con punto (`.rustup`, `.vscode`, `.nuget`); sin ellas, todo queda en unas 330 000 entradas. Cada carpeta y cada disco es un árbol aparte para recorrer solo el que cambió, y los internos se vigilan con `ReadDirectoryChangesW` (un hilo con E/S superpuesta, solo cambios de nombre; lo oculto se mira con `GetFileAttributesW`). Los USB y discos externos no se vigilan: con su carpeta abierta, Windows no deja expulsarlos. Un disco fijo que va por USB se distingue por `IOCTL_STORAGE_QUERY_PROPERTY`, sin ser administrador. Leer la MFT o el diario USN, como Everything, sí pediría administrador. Con `SEM_FAILCRITICALERRORS`, un lector de tarjetas vacío no saca el aviso de Windows. Con todos los discos, buscar nombre a nombre tardaba 55-86 ms en la compilación de desarrollo; con `memchr` sobre todos seguidos, 29-38 ms. |
+| 2026-12-26 | Paquetes: el WhatsApp como respaldo | Mercado Libre no manda correo al comprar, solo cuando cambia el envío, y hasta ahora un WhatsApp solo cambiaba paquetes que ya existían. Ahora el de la tienda crea el paquete si no es de ninguno (`newFromChat` en [packages.ts](src/lib/packages.ts)), con cuidado de no duplicarlo. Se probó la API oficial de Mercado Libre (una app del DevCenter, OAuth con PKCE) y se quitó: pedía una app aparte y su revisión, y los correos de compra se arreglan desde la cuenta. |
+| 2026-12-26 | Buscador: cambiar a una ventana abierta | Las ventanas de la barra de tareas salen en el buscador (`windowResults` en [results.ts](src/lib/search/results.ts), con la misma lista que usa la barra). Pesan un poco más que las apps (32 frente a 30): si coinciden igual de bien, gana la ventana; al escribir solo el nombre de la app, la app suele quedar arriba y su ventana justo debajo. Se activan 150 ms después de cerrar el panel: al cerrarse el dock devuelve el foco a la ventana anterior y, si se activara antes, se lo quitaría. No entran en *Usado hace poco*, porque al cerrarlas ya no existen. |
+| 2026-12-26 | Gastos | Control de gastos con los avisos de Nu y Klar ([expenses.ts](src/lib/expenses.ts), [expenses.store.ts](src/stores/expenses.store.ts), [useExpenses.ts](src/hooks/useExpenses.ts), [ExpensesSection.tsx](src/components/sections/ExpensesSection.tsx), [ExpensesWidget.tsx](src/widgets/pill/ExpensesWidget.tsx)): cada movimiento que entiende [bank-movements.ts](src/lib/bank-movements.ts) se apunta antes de mirar la regla de la app, como el cobro de las suscripciones, así que se guarda aunque el banco esté en *Silencio*. Klar entra como segundo banco (su color, el origen «Klar» y sus frases), pero sus textos no son públicos y los pocos avisos que llegaron a esta PC ya no estaban en el historial: se leen de forma genérica (el monto, el verbo y el comercio después de «en», «de» o «a»), así que conviene revisar los primeros de verdad. El mismo texto en la misma cuenta en menos de 5 minutos se apunta una vez, y una transferencia que sale de una cuenta y entra en la otra con el mismo monto en menos de 30 minutos queda como *Entre tus cuentas*; el pago de la tarjeta tampoco cuenta, porque sus compras ya contaron. Los dólares se pasan a pesos con un tipo de cambio fijo que se cambia a mano (18 por defecto): el aviso no trae el que usó el banco. En el CSV, los textos que empiezan con `=`, `+`, `-` o `@` llevan una comilla delante para que Excel no los lea como fórmula; los montos no, porque con ella un gasto quedaba como texto y no se podía sumar. Los avisos de la nube de más de 12 horas (la PC apagada) entran al historial sin pasar por `useIncomingNotifications`, así que se apuntan aparte (`noteLateExpense` en [useCloudInbox.ts](src/hooks/useCloudInbox.ts)); y los pendientes que se recogen juntos pueden compartir el milisegundo de `receivedAt`: con `>` solo contaba el primero, y ahora cuentan todos (los ya vistos con esa hora se recuerdan, así que descartar uno no repite el anterior). Un mismo aviso que llegue por dos caminos (mismo id y misma hora) se apunta una vez. |

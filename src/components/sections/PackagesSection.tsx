@@ -160,6 +160,7 @@ function ChatTest({ packages, today }: { packages: TrackedPackage[]; today: stri
                 const result = applyChatEvent(packages, event);
                 const before = result && packages.find((p) => p.id === result.id);
                 const after = result?.list.find((p) => p.id === result.id);
+                if (!before && after) return `${what}\n→ Es un envío que no conoces: crearía «${shortName(after.product)}»`;
                 if (!before || !after) return `${what}\n→ No sé de cuál de tus paquetes es: no cambiaría ninguno.`;
                 const [from, to] = [statusText(before, today), statusText(after, today)];
                 return `${what}\n→ ${from === to ? `Es de «${shortName(before.product)}» (ya decía «${to}»)` : `Cambiaría «${shortName(before.product)}»: ${from} → ${to}`}`;
@@ -296,8 +297,9 @@ export function PackagesSection() {
                     </p>
                     <p>
                         Llegan como las demás notificaciones: de la app del teléfono (con «Reenviar mis notificaciones») o de WhatsApp para Windows. Solo se
-                        leen los chats de Mercado Libre, Mercado Envíos, Amazon y las paqueterías (Estafeta, DHL, FedEx, 99 Minutos…), y solo para los
-                        paquetes que ya conoces por el correo: si no se sabe de cuál es, no se cambia ninguno. Los demás chats no se leen.
+                        leen los chats de Mercado Libre, Mercado Envíos, Amazon y las paqueterías (Estafeta, DHL, FedEx, 99 Minutos…); los demás chats no
+                        se leen. Si el envío no es de ninguno de tus paquetes, el de la tienda lo crea con lo que dice (sirve si no llegó el correo); si
+                        puede ser de dos, no se cambia ninguno.
                     </p>
                 </div>
                 <ChatTest packages={packages} today={today} />

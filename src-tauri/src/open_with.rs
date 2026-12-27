@@ -15,8 +15,8 @@ use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::PropertiesSystem::{GPS_DEFAULT, IPropertyStore, SHGetPropertyStoreFromParsingName};
 use windows::Win32::UI::Shell::{
-    ApplicationActivationManager, IApplicationActivationManager, ILCreateFromPathW, ILFree, SEE_MASK_FLAG_NO_UI, SHCreateShellItemArrayFromIDLists,
-    SHELLEXECUTEINFOW, ShellExecuteExW,
+    ApplicationActivationManager, IApplicationActivationManager, ILCreateFromPathW, ILFree, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI,
+    SHCreateShellItemArrayFromIDLists, SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -43,7 +43,7 @@ fn quoted(path: &str) -> String {
 }
 
 /// Solo rutas completas: nunca un modificador, una comilla o un carácter de control
-fn sound(path: &str) -> bool {
+pub(crate) fn sound(path: &str) -> bool {
     let whole = path.starts_with(r"\\") || path.as_bytes().get(1..3) == Some(&b":\\"[..]);
     whole && path.len() <= 1024 && !path.chars().any(|c| c.is_control() || c == '"')
 }
@@ -91,6 +91,42 @@ fn program_of_app(id: &str) -> Option<String> {
         CoTaskMemFree(Some(text.0 as *const _));
         program.filter(|p| sound(p) && Path::new(p).exists())
     }
+}
+
+/// El programa de una app de escritorio de AppsFolder, para abrirla como administrador o mostrarla
+/// en su carpeta. En un hilo aparte, con COM listo. Las de la Store (con "!") no tienen
+pub fn program_for_app(id: &str) -> Option<String> {
+    if id.contains('!') {
+        return None;
+    }
+    // A veces el id ya es la ruta: completa o dentro de una carpeta conocida ("{GUID}\Editor\editor.exe")
+    if sound(id) {
+        return Path::new(id).exists().then(|| id.to_string());
+    }
+    let id = id.to_string();
+    std::thread::spawn(move || {
+        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let program = program_of_app(&id).or_else(|| in_known_folder(&id));
+        if com.is_ok() {
+            unsafe { CoUninitialize() };
+        }
+        program
+    })
+    .join()
+    .ok()
+    .flatten()
+}
+
+/// "{6D809377-6AF0-444B-8957-A3773F02200E}\Editor\editor.exe" -> "C:\Program Files\Editor\editor.exe"
+fn in_known_folder(id: &str) -> Option<String> {
+    let rest = id.strip_prefix('{')?;
+    let (guid, rest) = rest.split_once("}\\")?;
+    let guid = windows::core::GUID::try_from(guid).ok()?;
+    let base = unsafe { SHGetKnownFolderPath(&guid, KF_FLAG_DEFAULT, None) }.ok()?;
+    let folder = unsafe { base.to_string() }.ok();
+    unsafe { CoTaskMemFree(Some(base.0 as *const _)) };
+    let program = Path::new(&folder?).join(rest).to_string_lossy().into_owned();
+    (sound(&program) && Path::new(&program).exists()).then_some(program)
 }
 
 /// Abre `files` (ya filtrados con `usable`) con `opener`. En un hilo aparte, con COM listo: el

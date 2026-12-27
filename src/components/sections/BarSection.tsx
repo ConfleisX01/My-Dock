@@ -82,7 +82,7 @@ function LookGroup() {
 type ItemKey = "search" | "tray" | "clock" | "battery" | "desktop";
 
 const ITEMS: { key: ItemKey; label: string; hint: string; icon: LucideIcon }[] = [
-    { key: "search", label: "Buscar", hint: "Junto al botón de Inicio; abre la búsqueda de Windows", icon: Search },
+    { key: "search", label: "Buscar", hint: "Junto al botón de Inicio; abre el buscador del dock", icon: Search },
     { key: "tray", label: "Iconos de la bandeja", hint: "Los de las apps, en la barra; los ocultos de Windows, en la flecha", icon: ChevronsUp },
     { key: "clock", label: "Reloj y fecha", hint: "Clic: el calendario y las notificaciones de Windows", icon: Clock },
     { key: "battery", label: "Batería", hint: "Solo si el equipo tiene. Clic: el ahorro de batería", icon: BatteryMedium },

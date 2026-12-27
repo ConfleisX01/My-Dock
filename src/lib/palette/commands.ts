@@ -1,7 +1,7 @@
 import {
-    AppWindow, Bell, CalendarDays, ClipboardList, Clock, Cloud, Component, Eraser, Gamepad2, Globe,
+    Bell, CalendarDays, ClipboardList, Clock, Cloud, Component, Eraser, Gamepad2,
     Moon, Music, Palette, Pause, Play, Settings, SkipBack, SkipForward, Square, Timer, Volume2, VolumeX,
-    type LucideIcon, Activity, Sun, Calculator, Clipboard, AlarmClock, ListTodo, PackagePlus, StickyNote,
+    type LucideIcon, Activity, Sun, Clipboard, AlarmClock, ListTodo, PackagePlus, StickyNote,
 } from "lucide-react";
 import { DND_OPTIONS, endDnd, startDnd } from "@/lib/dnd";
 import { runShortcut } from "@/lib/keyboard-mode";
@@ -23,8 +23,6 @@ import { useScreenPanelStore, type ScreenSection } from "@/stores/screen-panel.s
 import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
 import { useTimerStore } from "@/stores/timer.store";
-import type { InstalledApp, PinnedApp } from "@/types/apps";
-import { STORE_LABEL, type Game } from "@/types/games";
 
 export type CommandKind = "action" | "pill" | "setting" | "app" | "game" | "clip" | "note" | "event" | "calc" | "web";
 
@@ -183,50 +181,8 @@ function dockActions(): PaletteCommand[] {
 }
 
 // ---------------------------------------------------------------------------
-// Fuentes con datos: apps, juegos y portapapeles
+// Fuentes con datos: el portapapeles
 // ---------------------------------------------------------------------------
-
-export function appCommands(installed: InstalledApp[], pinned: PinnedApp[]): PaletteCommand[] {
-    const seen = new Set<string>();
-    const out: PaletteCommand[] = [];
-    // Primero las fijadas (pueden ser archivos que no están en la lista de instaladas)
-    for (const app of pinned) {
-        seen.add(app.target.toLowerCase());
-        out.push({
-            id: `app:${app.target}`,
-            kind: "app",
-            title: app.name,
-            subtitle: "En la barra de apps",
-            image: app.icon ?? undefined,
-            icon: AppWindow,
-            run: () => window.dockApi?.launchApp({ kind: app.kind, target: app.target }),
-        });
-    }
-    for (const app of installed) {
-        if (seen.has(app.id.toLowerCase())) continue;
-        out.push({
-            id: `app:${app.id}`,
-            kind: "app",
-            title: app.name,
-            image: app.icon ?? undefined,
-            icon: AppWindow,
-            run: () => window.dockApi?.launchApp({ kind: "app", target: app.id }),
-        });
-    }
-    return out;
-}
-
-export const gameCommands = (games: Game[]): PaletteCommand[] =>
-    games.map((game) => ({
-        id: `game:${game.id}`,
-        kind: "game",
-        title: game.name,
-        subtitle: [STORE_LABEL[game.store], game.playtimeMin ? `${Math.round(game.playtimeMin / 60)} h jugadas` : null].filter(Boolean).join(" · "),
-        keywords: ["jugar", STORE_LABEL[game.store]],
-        icon: Gamepad2,
-        image: game.iconUrl ?? undefined,
-        run: () => window.dockApi?.launchGame(game.id),
-    }));
 
 // Solo textos: una imagen no se puede buscar por su contenido
 export function clipCommands(): PaletteCommand[] {
@@ -242,24 +198,6 @@ export function clipCommands(): PaletteCommand[] {
             run: () => pasteClip(item.id),
         }));
 }
-
-export const calcCommand = (expression: string, result: string): PaletteCommand => ({
-    id: "calc",
-    kind: "calc",
-    title: `= ${result}`,
-    subtitle: `${expression.trim()} · Enter copia el resultado`,
-    icon: Calculator,
-    run: () => navigator.clipboard.writeText(result.replace(/,/g, "")),
-});
-
-export const webCommand = (query: string): PaletteCommand => ({
-    id: "web",
-    kind: "web",
-    title: `Buscar «${query.trim()}» en la web`,
-    subtitle: "Se abre en tu navegador",
-    icon: Globe,
-    run: () => window.dockApi?.webSearch?.(query.trim()),
-});
 
 // Abre la píldora de Productividad en una sección (y, si se indica, en una nota)
 function openProductivity(section: string, noteId: string | null = null) {

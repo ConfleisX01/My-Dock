@@ -299,7 +299,7 @@ fn app_name(exe: &Path) -> String {
         .unwrap_or_else(|| exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
-fn file_description(exe: &Path) -> Option<String> {
+pub(crate) fn file_description(exe: &Path) -> Option<String> {
     let path = HSTRING::from(exe.as_os_str());
     unsafe {
         let size = GetFileVersionInfoSizeW(&path, None);

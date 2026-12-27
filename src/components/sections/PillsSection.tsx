@@ -3,7 +3,7 @@ import * as motion from "motion/react-client";
 import type { LucideIcon } from "lucide-react";
 import {
     Activity, ArrowRight, Bell, CalendarDays, ClipboardList, Clock, CloudSun, Component, Eye, GripVertical, Layers, Lightbulb, Lock, Minimize2,
-    Music, Package, Rocket, Settings, ShieldCheck, Timer,
+    Music, Package, Rocket, Settings, ShieldCheck, Timer, Wallet,
 } from "lucide-react";
 import { Button } from "@heroui/react";
 import { cn } from "cn";
@@ -25,6 +25,7 @@ const META: Record<string, { label: string; hint: string; icon: LucideIcon }> = 
     hue: { label: "Luz Hue", hint: "Solo aparece mientras el foco está conectado por Bluetooth", icon: Lightbulb },
     privacy: { label: "Privacidad", hint: "Solo aparece con el micrófono o la cámara en uso", icon: ShieldCheck },
     packages: { label: "Paquetes", hint: "Solo aparece mientras algo va en camino", icon: Package },
+    expenses: { label: "Gastos", hint: "Lo gastado en el mes; solo aparece si hay movimientos", icon: Wallet },
     notifications: { label: "Notificaciones", hint: "Historial de avisos", icon: Bell },
     settings: { label: "Configuración", hint: "En la barra de apps; arriba solo si la ocultas", icon: Settings },
 };

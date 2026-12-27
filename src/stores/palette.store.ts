@@ -4,7 +4,7 @@ import { dockStorage } from "@/lib/storage";
 
 const MAX_RECENT = 12;
 
-/** Paleta de comandos: si está abierta y los comandos usados hace poco (estos sí se guardan). */
+/** Buscador (components/search): si está abierto y lo usado hace poco (esto sí se guarda). */
 interface PaletteState {
     isOpen: boolean;
     recent: string[]; // ids de comandos, del más reciente al más antiguo

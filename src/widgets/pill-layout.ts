@@ -26,6 +26,8 @@ export const DEFAULT_PILL_LAYOUT: readonly PillLayoutItem[] = [
     { id: "hue", zone: "right", visible: true },
     // Tus paquetes (desde el correo): solo aparece mientras algo va en camino
     { id: "packages", zone: "right", visible: true },
+    // Lo gastado este mes (src/lib/expenses.ts): solo aparece si hay movimientos
+    { id: "expenses", zone: "right", visible: true },
     { id: "launcher", zone: "right", visible: true },
     { id: "productivity", zone: "right", visible: true },
     { id: "clipboard", zone: "right", visible: true },

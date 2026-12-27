@@ -11,6 +11,7 @@ import { TOAST_ID, useToastStore } from "@/stores/toast.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import { appKey, type DockNotification } from "@/types/notification";
 import { noteSubscriptionCharge } from "@/hooks/useSubscriptionReminders";
+import { noteExpense } from "@/hooks/useExpenses";
 import { notePackageChat } from "@/hooks/usePackageAlerts";
 import { PACKAGE_SOURCE } from "@/lib/package-email";
 import { EMAIL_SOURCE } from "@/lib/subscription-email";
@@ -26,7 +27,8 @@ import { EMAIL_SOURCE } from "@/lib/subscription-email";
  * esa píldora se cierre en lugar de cerrarla; los de prioridad sí interrumpen.
  *
  * Un movimiento del banco (una compra, una transferencia…) no va a la isla: sale una tarjeta en
- * el centro de la pantalla, encima de todo, también de un juego (src/lib/bank-movements.ts).
+ * el centro de la pantalla, encima de todo, también de un juego (src/lib/bank-movements.ts), y se
+ * apunta en tus gastos (src/lib/expenses.ts).
  * Igual un WhatsApp de Mercado Libre, Amazon o una paquetería que cambia un paquete: sale la
  * tarjeta del paquete (src/lib/package-chat.ts).
  */
@@ -35,6 +37,10 @@ export function useIncomingNotifications() {
         // Solo se anuncia lo que llega después de lo último anunciado: la sincronización con Windows
         // y el historial guardado también modifican la lista, pero no son llegadas
         let lastAnnounced = useNotificationStore.getState().notifications[0]?.receivedAt ?? 0;
+        // Las que ya contaron con esa misma hora: los pendientes de la nube llegan en un solo bucle y
+        // pueden compartir el milisegundo (con «>» solo contaba la primera)
+        const arrivalKey = (n: DockNotification) => `${n.id}:${n.count ?? 1}`;
+        let sameMs = new Set<string>(useNotificationStore.getState().notifications.slice(0, 1).map(arrivalKey));
         let pending: { notification: DockNotification; sticky: boolean } | null = null;
 
         const present = (notification: DockNotification, sticky: boolean) => {
@@ -45,12 +51,17 @@ export function useIncomingNotifications() {
         const unsubscribeNotifications = useNotificationStore.subscribe((state) => {
             const head = state.notifications[0];
             // Escrito en positivo: una hora ausente o inválida (NaN) nunca cuenta como llegada nueva
-            if (!head || !(head.receivedAt > lastAnnounced)) return;
+            if (!head || !(head.receivedAt >= lastAnnounced)) return;
+            if (head.receivedAt > lastAnnounced) sameMs = new Set();
+            else if (sameMs.has(arrivalKey(head))) return;
+            sameMs.add(arrivalKey(head));
             lastAnnounced = head.receivedAt;
 
-            // Un cobro de una suscripción la pasa a su siguiente fecha (aunque el banco esté en silencio)
+            // Un cobro de una suscripción la pasa a su siguiente fecha, y todo movimiento va a tus gastos
+            // (aunque el banco esté en silencio)
             const parsed = parseBankMovement(head);
             if (parsed) noteSubscriptionCharge(parsed);
+            const budget = parsed ? noteExpense(parsed, head) : undefined;
             // Un WhatsApp de la tienda o la paquetería cambia su paquete (aunque WhatsApp esté en silencio)
             const packageCard = notePackageChat(head);
 
@@ -74,7 +85,7 @@ export function useIncomingNotifications() {
                     return;
                 }
                 if (!dnd && settings.soundEnabled) void playNotificationSound(settings);
-                showBankAlert(movement);
+                showBankAlert(movement, false, budget);
                 return;
             }
 

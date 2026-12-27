@@ -18,7 +18,7 @@
 //!   ("taskbar-<id>"); la principal ("taskbar") sigue en el monitor elegido y es la de Win+1…9.
 //! - "Apartarse de las ventanas": la barra se esconde (queda la pestaña) mientras una ventana
 //!   maximizada o que la pise esté en su monitor; aquí solo se decide, la UI la esconde.
-//! - Win+1…9 (win_numbers.rs): abren las apps de la barra en su orden; los resuelve la UI.
+//! - Win+1…9 (win_keys.rs): abren las apps de la barra en su orden; los resuelve la UI.
 //! - Una barra que deja de hacer falta no se cierra al momento: se esconde y se cierra pasados
 //!   `PARK` segundos si no vuelve a hacer falta. Así desactivarla y activarla seguido no reutiliza
 //!   una ventana con el cierre ya encolado (desaparecía) y volver a mostrarla es instantáneo.
@@ -41,7 +41,7 @@ use crate::paths;
 use crate::window_layer::{self, WindowLayer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use crate::win_numbers::WinNumbers;
+use crate::win_keys::WinNumbers;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -521,7 +521,7 @@ fn appbar_remove(own: isize) {
 }
 
 /// Pulsa y suelta las teclas (en orden; se sueltan al revés), como si fuera el teclado
-fn press_keys(keys: &[VIRTUAL_KEY]) {
+pub(crate) fn press_keys(keys: &[VIRTUAL_KEY]) {
     let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },

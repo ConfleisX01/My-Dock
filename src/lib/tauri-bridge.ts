@@ -296,7 +296,25 @@ function install() {
         onSystemAccent: (callback) => subscribe("dock:accent", callback),
         fetchCalendar: (url) => invoke("calendar_fetch", { url: String(url) }),
         webSearch: (query) => void invoke("web_search", { query: String(query) }),
+        // Buscador del dock (src-tauri/src/search.rs): Rust valida cada ruta y cada comando
+        search: {
+            get: () => invoke("search_get"),
+            set: (patch) => invoke("search_set", { patch }),
+            pickFolder: () => invoke("search_pick_folder"),
+            query: (text) => invoke("search_query", { query: String(text) }),
+            refresh: (force) => void invoke("search_refresh", { force: Boolean(force) }),
+            open: (path, how) => invoke("search_open", { path: String(path), how }),
+            appInfo: (id) => invoke("search_app", { id: String(id), how: "info" }),
+            appAction: (id, how) => invoke("search_app", { id: String(id), how }),
+            system: (action) => invoke("search_system", { action: String(action) }),
+            icon: (path) => invoke("search_icon", { path: String(path) }),
+            onChange: (callback) => subscribe("dock:search", callback),
+        },
         openLink: (url) => invoke("open_link", { url: String(url) }),
+        // Tus gastos en CSV (src-tauri/src/expenses.rs)
+        expenses: {
+            saveCsv: (name, csv) => invoke("expenses_save_csv", { name: String(name), csv: String(csv) }),
+        },
         // Inicio con Windows: solo con la app compilada (en desarrollo, `unavailable` dice por qué)
         getLoginItem: () => invoke("login_get"),
         setLoginItem: (openAtLogin) => invoke("login_set", { openAtLogin: Boolean(openAtLogin) }),

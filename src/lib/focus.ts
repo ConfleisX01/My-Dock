@@ -8,7 +8,7 @@
  *   editing   → escribiendo en un campo de texto
  *   keyboard  → modo teclado (Ctrl+Alt+D): navegar por las píldoras con Tab
  *   settings  → la ventana de Configuración está abierta
- *   palette   → la paleta de comandos está abierta
+ *   palette   → el buscador está abierto
  */
 export type FocusReason = "editing" | "keyboard" | "settings" | "palette";
 
