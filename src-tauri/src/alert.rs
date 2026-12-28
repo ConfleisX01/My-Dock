@@ -35,6 +35,9 @@ const ACTION_EVENT: &str = "dock:alert-action";
 /// sombra y la animación de entrada
 const WIDTH: f64 = 520.0;
 const HEIGHT: f64 = 520.0;
+/// Las de un paquete con la cámara de la entrada (src/alert/CameraView.tsx) o el mapa del
+/// repartidor (src/alert/DeliveryMap.tsx) son más altas
+const CAMERA_HEIGHT: f64 = 820.0;
 /// Una ventana que en este tiempo no pide la siguiente se da por colgada y se cambia por otra
 const STALE: Duration = Duration::from_secs(120);
 
@@ -140,10 +143,16 @@ pub fn alert_next(app: AppHandle, window: WebviewWindow) -> Option<Value> {
     let next = with_state(&app, |state| take_next(state, window.label(), Instant::now()));
     match next {
         Some(alert) => {
+            // Del alto de esta tarjeta (la anterior ya se fue) y en el monitor del dock de ahora
+            if let Some(monitor) = target_monitor(&app) {
+                place(&window, &monitor, height_of(&alert));
+            }
             raise(&window); // por si algo se puso encima mientras tanto
             Some(alert)
         }
         None => {
+            // Su mapa del repartidor, antes (Windows lo cerraría con ella, pero así se entera mercadolibre.rs)
+            crate::mercadolibre::close_map_of(&app, window.label());
             let _ = window.destroy();
             None
         }
@@ -202,7 +211,7 @@ fn build(app: &AppHandle, label: &str) -> tauri::Result<()> {
     // botones de la tarjeta, cuando los tiene (hasta que informa de ellos, en ningún sitio)
     let _ = window.set_ignore_cursor_events(true);
     if let Some(monitor) = target_monitor(app) {
-        place(&window, &monitor);
+        place(&window, &monitor, HEIGHT);
     }
     raise(&window);
     let regions = app.state::<Arc<HitRegions>>().inner().clone();
@@ -229,13 +238,21 @@ fn pick_monitor<T>(dock: Option<T>, all: Vec<T>, is_primary: impl Fn(&T) -> bool
     secondary.into_iter().next().or_else(|| primary.into_iter().next())
 }
 
+/// El alto de la ventana para una tarjeta (en píxeles lógicos)
+fn height_of(alert: &Value) -> f64 {
+    let tall = alert.get("camera").is_some_and(Value::is_string) || alert.get("map").is_some_and(Value::is_object);
+    if tall { CAMERA_HEIGHT } else { HEIGHT }
+}
+
 /// Centrada en el monitor, en píxeles físicos (con monitores de distinta escala, la posición
 /// lógica puede caer mal). La posición va antes y después del tamaño: al pasar a un monitor con
-/// otra escala Windows cambia el tamaño, y luego hay que volver a centrarla
-fn place(window: &WebviewWindow, monitor: &Monitor) {
+/// otra escala Windows cambia el tamaño, y luego hay que volver a centrarla. Nunca más alta que
+/// el monitor
+fn place(window: &WebviewWindow, monitor: &Monitor, height: f64) {
     let scale = monitor.scale_factor();
-    let (width, height) = ((WIDTH * scale).round() as i32, (HEIGHT * scale).round() as i32);
     let (origin, size) = (monitor.position(), monitor.size());
+    let height = height.min(size.height as f64 / scale);
+    let (width, height) = ((WIDTH * scale).round() as i32, (height * scale).round() as i32);
     let x = origin.x + (size.width as i32 - width) / 2;
     let y = origin.y + (size.height as i32 - height) / 2;
     let _ = window.set_position(PhysicalPosition::new(x, y));
@@ -257,6 +274,16 @@ fn raise(window: &WebviewWindow) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn camera_cards_are_taller() {
+        assert_eq!(height_of(&json!({ "type": "package", "camera": "door" })), CAMERA_HEIGHT);
+        assert_eq!(height_of(&json!({ "type": "package", "camera": "near" })), CAMERA_HEIGHT);
+        assert_eq!(height_of(&json!({ "type": "package" })), HEIGHT);
+        assert_eq!(height_of(&json!({ "type": "package", "camera": null })), HEIGHT);
+        // Con el mapa del repartidor, aunque no tenga la cámara
+        assert_eq!(height_of(&json!({ "type": "package", "map": { "id": "test", "product": null } })), CAMERA_HEIGHT);
+    }
 
     #[test]
     fn monitor_priority() {

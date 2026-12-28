@@ -3,12 +3,12 @@ import { persist } from "zustand/middleware";
 import { dockStorage } from "@/lib/storage";
 import type { PackageEvent } from "@/lib/package-email";
 import type { ChatEvent } from "@/lib/package-chat";
-import { applyChatEvent, applyPackageEvent, stateKey, type PackageSettings, type TrackedPackage } from "@/lib/packages";
+import { applyChatEvent, applyListedPurchase, applyPackageEvent, stateKey, type ListedChange, type ListedPurchase, type PackageSettings, type TrackedPackage } from "@/lib/packages";
 
 // Tus paquetes de Mercado Libre y Amazon (desde el correo: src/lib/package-email.ts, los WhatsApp de
 // la tienda o la paquetería: src/lib/package-chat.ts, y los avisos de la app de Mercado Libre:
-// src/lib/package-push.ts) y cómo avisar de ellos (src/lib/packages.ts).
-// Solo en este equipo
+// src/lib/package-push.ts, y tu lista de compras de Mercado Libre: src/lib/ml-purchases.ts) y cómo
+// avisar de ellos (src/lib/packages.ts). Solo en este equipo
 
 export const DEFAULT_PACKAGE_SETTINGS: PackageSettings = {
     enabled: true,
@@ -19,6 +19,9 @@ export const DEFAULT_PACKAGE_SETTINGS: PackageSettings = {
     onOrder: false,
     whatsapp: true,
     push: true,
+    camera: true,
+    map: true,
+    link: true,
 };
 
 interface PackagesState {
@@ -28,6 +31,12 @@ interface PackagesState {
     apply: (event: PackageEvent) => void;
     /** Un WhatsApp o un aviso de la app: cambia su paquete, si se sabe cuál, o crea el de un envío nuevo de la tienda. El id del paquete, o null */
     applyChat: (event: ChatEvent) => string | null;
+    /** Las compras de tu lista de Mercado Libre: cada paquete toma la suya; con `sync`, también su estado, y se crean las que van en camino. Cuántos de cada cosa */
+    applyPurchases: (purchases: ListedPurchase[], at: number, sync: boolean) => Record<ListedChange, number>;
+    /** La página de la compra de un paquete (la encontró el mapa), si todavía no la tiene */
+    link: (id: string, url: string) => void;
+    /** Ya se buscó su compra en tu lista (no se vuelve a buscar en un rato) */
+    markLinkTried: (ids: string[], at: number) => void;
     /** Del planificador: los paquetes ya calculados */
     replace: (packages: TrackedPackage[]) => void;
     drop: (ids: string[]) => void;
@@ -49,6 +58,22 @@ export const usePackagesStore = create<PackagesState>()(
                 if (!result) return null;
                 set({ packages: result.list });
                 return result.id;
+            },
+            applyPurchases: (purchases, at, sync) => {
+                const counts: Record<ListedChange, number> = { linked: 0, updated: 0, created: 0 };
+                let list = get().packages;
+                for (const purchase of purchases) {
+                    const result = applyListedPurchase(list, purchase, at, sync);
+                    list = result.list;
+                    if (result.change) counts[result.change] += 1;
+                }
+                if (list !== get().packages) set({ packages: list });
+                return counts;
+            },
+            link: (id, url) => set((s) => ({ packages: s.packages.map((p) => (p.id === id && p.store === "mercadolibre" && !p.url ? { ...p, url } : p)) })),
+            markLinkTried: (ids, at) => {
+                if (ids.length === 0) return;
+                set((s) => ({ packages: s.packages.map((p) => (ids.includes(p.id) ? { ...p, linkTriedAt: at } : p)) }));
             },
             replace: (packages) => {
                 if (packages.length === 0) return;

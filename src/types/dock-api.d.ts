@@ -11,6 +11,8 @@ import type { DeckButton, DeckDockFunction, DeckDraft, DeckPatch, DeckSaveResult
 import type { BankAlert } from "@/lib/bank-movements";
 import type { SubscriptionAction, SubscriptionAlert } from "@/lib/subscriptions";
 import type { PackageAction, PackageAlert } from "@/lib/packages";
+import type { CameraConfig, CameraConfigInput } from "@/types/camera";
+import type { MapEvent, MapRect, MlLinked, MlPurchases, MlSession } from "@/types/mercadolibre";
 import type { ShareAddResult, SharePatch, ShareState, ShareTarget } from "@/types/share";
 import type { UpdaterState } from "@/types/updater";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
@@ -158,6 +160,42 @@ declare global {
                 action: (action: SubscriptionAction | PackageAction) => Promise<void>;
                 /** En el dock: los botones pulsados en las tarjetas */
                 onAction: (callback: (action: SubscriptionAction | PackageAction) => void) => () => void;
+            };
+            /** La cámara de la entrada, para las tarjetas de los paquetes (src-tauri/src/camera.rs) */
+            camera?: {
+                /** Sus datos, sin la contraseña */
+                config: () => Promise<CameraConfig>;
+                /** Los guarda (la contraseña, cifrada). Si no valen, rechaza con el porqué */
+                save: (config: CameraConfigInput) => Promise<CameraConfig>;
+                /** Los borra */
+                clear: () => Promise<CameraConfig>;
+                /** Una foto (JPEG). Si no sale, rechaza con un CameraFail */
+                snapshot: () => Promise<ArrayBuffer>;
+            };
+            /** Tu sesión de Mercado Libre y el mapa del repartidor en las tarjetas (src-tauri/src/mercadolibre.rs) */
+            mercadolibre?: {
+                /** Si el dock tiene tu sesión */
+                session: () => Promise<MlSession>;
+                /** Al iniciarla o cerrarla (también si Mercado Libre la cerró) */
+                onSession: (callback: (session: MlSession) => void) => () => void;
+                /** Abre la ventana para iniciar sesión (se cierra sola al entrar) */
+                login: () => Promise<void>;
+                /** Borra tu sesión (el perfil de Mercado Libre del dock) */
+                logout: () => Promise<MlSession>;
+                /** Desde el dock: tus compras de la lista de Mercado Libre, leídas con tu sesión en una ventana que no se ve. Rechaza con el porqué */
+                purchases: () => Promise<MlPurchases>;
+                /** El mapa encontró la página de la compra de un paquete (para guardarla con él) */
+                onLinked: (callback: (linked: MlLinked) => void) => () => void;
+                /** La página de la compra de un paquete ("test": la de la prueba), solo en memoria; null la olvida. Rechaza con el porqué si no es de Mercado Libre */
+                remember: (id: string, url: string | null) => Promise<void>;
+                /** Desde la tarjeta: abre el mapa encima de su hueco. El número de este mapa (sus avisos lo llevan) */
+                openMap: (input: { id: string; product: string | null; url: string | null; rect: MapRect; radius: [number, number, number, number] }) => Promise<number>;
+                /** Desde la tarjeta: el hueco se movió */
+                moveMap: (rect: MapRect) => Promise<void>;
+                /** Desde la tarjeta: se va; el mapa también */
+                closeMap: () => Promise<void>;
+                /** En la tarjeta: lo que pasa con su mapa */
+                onMap: (callback: (event: MapEvent) => void) => () => void;
             };
             hue?: {
                 setEnabled: (enabled: boolean) => void;

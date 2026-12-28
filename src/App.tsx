@@ -8,6 +8,7 @@ import { useCalendar } from "@/hooks/useCalendar";
 import { useReminders } from "@/hooks/useReminders";
 import { useSubscriptionReminders } from "@/hooks/useSubscriptionReminders";
 import { usePackageAlerts } from "@/hooks/usePackageAlerts";
+import { useMercadoLibreLinks } from "@/hooks/useMercadoLibreLinks";
 import { useExpenses } from "@/hooks/useExpenses";
 import { useAppInbox } from "@/hooks/useAppInbox";
 import { useCloudInbox } from "@/hooks/useCloudInbox";
@@ -109,6 +110,7 @@ function App() {
   useReminders();
   useSubscriptionReminders();
   usePackageAlerts();
+  useMercadoLibreLinks();
   useExpenses();
   useAppInbox();
   useCloudInbox();

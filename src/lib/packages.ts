@@ -1,6 +1,8 @@
 import { addDays, daysBetween, fold, isoDate, shortDate } from "@/lib/subscriptions";
-import { storeHome, type DeliveryWindow, type PackageEvent, type PackageProblem, type PackageStatus, type PackageStore } from "@/lib/package-email";
+import { storeHome, type DeliveryWindow, type PackageEvent, type PackageProblem, type PackageStatus, type PackageStore, type ShippingUpdate } from "@/lib/package-email";
 import type { ChatEvent } from "@/lib/package-chat";
+import type { CameraView } from "@/types/camera";
+import type { PackageMap } from "@/types/mercadolibre";
 
 // Tus paquetes: lo que se sabe de cada compra (juntando sus correos) y qué tarjeta toca mostrar
 // (sin React ni stores, para poder probarlo a mano). Los correos se leen en src/lib/package-email.ts,
@@ -49,6 +51,10 @@ export interface TrackedPackage {
     snoozedUntil: number | null;
     /** Ya pasó (entregado hace días, cancelado…): no sale en la lista ni en la píldora */
     archived: boolean;
+    /** La página de su compra en la tienda (de tu lista de Mercado Libre: la de su envío, con el mapa). Solo en este equipo */
+    url?: string;
+    /** La última vez que se buscó su compra en tu lista (src/lib/ml-purchases.ts): no se busca a cada rato */
+    linkTriedAt?: number;
 }
 
 export interface PackageSettings {
@@ -66,6 +72,12 @@ export interface PackageSettings {
     whatsapp: boolean;
     /** Los avisos de la app de Mercado Libre del teléfono también (los push) */
     push: boolean;
+    /** La cámara de la entrada en «ya está cerca» y «en tu puerta», si tiene sus datos (src/lib/camera.ts) */
+    camera: boolean;
+    /** El mapa del repartidor en «ya está cerca» de Mercado Libre, con tu sesión (src/lib/delivery-map.ts) */
+    map: boolean;
+    /** Con tu sesión de Mercado Libre: un paquete de la tienda sin su compra la busca en tu lista (src/lib/ml-purchases.ts) */
+    link: boolean;
 }
 
 export type PackageVariant = "transit" | "today" | "near" | "delivered" | "problem" | "summary";
@@ -95,6 +107,10 @@ export interface PackageAlert {
     previousStops?: number;
     /** Cuándo vuelve con «Recordar mañana» («Mañana, 9:00 a. m.») */
     snoozeLabel?: string;
+    /** Con la cámara de la entrada: en «ya está cerca» o, más grande, «en tu puerta» (src/alert/CameraView.tsx) */
+    camera?: CameraView;
+    /** Con el mapa del repartidor, arriba de «ya está cerca» (src/alert/DeliveryMap.tsx) */
+    map?: PackageMap;
     test?: boolean;
 }
 
@@ -360,6 +376,76 @@ export function applyChatEvent(list: TrackedPackage[], e: ChatEvent): { list: Tr
     };
     const merged = merge(found, event);
     return { list: list.map((p) => (p.id === found.id ? merged : p)), id: found.id };
+}
+
+// --- Tu lista de compras de Mercado Libre ----------------------------------------------------------
+
+/** El número de la compra en su página (…/my-purchases/2000000000000001/status); la lista no tiene */
+export const purchaseIdOf = (url: string | null | undefined) => url?.match(/\/(?:my-purchases|my_purchases|purchases)\/(\d{6,24})(?=[/?#]|$)/i)?.[1] ?? null;
+
+/** Una compra de tu lista (src/lib/ml-purchases.ts): su número, su página, el producto y lo que dice su tarjeta (null si no se entendió) */
+export interface ListedPurchase {
+    id: string;
+    url: string;
+    product: string | null;
+    event: ShippingUpdate | null;
+}
+
+/** Qué le pasó a tus paquetes con una compra de la lista: tomó su página (y el nombre completo), cambió de estado o es nuevo */
+export type ListedChange = "linked" | "updated" | "created";
+
+/** Lo que trajo la lista ya se ve en ella: sin tarjeta (ni el «llega hoy» de la mañana) */
+function quiet(p: TrackedPackage, at: number): TrackedPackage {
+    const today = isoDate(new Date(at));
+    return { ...p, announced: stateKey(p), shownStops: p.stops, morning: p.status === "out" || p.eta === today ? today : p.morning };
+}
+
+/**
+ * Una compra de tu lista de Mercado Libre: su paquete (el de esa compra o, si ninguno la tiene, el
+ * del producto) guarda su página y el nombre completo (el de un aviso de la app viene cortado). Con
+ * `sync` (el botón de Configuración), también lo que dice la lista, sin ir para atrás (un «en
+ * camino» no le quita el «llega hoy» de un WhatsApp; un problema o una entrega, sí), y si sigue en
+ * camino y no es de ninguno, lo crea. Nada de esto saca tarjeta: se ve en la lista.
+ */
+export function applyListedPurchase(list: TrackedPackage[], purchase: ListedPurchase, at: number, sync: boolean): { list: TrackedPackage[]; change: ListedChange | null } {
+    const { id, url, product, event } = purchase;
+    const going = event !== null && isActive({ status: event.status, problem: event.problem });
+    const mine = list.filter((p) => p.store === "mercadolibre");
+    let found = mine.find((p) => purchaseIdOf(p.url) === id);
+    if (!found && product) {
+        const candidates = mine.filter((p) => {
+            // Uno con otra compra es otro pedido (aunque sea el mismo producto)
+            if (p.url || !p.product || !sameProduct(p.product, product) || Math.abs(at - p.updatedAt) > 60 * DAY) return false;
+            // Ya terminó y la de la lista sigue en camino: es otra compra del mismo producto
+            return !((finished(p) || p.archived) && going);
+        });
+        found = candidates.sort((a, b) => Number(isActive(b)) - Number(isActive(a)) || b.updatedAt - a.updatedAt)[0];
+    }
+
+    if (!found) {
+        if (!sync || !event || !product || !going) return { list, change: null };
+        // Uno de la tienda todavía sin nombre puede ser este: mejor no duplicarlo (como newFromChat)
+        if (mine.some((p) => !p.archived && !p.url && p.product === null && isActive(p))) return { list, change: null };
+        const home = storeHome("mercadolibre");
+        const created = fromEvent({ ...event, product, store: "mercadolibre", storeName: home.name, domain: home.domain, key: null });
+        return { list: [quiet({ ...created, url }, at), ...list].slice(0, PACKAGE_MAX), change: "created" };
+    }
+
+    const pkg = found;
+    const fuller = product && pkg.product && sameProduct(pkg.product, product) && product.length > pkg.product.length ? product : (pkg.product ?? product);
+    const linked: TrackedPackage = { ...pkg, url: pkg.url ?? url, product: fuller };
+    let next = linked;
+    let change: ListedChange | null = linked.url !== pkg.url || linked.product !== pkg.product ? "linked" : null;
+    // Uno que ya se entregó (o se canceló) y la lista dice lo mismo: nada nuevo (su día no cambia)
+    const forward = event !== null && !(finished(pkg) && event.status === pkg.status) && (event.status === "problem" || event.status === "canceled" || RANK[event.status] >= RANK[pkg.status]);
+    if (sync && event && forward) {
+        const merged = merge(linked, { ...event, product: null, store: "mercadolibre", storeName: pkg.storeName, domain: pkg.domain, key: null });
+        if (stateKey(merged) !== stateKey(pkg)) {
+            next = quiet(merged, at);
+            change = "updated";
+        }
+    }
+    return change ? { list: list.map((p) => (p.id === pkg.id ? next : p)), change } : { list, change: null };
 }
 
 // --- Qué tarjeta toca ---------------------------------------------------------------------------------

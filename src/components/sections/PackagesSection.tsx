@@ -1,7 +1,9 @@
 import { createElement, useState } from "react";
-import { AlarmClock, BellRing, Clock3, ExternalLink, Gamepad2, Layers, MessageCircle, MessageSquareText, Package, PackageCheck, Power, ShoppingBag, Smartphone, Sparkles, Trash2 } from "lucide-react";
+import { AlarmClock, BellRing, Cctv, Clock3, ExternalLink, Gamepad2, Layers, MapPinned, MessageCircle, MessageSquareText, Package, PackageCheck, Power, ShoppingBag, Smartphone, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@heroui/react";
 import { openPackageOrders, showPackageAlert } from "@/hooks/usePackageAlerts";
+import { cameraReady } from "@/lib/camera";
+import { mapReady } from "@/lib/delivery-map";
 import { productIcon } from "@/lib/package-icons";
 import { knownChat, parseChatMessage, type ChatEvent } from "@/lib/package-chat";
 import { arrivalText, describePackageEvent, parsePackageEmail, windowText } from "@/lib/package-email";
@@ -9,6 +11,8 @@ import { parsePushMessage } from "@/lib/package-push";
 import { applyChatEvent, cardData, isActive, shortName, statusText, toneOf, variantOf, type PackageAlert, type PackageCardData, type TrackedPackage } from "@/lib/packages";
 import { addDays, isoDate } from "@/lib/subscriptions";
 import { DEFAULT_PACKAGE_SETTINGS, usePackagesStore } from "@/stores/packages.store";
+import { CameraSettings } from "./CameraSettings";
+import { MercadoLibreSettings, PurchasesSync } from "./MercadoLibreSettings";
 import { EmailScriptGroup, EmailTest, emailField } from "./EmailScriptGroup";
 import { PageActions, ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
@@ -50,6 +54,10 @@ const card = (variant: PackageAlert["variant"], pkg: PackageCardData, extra: Par
     ...extra,
 });
 
+const nearTest = () =>
+    card("near", sample({ product: "Teclado mecánico", status: "out", eta: isoDate(new Date()), stops: 3, minutes: 25, near: true, tracking: "5208" }), { previousStops: 4 });
+const doorTest = () => card("near", sample({ product: "Mochila urbana", status: "out", eta: isoDate(new Date()), near: true, door: true, deliveryKey: "LIMA", attended: true, tracking: null }));
+
 const TESTS: { label: string; card: () => Card }[] = [
     { label: "En camino", card: () => card("transit", sample({})) },
     {
@@ -57,18 +65,12 @@ const TESTS: { label: string; card: () => Card }[] = [
         card: () => card("today", sample({ product: "Lámpara de escritorio", status: "out", eta: isoDate(new Date()), window: { from: "14:00", to: "18:00" }, carrier: "Ruta Veloz", attended: true })),
     },
     { label: "Para recoger", card: () => card("today", sample({ product: "Mochila urbana", status: "out", eta: isoDate(new Date()), pickup: "Tienda Kiosko Centro", tracking: "4410" }), { tuck: false }) },
-    {
-        label: "Ya está cerca",
-        card: () => card("near", sample({ product: "Teclado mecánico", status: "out", eta: isoDate(new Date()), stops: 3, minutes: 25, near: true, tracking: "5208" }), { previousStops: 4 }),
-    },
+    { label: "Ya está cerca", card: nearTest },
     {
         label: "A 10 minutos",
         card: () => card("near", sample({ product: "Lámpara de escritorio", status: "out", eta: isoDate(new Date()), minutes: 10, near: true, carrier: "Ruta Veloz", tracking: "4410" })),
     },
-    {
-        label: "En tu puerta",
-        card: () => card("near", sample({ product: "Mochila urbana", status: "out", eta: isoDate(new Date()), near: true, door: true, deliveryKey: "LIMA", attended: true, tracking: null })),
-    },
+    { label: "En tu puerta", card: doorTest },
     { label: "Entregado", card: () => card("delivered", sample({ product: "Teclado mecánico", status: "delivered", eta: isoDate(new Date()), receivedBy: "Recepción", tracking: "5208" })) },
     {
         label: "No se pudo entregar",
@@ -87,6 +89,15 @@ const TESTS: { label: string; card: () => Card }[] = [
         },
     },
 ];
+
+/** Las de la cámara de la entrada: salen con ella aunque esté apagada en las tarjetas de verdad */
+const CAMERA_TESTS: { label: string; card: () => Card }[] = [
+    { label: "Cámara: ya está cerca", card: nearTest },
+    { label: "Cámara: en tu puerta", card: doorTest },
+];
+
+/** La del mapa del repartidor (con la cámara, si tiene sus datos): la compra que pegaste en Mercado Libre o la que llega hoy */
+const testMap = () => showPackageAlert(nearTest(), true, { camera: true, map: true });
 
 // --- La lista ------------------------------------------------------------------------------------------
 
@@ -127,7 +138,7 @@ function PackageRow({ pkg, today }: { pkg: TrackedPackage; today: string }) {
                 <Button isIconOnly variant="ghost" size="sm" aria-label={`Ver la tarjeta de ${name}`} onPress={() => showPackageAlert(previewCard(pkg, today), true)} className="size-7 min-w-0 text-pill-fg/50 hover:text-pill-fg">
                     <BellRing className="size-3.5" />
                 </Button>
-                <Button isIconOnly variant="ghost" size="sm" aria-label={`Abrir tus compras en ${pkg.storeName}`} onPress={() => openPackageOrders(pkg.id)} className="size-7 min-w-0 text-pill-fg/50 hover:text-pill-fg">
+                <Button isIconOnly variant="ghost" size="sm" aria-label={pkg.url ? `Abrir la compra en ${pkg.storeName}` : `Abrir tus compras en ${pkg.storeName}`} onPress={() => openPackageOrders(pkg.id)} className="size-7 min-w-0 text-pill-fg/50 hover:text-pill-fg">
                     <ExternalLink className="size-3.5" />
                 </Button>
                 {isActive(pkg) && (
@@ -208,6 +219,12 @@ export function PackagesSection() {
     const settings = usePackagesStore((s) => s.settings);
     const setSettings = usePackagesStore((s) => s.setSettings);
     const [store, setStore] = useState<"mercadolibre.com.mx" | "amazon.com.mx">("mercadolibre.com.mx");
+    // Si la cámara de la entrada tiene sus datos (CameraSettings lo confirma al abrir la página)
+    const [cameraOk, setCameraOk] = useState(cameraReady);
+    // Si hay sesión de Mercado Libre para el mapa y tu lista (MercadoLibreSettings lo confirma al abrir la página)
+    const [mapOk, setMapOk] = useState(mapReady);
+    // Lo que trajo «Actualizar desde Mercado Libre»
+    const [syncNote, setSyncNote] = useState<{ text: string; error: boolean } | null>(null);
     const today = isoDate(new Date());
 
     const visible = sortPackages(packages.filter((p) => !p.archived), today);
@@ -230,17 +247,18 @@ export function PackagesSection() {
                 </div>
             )}
 
-            <SettingsGroup title="Tus paquetes">
+            <SettingsGroup title="Tus paquetes" action={mapOk && <PurchasesSync onResult={setSyncNote} />}>
                 {visible.map((p) => (
                     <PackageRow key={p.id} pkg={p} today={today} />
                 ))}
                 {visible.length === 0 && (
                     <div className="flex flex-col items-center gap-1 px-3 py-5 text-center text-[11px] text-pill-fg/45">
                         <Package className="size-4" />
-                        Tus compras de Mercado Libre y Amazon salen aquí cuando llega su correo, un WhatsApp de la tienda o un aviso de la app (abajo eliges de dónde).
+                        Tus compras de Mercado Libre y Amazon salen aquí cuando llega su correo, un WhatsApp de la tienda o un aviso de la app (abajo eliges de dónde). Con tu sesión de Mercado Libre, también desde tu lista de compras.
                     </div>
                 )}
             </SettingsGroup>
+            {syncNote && <p className={`-mt-3 px-1 text-[10px] leading-relaxed ${syncNote.error ? "text-red-400" : "text-pill-fg/50"}`}>{syncNote.text}</p>}
 
             <SettingsGroup title="Avisos de paquetes">
                 <SettingsRow label="Avisar de los envíos" hint="Con la tarjeta del centro" icon={Power}>
@@ -273,6 +291,9 @@ export function PackagesSection() {
                 se guarda al terminar en la píldora «Paquetes» del dock, que se ve mientras haya algo en camino.
             </p>
 
+            <CameraSettings onReady={setCameraOk} />
+            <MercadoLibreSettings onReady={setMapOk} onTest={testMap} />
+
             <SettingsGroup title="Probar las tarjetas">
                 <div className="flex flex-wrap gap-1.5 p-3">
                     {TESTS.map((test) => (
@@ -281,7 +302,34 @@ export function PackagesSection() {
                             {test.label}
                         </Button>
                     ))}
+                    {CAMERA_TESTS.map((test) => (
+                        <Button
+                            key={test.label}
+                            variant="secondary"
+                            size="sm"
+                            isDisabled={!cameraOk}
+                            onPress={() => showPackageAlert(test.card(), true, { camera: true })}
+                            className="h-7 gap-1.5 px-3 text-xs"
+                        >
+                            <Cctv className="size-3.5" />
+                            {test.label}
+                        </Button>
+                    ))}
+                    <Button variant="secondary" size="sm" isDisabled={!mapOk} onPress={testMap} className="h-7 gap-1.5 px-3 text-xs">
+                        <MapPinned className="size-3.5" />
+                        Mapa: ya está cerca
+                    </Button>
                 </div>
+                {(!cameraOk || !mapOk) && (
+                    <p className="-mt-1.5 px-3 pb-3 text-[10px] text-pill-fg/40">
+                        {[
+                            !cameraOk && "Las de la cámara se prueban cuando tiene sus datos (arriba, en Cámara de la entrada).",
+                            !mapOk && "La del mapa, con tu sesión de Mercado Libre (arriba, en Mercado Libre).",
+                        ]
+                            .filter(Boolean)
+                            .join(" ")}
+                    </p>
+                )}
             </SettingsGroup>
 
             <EmailScriptGroup>

@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ISLAND_OBSERVER_OPTIONS, movesIslands } from "@/lib/observe";
 import type { FileDragEvent } from "@/types/taskbar";
 import type { OpenWindow } from "@/types/apps";
+import type { MapEvent } from "@/types/mercadolibre";
 
 /**
  * Implementa `window.dockApi` sobre los comandos y eventos de Tauri.
@@ -213,6 +214,26 @@ function install() {
             setHitRegions: (rects) => void invoke("set_hit_regions", { rects }),
             action: (action) => invoke("alert_action", { action }),
             onAction: (callback) => subscribe("dock:alert-action", callback),
+        },
+        camera: {
+            config: () => invoke("camera_config"),
+            save: (config) => invoke("camera_save", { config }),
+            clear: () => invoke("camera_clear"),
+            snapshot: () => invoke("camera_snapshot"),
+        },
+        mercadolibre: {
+            session: () => invoke("ml_session"),
+            onSession: (callback) => subscribe("dock:ml-session", callback),
+            login: () => invoke("ml_login"),
+            logout: () => invoke("ml_logout"),
+            purchases: () => invoke("ml_purchases"),
+            onLinked: (callback) => subscribe("dock:ml-linked", callback),
+            remember: (id, url) => invoke("ml_remember", { id, url }),
+            openMap: (input) => invoke("ml_map_open", { input }),
+            moveMap: (rect) => invoke("ml_map_move", { rect }),
+            closeMap: () => invoke("ml_map_close"),
+            // Rust lo manda a la ventana de la tarjeta, pero listen lo recibe de cualquiera: se filtra
+            onMap: (callback) => subscribe("dock:ml-map", (e: MapEvent) => e.label === currentLabel() && callback(e)),
         },
 
         // Botones del teléfono (src-tauri/src/deck.rs)

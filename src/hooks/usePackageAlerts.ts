@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { DOOR_CAMERA_MS, NEAR_CAMERA_MS, cameraFor, cameraReady, refreshCamera } from "@/lib/camera";
+import { MAP_MS, mapFor, mapReady, noteSession, refreshSession } from "@/lib/delivery-map";
 import { isDndActive } from "@/stores/dnd.store";
 import { playNotificationSound } from "@/lib/sound";
 import { plain } from "@/lib/email-text";
@@ -20,20 +22,35 @@ const TICK_MS = 60_000;
 /** «Mañana, 9:00 a. m.» */
 const snoozeLabel = (hour: number) => `Mañana, ${formatTime(`${String(hour).padStart(2, "0")}:00`)}`;
 
+/** Cuánto se queda en pantalla: con botones, un poco más para pulsarlos; con la cámara o el mapa, lo que tarda en verse quién llegó o por dónde viene */
+function durationOf(card: Omit<PackageAlert, "at" | "durationMs">, durationMs: number) {
+    if (card.map) return Math.max(durationMs, MAP_MS);
+    if (card.camera === "door") return Math.max(durationMs, DOOR_CAMERA_MS);
+    if (card.camera === "near") return Math.max(durationMs, NEAR_CAMERA_MS);
+    return card.interactive ? durationMs + 4000 : durationMs;
+}
+
 /**
  * Muestra la tarjeta de un paquete en el centro de la pantalla. false si no se puede (fuera de la
  * app de escritorio). `test`: la de la prueba de Configuración (lo dice la tarjeta y sus botones
- * no cambian nada).
+ * no cambian nada). La de «ya está cerca» o «en tu puerta» lleva la cámara de la entrada si está
+ * activada y tiene sus datos (`camera`: con la cámara aunque esté apagada, para probarla); la de «ya
+ * está cerca» de Mercado Libre, el mapa del repartidor si hay sesión (`map`: igual, para probarlo).
  */
-export function showPackageAlert(card: Omit<PackageAlert, "at" | "durationMs">, test = false): boolean {
+export function showPackageAlert(card: Omit<PackageAlert, "at" | "durationMs">, test = false, opts: { camera?: boolean; map?: boolean } = {}): boolean {
     const api = window.dockApi?.alert;
     if (!api) return false;
-    const { durationMs, hour } = usePackagesStore.getState().settings;
+    const { durationMs, hour, camera: cameraOn, map: mapOn } = usePackagesStore.getState().settings;
+    const camera = (opts.camera ?? cameraOn) && cameraReady() ? cameraFor(card.variant, card.pkg.door) : undefined;
+    // La página de su compra, si el paquete ya la tiene: el mapa va directo a ella
+    const url = test ? null : (usePackagesStore.getState().packages.find((p) => p.id === card.pkg.id)?.url ?? null);
+    const map = (opts.map ?? mapOn) && mapReady() ? mapFor(card, test, url) : undefined;
+    // Con la cámara o el mapa, con su botón de cerrar
+    const withCamera = { ...card, camera, map, interactive: card.interactive || !!camera || !!map };
     const alert: PackageAlert = {
-        ...card,
+        ...withCamera,
         at: Date.now(),
-        // Con botones, un poco más de tiempo para pulsarlos
-        durationMs: card.interactive ? durationMs + 4000 : durationMs,
+        durationMs: durationOf(withCamera, durationMs),
         snoozeLabel: snoozeLabel(hour),
         test,
     };
@@ -110,16 +127,23 @@ export function noteLatePackage(n: DockNotification) {
     if (event) applyChat(event);
 }
 
-/** «Ver detalles»: tus compras en la página de la tienda */
+/** «Ver detalles»: la página de su compra (si ya la tiene, de tu lista de Mercado Libre) o tus compras en la tienda */
 export function openPackageOrders(id: string) {
     const pkg = usePackagesStore.getState().packages.find((p) => p.id === id);
-    const url = pkg ? ordersUrl(pkg.store, pkg.domain) : null;
+    const url = pkg ? (pkg.url ?? ordersUrl(pkg.store, pkg.domain)) : null;
     if (url) void window.dockApi?.openLink?.(url);
 }
 
 export function usePackageAlerts() {
     const packages = usePackagesStore((s) => s.packages);
     const settings = usePackagesStore((s) => s.settings);
+
+    // Si la cámara de la entrada tiene sus datos y si hay sesión de Mercado Libre: las tarjetas lo preguntan sin esperar
+    useEffect(() => {
+        void refreshCamera();
+        void refreshSession();
+        return window.dockApi?.mercadolibre?.onSession(noteSession);
+    }, []);
 
     // Cada minuto (y al llegar un correo o cambiar los ajustes)
     useEffect(() => {

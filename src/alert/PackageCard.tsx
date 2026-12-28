@@ -1,17 +1,22 @@
-import { createElement, type CSSProperties, type ReactNode } from "react";
-import { BellRing, Clock3, House, Info, KeyRound, MapPin, Package, ShoppingBag, TriangleAlert, Truck, type LucideIcon } from "lucide-react";
+import { createElement, useCallback, useState, type CSSProperties, type ReactNode } from "react";
+import { BellRing, Clock3, House, Info, KeyRound, MapPin, Package, ShoppingBag, TriangleAlert, Truck, X, type LucideIcon } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { productIcon } from "@/lib/package-icons";
 import { arrivalText } from "@/lib/package-email";
 import { PACKAGE_TONES, dayChip, isActive, pillName, shortName, statusText, toneOf, type PackageAlert, type PackageCardData } from "@/lib/packages";
 import { formatTime, isoDate, shortDate } from "@/lib/subscriptions";
+import { CameraView } from "./CameraView";
+import { DeliveryMap } from "./DeliveryMap";
 
 // Las tarjetas de tus paquetes, en la ventana del centro (AlertApp), con el cuerpo de las del banco
 // y las suscripciones. El color va por el estado, no por la tienda (diseño: artefacto «Tarjetas de
 // paquetería»):
 //   transit   en camino (azul): en qué paso va y cuándo llega; la barra se llena al entrar
 //   today     llega hoy (naranja): el horario en grande; cae de golpe con un halo
-//   near      ya está cerca (morado): las paradas que faltan; el camión avanza (y «está en tu puerta»)
+//   near      ya está cerca (morado): las paradas que faltan; el camión avanza (y «está en tu puerta»).
+//             Con la cámara de la entrada (CameraView): debajo de la ruta y, en tu puerta, grande arriba.
+//             Con el mapa del repartidor (DeliveryMap, de Mercado Libre): arriba, y la cámara en chico
+//             junto al producto
 //   delivered entregado (verde): quién lo recibió; la palomita se dibuja
 //   problem   no se pudo entregar, retraso, cancelación (rojo): se sacude; con «Ver detalles»
 //   summary   varios a la vez (oscura): una fila por paquete
@@ -76,7 +81,7 @@ export function PackageCard({ alert, tucked, onAction }: { alert: PackageAlert; 
                 {variant === "summary" && <Summary alert={alert} today={today} />}
                 {variant === "transit" && <Transit alert={alert} today={today} tone={tone!} />}
                 {variant === "today" && <Today alert={alert} tone={tone!} />}
-                {variant === "near" && <Near alert={alert} tone={tone!} />}
+                {variant === "near" && <Near alert={alert} tone={tone!} tucked={tucked} onAction={onAction} />}
                 {variant === "delivered" && <Delivered alert={alert} tone={tone!} />}
                 {variant === "problem" && <Problem alert={alert} today={today} tone={tone!} onAction={onAction} />}
 
@@ -106,6 +111,21 @@ function Tile({ icon, color, children }: { icon?: LucideIcon; color: string; chi
 
 function Chip({ children, className = "bg-white/20" }: { children: ReactNode; className?: string }) {
     return <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${className}`}>{children}</span>;
+}
+
+/** Cerrar la tarjeta (en la del mapa: la cámara va en chico y su botón no cabría) */
+function CloseButton({ onClose }: { onClose: () => void }) {
+    return (
+        <button
+            type="button"
+            data-interactive
+            onClick={onClose}
+            aria-label="Cerrar la tarjeta"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/18 text-white ring-1 ring-white/20 transition-[background-color,transform] hover:bg-white/28 active:scale-95"
+        >
+            <X className="size-4" strokeWidth={2.4} />
+        </button>
+    );
 }
 
 function Header({ alert, title, subtitle, tile, chip }: { alert: PackageAlert; title: string; subtitle: string; tile: ReactNode; chip: ReactNode }) {
@@ -377,22 +397,34 @@ const routeStops = (minutes: number | null) => (minutes === null ? 1 : minutes <
 const windowLine = (w: NonNullable<PackageCardData["window"]>) =>
     w.from ? `Llega entre las ${formatTime(w.from)} y las ${formatTime(w.to)}` : `Llega antes de las ${formatTime(w.to)}`;
 
-function Near({ alert, tone }: { alert: PackageAlert; tone: Tone }) {
+function Near({ alert, tone, tucked, onAction }: { alert: PackageAlert; tone: Tone; tucked: boolean; onAction: (action: PackageCardAction) => void }) {
     const { pkg } = alert;
     const door = pkg.door === true;
+    const close = alert.interactive ? () => onAction("dismiss") : undefined;
+    // Si el mapa no sale, la tarjeta sigue sin él (en las de prueba se queda, con el porqué)
+    const [mapGone, setMapGone] = useState(false);
+    const dropMap = useCallback(() => setMapGone(true), []);
+    if (alert.camera === "door") return <Door alert={alert} tone={tone} onClose={close} />;
+    const map = door || mapGone ? undefined : alert.map;
     const stops = pkg.stops === null ? null : Math.max(0, pkg.stops);
-    const close = stops === 0 || (stops === null && pkg.minutes === null);
+    const almost = stops === 0 || (stops === null && pkg.minutes === null);
     return (
         <>
+            {map && <DeliveryMap map={map} test={!!alert.test} active={!tucked} color={tone.color} onGone={dropMap} className="-mx-5 -mt-5 mb-4" />}
             <Header
                 alert={alert}
                 title={shipper(pkg)}
                 subtitle={`${door ? "En tu puerta" : "En reparto"} · ${time(pkg.updatedAt)}`}
                 tile={<Tile icon={Truck} color={tone.color} />}
-                chip={<Chip>{door ? "Llegó" : "Cerca"}</Chip>}
+                chip={
+                    <>
+                        <Chip>{door ? "Llegó" : "Cerca"}</Chip>
+                        {map && close && <CloseButton onClose={close} />}
+                    </>
+                }
             />
             <div className="mt-[22px]">
-                <p className="text-[13px] font-medium text-white/82">{door ? "¡Ya llegó el repartidor!" : close ? "Tu paquete ya casi llega" : "Tu paquete está a"}</p>
+                <p className="text-[13px] font-medium text-white/82">{door ? "¡Ya llegó el repartidor!" : almost ? "Tu paquete ya casi llega" : "Tu paquete está a"}</p>
                 <p className="mt-1.5 flex items-baseline gap-2 leading-[1.05]">
                     {door ? (
                         <span className="text-[26px] font-semibold">Está en tu puerta</span>
@@ -421,7 +453,41 @@ function Near({ alert, tone }: { alert: PackageAlert; tone: Tone }) {
                 )}
             </div>
             <Route stops={door ? 0 : stops ?? routeStops(pkg.minutes)} color={tone.color} arrived={door} />
-            <Detail icon={productIcon(pkg.product)} title={shortName(pkg.product, 34)} subtitle={joinDot(`Comprado en ${pkg.storeName}`, guide(pkg))} className="mt-4" />
+            {map && alert.camera === "near" ? (
+                // Con el mapa arriba: la cámara en chico, al lado del producto
+                <div className="mt-4 flex gap-3">
+                    <CameraView view="near" compact className="w-[150px] shrink-0" />
+                    <div className="flex min-w-0 flex-1 flex-col justify-center rounded-[18px] bg-white/12 px-3 py-2 ring-1 ring-white/10">
+                        <p className="line-clamp-2 text-[14px] font-semibold leading-[1.2]">{shortName(pkg.product, 40)}</p>
+                        <p className="mt-1 truncate text-[11px] text-white/75">{joinDot(pkg.storeName, guide(pkg))}</p>
+                    </div>
+                </div>
+            ) : (
+                <>
+                    {alert.camera === "near" && <CameraView view="near" onClose={close} className="mt-4" />}
+                    <Detail icon={productIcon(pkg.product)} title={shortName(pkg.product, 34)} subtitle={joinDot(`Comprado en ${pkg.storeName}`, guide(pkg))} className="mt-4" />
+                </>
+            )}
+            {pkg.deliveryKey && <DeliveryKey word={pkg.deliveryKey} tone={tone} />}
+        </>
+    );
+}
+
+/** En tu puerta, con la cámara: lo primero es ver quién llegó (de lado a lado, arriba) */
+function Door({ alert, tone, onClose }: { alert: PackageAlert; tone: Tone; onClose?: () => void }) {
+    const { pkg } = alert;
+    return (
+        <>
+            <CameraView view="door" onClose={onClose} className="-mx-5 -mt-5 mb-4" />
+            <Header
+                alert={alert}
+                title={shipper(pkg)}
+                subtitle={`En tu puerta · ${time(pkg.updatedAt)}`}
+                tile={<Tile icon={House} color={tone.color} />}
+                chip={<Chip>Llegó</Chip>}
+            />
+            <p className="mt-4 text-[26px] font-semibold leading-[1.1]">¡Ya llegó el repartidor!</p>
+            <Detail icon={productIcon(pkg.product)} title={shortName(pkg.product, 34)} subtitle={joinDot(`Comprado en ${pkg.storeName}`, guide(pkg))} className="mt-3" />
             {pkg.deliveryKey && <DeliveryKey word={pkg.deliveryKey} tone={tone} />}
         </>
     );
@@ -611,8 +677,9 @@ export function PackagePill({ alert, snoozed }: { alert: PackageAlert; snoozed: 
     const tone = alert.variant === "summary" ? toneOf(alert.pkg, today) : PACKAGE_TONES[alert.variant];
     return (
         <motion.div
-            className={`absolute left-1/2 top-6 flex -translate-x-1/2 items-center gap-2.5 rounded-full text-[#fafafa] ring-1 ring-white/10 select-none ${snoozed ? "w-max max-w-[300px] py-2 pl-2 pr-4" : "w-[260px] px-3.5 py-2.5"}`}
-            style={{ background: "rgba(24,24,29,.92)", boxShadow: "0 10px 30px -10px rgba(0,0,0,.8)" }}
+            className={`absolute left-1/2 flex -translate-x-1/2 items-center gap-2.5 rounded-full text-[#fafafa] ring-1 ring-white/10 select-none ${snoozed ? "w-max max-w-[300px] py-2 pl-2 pr-4" : "w-[260px] px-3.5 py-2.5"}`}
+            // Respecto al centro, donde termina la tarjeta al recogerse (la ventana de las de la cámara es más alta)
+            style={{ top: "calc(50% - 236px)", background: "rgba(24,24,29,.92)", boxShadow: "0 10px 30px -10px rgba(0,0,0,.8)" }}
             initial={{ opacity: 0, scale: 0.6, y: -6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}

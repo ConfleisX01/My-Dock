@@ -21,6 +21,7 @@ mod accent;
 mod alert;
 mod apps;
 mod calendar;
+mod camera;
 mod click_through;
 mod clipboard;
 mod deck;
@@ -33,6 +34,7 @@ mod http_shortcuts;
 mod hue;
 mod keys;
 mod media;
+mod mercadolibre;
 mod multipart;
 mod notifications;
 mod open_with;
@@ -1292,6 +1294,18 @@ pub fn run() {
             alert::alert_show,
             alert::alert_next,
             alert::alert_action,
+            camera::camera_config,
+            camera::camera_save,
+            camera::camera_clear,
+            camera::camera_snapshot,
+            mercadolibre::ml_session,
+            mercadolibre::ml_login,
+            mercadolibre::ml_logout,
+            mercadolibre::ml_remember,
+            mercadolibre::ml_map_open,
+            mercadolibre::ml_map_move,
+            mercadolibre::ml_map_close,
+            mercadolibre::ml_purchases,
             open_app,
             open_settings,
             register_helper_identity,
@@ -1420,6 +1434,10 @@ pub fn run() {
             app.manage(share);
             app.manage(deck);
             app.manage(alert::Alerts::default());
+            app.manage(camera::Camera::new(paths::data_file(&app_data, "camera.json")));
+            // Tu sesión de Mercado Libre, en un perfil de WebView2 aparte (no el de las ventanas del dock)
+            let ml_profile = app.path().app_local_data_dir()?.join("mercadolibre");
+            app.manage(mercadolibre::MercadoLibre::new(paths::data_file(&app_data, "mercadolibre.json"), ml_profile));
             app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             app.manage(Arc::new(Shortcuts::new(on_shortcut)));
             // Las carpetas de siempre, con el nombre con que las enseña el Explorador
@@ -1480,6 +1498,9 @@ pub fn run() {
             if let RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } = &event {
                 if let Some(apps) = app.try_state::<Arc<Apps>>() {
                     apps.forget_watch(label);
+                }
+                if mercadolibre::is_ours(label) {
+                    mercadolibre::forget(app, label);
                 }
                 if alert::is_alert(label) {
                     alert::forget(app, label);
