@@ -273,6 +273,10 @@ declare global {
                 /** En el dock: la barra pidió abrir la configuración */
                 onOpenPanel: (callback: (section: string | null) => void) => () => void;
             };
+            /** Widgets del escritorio en el monitor principal (solo Tauri): crea, mueve o cierra su ventana */
+            desktopWidgets?: {
+                set: (enabled: boolean, corner: "right" | "left") => Promise<void>;
+            };
             /** Modo juego: detecta cuándo empiezas y terminas de jugar (solo Tauri) */
             gameMode?: {
                 get: () => Promise<GameModeState>;

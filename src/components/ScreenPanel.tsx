@@ -9,6 +9,7 @@ import { BarSection } from "@/components/sections/BarSection";
 import { CalendarSection } from "@/components/sections/CalendarSection";
 import { ClipboardSection } from "@/components/sections/ClipboardSection";
 import { CloudSection } from "@/components/sections/CloudSection";
+import { DesktopWidgetsSection } from "@/components/sections/DesktopWidgetsSection";
 import { DisplaySection } from "@/components/sections/DisplaySection";
 import { ExpensesSection } from "@/components/sections/ExpensesSection";
 import { FocusSection } from "@/components/sections/FocusSection";
@@ -42,6 +43,7 @@ const PAGES: Record<ScreenSection, ComponentType> = {
     expenses: ExpensesSection,
     focus: FocusSection,
     activities: ActivitiesSection,
+    desktop: DesktopWidgetsSection,
     weather: WeatherSection,
     calendar: CalendarSection,
     clipboard: ClipboardSection,

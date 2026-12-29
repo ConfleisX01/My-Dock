@@ -13,8 +13,9 @@
 //! desarrollo (single_instance.rs), inicio con Windows, color de acento (accent.rs), calendarios
 //! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
 //! monitor del dock (display.rs), la capa de la ventana (window_layer.rs), el lanzador de juegos
-//! (games.rs), la luz Hue (hue.rs) y la tarjeta del centro de la pantalla para los movimientos
-//! del banco y los cobros de las suscripciones (alert.rs). Toda la API del dock que usa la UI está portada
+//! (games.rs), la luz Hue (hue.rs), la tarjeta del centro de la pantalla para los movimientos
+//! del banco y los cobros de las suscripciones (alert.rs) y los widgets del escritorio
+//! (desktop_widgets.rs). Toda la API del dock que usa la UI está portada
 //! (src/lib/tauri-bridge.ts).
 
 mod accent;
@@ -25,6 +26,7 @@ mod camera;
 mod click_through;
 mod clipboard;
 mod deck;
+mod desktop_widgets;
 mod display;
 mod expenses;
 mod game_mode;
@@ -62,6 +64,7 @@ use apps::Apps;
 use click_through::{HitRegions, Rect};
 use clipboard::Clipboard;
 use deck::Deck;
+use desktop_widgets::DesktopWidgets;
 use display::Display;
 use games::Games;
 use helper::Helper;
@@ -95,6 +98,18 @@ const DOCK: &str = "dock";
 /// Ventana que tenía el foco antes de que el dock lo pidiera, para devolvérselo (como HWND en entero)
 #[derive(Default)]
 struct PreviousForeground(Mutex<Option<isize>>);
+
+/// Las ventanas con la UI del dock: el dock, la barra de tareas, las tarjetas del centro y los
+/// widgets del escritorio. Las de Mercado Libre (mercadolibre.rs) cargan páginas de fuera y no
+/// pueden leer los ajustes, las imágenes compartidas ni las portadas (los protocolos propios se
+/// registran para todas las ventanas de la app)
+fn own_view(label: &str) -> bool {
+    label == DOCK || label == desktop_widgets::LABEL || taskbar::is_bar(label) || alert::is_alert(label)
+}
+
+fn forbidden() -> Response<Vec<u8>> {
+    Response::builder().status(403).body(Vec::new()).unwrap()
+}
 
 // --- Store -----------------------------------------------------------------------------------
 
@@ -1017,6 +1032,14 @@ fn dock_open_panel(app: AppHandle, section: Option<String>) {
     let _ = app.emit_to(DOCK, "dock:open-panel", section);
 }
 
+/// Los widgets del escritorio (desktop_widgets.rs): encendidos en una esquina ("right" o "left")
+/// o apagados. Asíncrono: puede crear o cerrar su ventana, y eso no se hace desde el hilo principal
+#[tauri::command]
+async fn widgets_set(app: AppHandle, enabled: bool, corner: String) {
+    let corner = enabled.then(|| desktop_widgets::Corner::parse(&corner));
+    app.state::<Arc<DesktopWidgets>>().set(corner);
+}
+
 // --- Atajos globales ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -1238,18 +1261,28 @@ pub fn run() {
         .manage(PreviousForeground::default())
         // Leer la portada del disco fuera del hilo principal
         .register_asynchronous_uri_scheme_protocol(games::COVER_SCHEME, |ctx, request, responder| {
+            if !own_view(ctx.webview_label()) {
+                return responder.respond(forbidden());
+            }
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
             std::thread::spawn(move || responder.respond(cover_response(&app, &path)));
         })
         // Miniaturas de las imágenes compartidas con el teléfono (decodificarlas lleva su tiempo)
         .register_asynchronous_uri_scheme_protocol(share::SCHEME, |ctx, request, responder| {
+            if !own_view(ctx.webview_label()) {
+                return responder.respond(forbidden());
+            }
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
             std::thread::spawn(move || responder.respond(share_preview_response(&app, &path)));
         })
         // La UI lee los ajustes con un XHR síncrono a http://dockstore.localhost/ antes de arrancar
         .register_uri_scheme_protocol("dockstore", |ctx, _request| {
+            if !own_view(ctx.webview_label()) {
+                eprintln!("[store] {} no es una ventana del dock: no lee los ajustes", ctx.webview_label());
+                return forbidden();
+            }
             let body = ctx
                 .app_handle()
                 .try_state::<Arc<Store>>()
@@ -1359,6 +1392,7 @@ pub fn run() {
             system_battery,
             apps_windows_pins,
             dock_open_panel,
+            widgets_set,
             games_list,
             games_launch,
             game_mode_get,
@@ -1395,7 +1429,10 @@ pub fn run() {
             let game_mode = game_mode::start(&helper, Arc::clone(&games), move |state| {
                 let _ = handle.emit_to(DOCK, "dock:game-mode", state);
             });
+            // Su ventana la crea el dock al cargar sus ajustes (widgets_set)
+            let desktop_widgets = desktop_widgets::start(app.handle().clone(), &helper);
             helper.start();
+            app.manage(desktop_widgets);
             app.manage(helper);
             app.manage(media);
             app.manage(notifications);
@@ -1504,6 +1541,14 @@ pub fn run() {
                 }
                 if alert::is_alert(label) {
                     alert::forget(app, label);
+                    if let Some(regions) = app.try_state::<Arc<HitRegions>>() {
+                        regions.forget(label);
+                    }
+                }
+                if label == desktop_widgets::LABEL {
+                    if let Some(widgets) = app.try_state::<Arc<DesktopWidgets>>() {
+                        widgets.closed();
+                    }
                     if let Some(regions) = app.try_state::<Arc<HitRegions>>() {
                         regions.forget(label);
                     }

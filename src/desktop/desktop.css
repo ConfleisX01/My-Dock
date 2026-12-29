@@ -1,0 +1,865 @@
+/*
+ * Widgets del escritorio (DesktopApp): el diseño del artefacto «Widget de paquetes del Dock», a
+ * tamaño real. Sin desenfoque detrás: una ventana transparente no puede desenfocar el fondo de
+ * pantalla, así que el cristal es algo más oscuro (se elige en Configuración) y lleva un brillo
+ * arriba. Las animaciones que se repiten (el punto que late) se paran solas: la ventana se queda
+ * siempre a la vista y no debe tener nada moviéndose sin motivo.
+ */
+
+.dw {
+  --dw-glass: 0.6;
+  width: 100vw;
+  max-height: 100vh;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-family: "Inter Variable", "Segoe UI", sans-serif;
+  color: #ffffff;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.dw-tiles {
+  display: flex;
+  gap: 16px;
+}
+
+.dw-right .dw-tiles {
+  justify-content: flex-end;
+}
+
+.dw-glass {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 42%),
+    rgba(16, 16, 24, var(--dw-glass));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+/* --- Cuadro (168 × 168) --------------------------------------------------------------------- */
+
+.dw-tile {
+  width: 168px;
+  height: 168px;
+  flex-shrink: 0;
+  padding: 14px;
+  border-radius: 30px;
+  box-shadow: 0 24px 60px -26px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  color: #ffffff;
+  cursor: pointer;
+  transition: filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.dw-tile:hover {
+  filter: brightness(1.12);
+}
+
+/* Con el ratón fuera de los cuadros la ventana lo deja pasar: puede no enterarse de que salió */
+.dw-outside .dw-tile:hover {
+  filter: none;
+}
+
+.dw-tile[aria-expanded="true"] {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75), 0 24px 60px -26px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.dw-tile:focus-visible,
+.dw-featured:focus-visible,
+.dw-row:focus-visible {
+  outline: 2px solid rgba(196, 181, 253, 0.85);
+  outline-offset: 3px;
+}
+
+.dw-tile-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.dw-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.dw-corner {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.62);
+  padding-top: 2px;
+  max-width: 96px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-tile-mid {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dw-big {
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-label,
+.dw-product {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dw-tile-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dw-product {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.dw-bar {
+  position: relative;
+  height: 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.dw-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+}
+
+.dw-segs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.dw-segs > span {
+  height: 4px;
+  border-radius: 4px;
+}
+
+/* --- Detalle (352 de ancho) ----------------------------------------------------------------- */
+
+.dw-panel {
+  width: 352px;
+  max-height: calc(100vh - 256px);
+  overflow-y: auto;
+  /* Solo si no cabe (una pantalla escalada): se desplaza con la rueda, sin barra en el cristal */
+  scrollbar-width: none;
+  padding: 14px;
+  border-radius: 30px;
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transform-origin: top center;
+}
+
+.dw-right .dw-panel {
+  align-self: flex-end;
+}
+
+.dw-pop {
+  animation: dw-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@keyframes dw-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dw-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px 0;
+}
+
+.dw-head-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.dw-head h2 {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-chip {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.dw-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+/* Late unas veces al abrir el detalle o al cambiar el estado, y se para */
+.dw-live {
+  animation: dw-pulse 2.4s ease-in-out 4;
+}
+
+@keyframes dw-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.dw-empty {
+  margin: 0;
+  padding: 4px 4px 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.dw-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.dw-foot .dw-dot {
+  width: 6px;
+  height: 6px;
+  background: #86efac;
+}
+
+.dw-foot > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Paquetes: el destacado */
+
+.dw-featured {
+  width: 100%;
+  padding: 14px 14px 12px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  color: #ffffff;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.dw-featured:hover {
+  filter: brightness(1.08);
+}
+
+.dw-outside .dw-featured:hover,
+.dw-outside .dw-row:hover {
+  filter: none;
+  background-color: transparent;
+}
+
+.dw-f-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dw-f-top > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-f-ago {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.dw-f-mid {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.dw-f-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.dw-f-product {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-f-source {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-f-big {
+  flex-shrink: 0;
+  max-width: 132px;
+  text-align: right;
+  line-height: 1;
+}
+
+.dw-f-big > span:first-child {
+  display: block;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-f-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-track {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.dw-track-line {
+  position: relative;
+  height: 18px;
+  display: flex;
+  align-items: center;
+}
+
+.dw-track-rail,
+.dw-track-fill {
+  position: absolute;
+  left: 6px;
+  height: 3px;
+  border-radius: 3px;
+}
+
+.dw-track-rail {
+  right: 6px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.dw-track-dots {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+}
+
+.dw-track-dots > span {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+
+.dw-track-dots > span.on {
+  border: none;
+}
+
+.dw-track-badge {
+  position: absolute;
+  top: -3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.dw-truck {
+  animation: dw-truck 1.2s ease-out both;
+}
+
+@keyframes dw-truck {
+  from {
+    transform: translateX(-14px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.dw-track-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.dw-track-labels > .now {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.dw-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(10, 6, 24, 0.32);
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.dw-key > span:nth-child(2) {
+  flex: 1;
+}
+
+.dw-key-word {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+}
+
+/* Paquetes: la lista */
+
+.dw-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dw-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px;
+  min-height: 52px;
+  border-radius: 14px;
+  text-align: left;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.dw-row:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.dw-row-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.dw-row-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.dw-row-text > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-row-text > span:first-child {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dw-row-text > span:last-child {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.dw-row-status {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.dw-row-status > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.dw-more {
+  align-self: flex-start;
+  margin: -4px 4px 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+.dw-more:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Finanzas */
+
+.dw-money {
+  padding: 14px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.dw-money-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dw-money-top > span:first-child {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dw-money-top > span:last-child,
+.dw-money-left {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.dw-money-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.dw-money-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 6px;
+}
+
+.dw-money-left {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.dw-money-left > span:last-child {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.dw-days {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 36px;
+  padding-top: 4px;
+}
+
+.dw-days > span {
+  flex: 1;
+  min-width: 0;
+  border-radius: 2px;
+}
+
+.dw-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+}
+
+.dw-axis > span:nth-child(2) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.dw-sep {
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.dw-caption {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.dw-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dw-avatar,
+.dw-cat {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+
+.dw-avatar {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dw-two {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.dw-two > span,
+.dw-amount > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-two > span:first-child,
+.dw-amount > span:first-child {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dw-two > span:last-child,
+.dw-amount > span:last-child {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.dw-amount {
+  flex-shrink: 0;
+  text-align: right;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-note {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.dw-budget {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dw-budget-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.dw-budget-top > span:first-child {
+  min-width: 0;
+  color: rgba(255, 255, 255, 0.86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-budget-top > span:last-child {
+  flex-shrink: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-budget .dw-bar {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.dw-budget-note {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dw-moves {
+  list-style: none;
+  margin: 0;
+  padding: 10px 4px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dw-moves > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.dw-moves > li > span:first-child {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.dw-moves > li > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-moves > li > span:last-child {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-pop,
+  .dw-live,
+  .dw-truck {
+    animation: none;
+  }
+
+  .dw-tile,
+  .dw-featured,
+  .dw-row {
+    transition: none;
+  }
+}

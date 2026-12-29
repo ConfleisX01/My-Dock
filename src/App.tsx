@@ -10,6 +10,7 @@ import { useSubscriptionReminders } from "@/hooks/useSubscriptionReminders";
 import { usePackageAlerts } from "@/hooks/usePackageAlerts";
 import { useMercadoLibreLinks } from "@/hooks/useMercadoLibreLinks";
 import { useExpenses } from "@/hooks/useExpenses";
+import { useDesktopWidgets } from "@/hooks/useDesktopWidgets";
 import { useAppInbox } from "@/hooks/useAppInbox";
 import { useCloudInbox } from "@/hooks/useCloudInbox";
 import { useCloudSync } from "@/hooks/useCloudSync";
@@ -30,7 +31,7 @@ import { useSystemAccent } from "@/hooks/useSystemAccent";
 import { useThemeVars } from "@/hooks/useThemeVars";
 import { PILL_COMPONENTS } from "@/widgets/registry";
 import type { PillZone } from "@/widgets/pill-layout";
-import { useSettingsStore } from "@/stores/settings.store";
+import { pillOnDesktop, useSettingsStore } from "@/stores/settings.store";
 import { resolveScreenSection, useScreenPanelStore } from "@/stores/screen-panel.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import { useTaskbar } from "@/hooks/useTaskbar";
@@ -39,11 +40,15 @@ import { ScreenPanel } from "./components/ScreenPanel";
 import { IslandBoundary } from "./components/IslandBoundary";
 import { AppBar } from "./widgets/taskbar/AppBar";
 
-/** Píldoras visibles de una zona, en el orden elegido en Configuración › Píldoras. */
+/**
+ * Píldoras visibles de una zona, en el orden elegido en Configuración › Píldoras. Las de Paquetes
+ * y Gastos no, mientras su widget está en el escritorio y las sustituye.
+ */
 function PillZoneList({ zone }: { zone: PillZone }) {
   const layout = useSettingsStore((s) => s.pillLayout);
+  const desktop = useSettingsStore((s) => s.desktopWidgets);
   return layout
-    .filter((p) => p.zone === zone && p.visible && PILL_COMPONENTS[p.id])
+    .filter((p) => p.zone === zone && p.visible && PILL_COMPONENTS[p.id] && !pillOnDesktop(desktop, p.id))
     .map(({ id }) => {
       const Widget = PILL_COMPONENTS[id];
       return <IslandBoundary key={id} name={id}><Widget /></IslandBoundary>;
@@ -112,6 +117,7 @@ function App() {
   usePackageAlerts();
   useMercadoLibreLinks();
   useExpenses();
+  useDesktopWidgets();
   useAppInbox();
   useCloudInbox();
   useCloudSync();

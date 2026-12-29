@@ -27,17 +27,18 @@ type Game = Awaited<ReturnType<DockApi["getGames"]>>[number];
 const isTauri = "__TAURI_INTERNALS__" in window;
 
 /**
- * Qué ventana es esta: el dock, la barra de tareas (src-tauri/src/taskbar.rs) o la tarjeta del
- * centro de la pantalla (src-tauri/src/alert.rs). Todas cargan la misma página; main.tsx monta
- * una cosa u otra.
+ * Qué ventana es esta: el dock, la barra de tareas (src-tauri/src/taskbar.rs), la tarjeta del
+ * centro de la pantalla (src-tauri/src/alert.rs) o los widgets del escritorio
+ * (src-tauri/src/desktop_widgets.rs). Todas cargan la misma página; main.tsx monta una cosa u otra.
  */
-export function currentView(): "dock" | "taskbar" | "alert" {
+export function currentView(): "dock" | "taskbar" | "alert" | "widgets" {
     const label = currentLabel();
     if (label.startsWith("alert-")) return "alert";
+    if (label === "widgets") return "widgets";
     return label === "taskbar" || label.startsWith("taskbar-") ? "taskbar" : "dock";
 }
 
-/** Etiqueta de esta ventana: "dock", "taskbar" (la barra principal), "taskbar-<monitor>" o "alert-<n>" */
+/** Etiqueta de esta ventana: "dock", "taskbar" (la barra principal), "taskbar-<monitor>", "alert-<n>" o "widgets" */
 export function currentLabel(): string {
     if (!isTauri) return "dock";
     const internals = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__;
@@ -401,6 +402,11 @@ function install() {
             reorderPins: (ids) => void emitTo("dock", "dock:pins-order", ids),
             onReorderPins: (callback) => subscribe("dock:pins-order", callback),
             onOpenPanel: (callback) => subscribe("dock:open-panel", callback),
+        },
+
+        // Widgets del escritorio (src-tauri/src/desktop_widgets.rs): su ventana la crea el dock
+        desktopWidgets: {
+            set: (enabled, corner) => invoke("widgets_set", { enabled: Boolean(enabled), corner: corner === "left" ? "left" : "right" }),
         },
 
         gameMode: {

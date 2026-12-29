@@ -20,6 +20,13 @@
 //! todo, también de lo que va siempre encima. Cuando el escritorio pasa al frente, la ventana se
 //! vuelve a subir a mano por encima de él (y, si Windows llegó a minimizarla, se restaura). Ir
 //! siempre encima no basta: tao no hace nada si cree que ya lo está.
+//!
+//! Los widgets del escritorio (desktop_widgets.rs) van al revés (`Mode::Desktop`): abajo, sobre el
+//! fondo de pantalla y debajo de todas las ventanas, como si fueran parte del escritorio. Con
+//! "Mostrar escritorio" se suben encima de él, como el dock, y vuelven abajo en cuanto se activa
+//! otra ventana. No se usa HWND_BOTTOM: con un fondo de pantalla animado o en presentación, el
+//! escritorio tiene más de una ventana y la de más abajo puede no ser la que se ve; en vez de eso
+//! se colocan detrás de la última ventana que se dibuja antes del fondo.
 
 use crate::display::Rect;
 use crate::helper::Helper;
@@ -29,10 +36,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use tauri::WebviewWindow;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_HWNDPREV, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongW, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos, ShowWindow, WS_EX_TOPMOST,
+    GW_HWNDNEXT, GW_HWNDPREV, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
+    IsWindowVisible, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos, ShowWindow, WS_EX_TOPMOST,
 };
 
 /// El escritorio: activo, la ventana vuelve a subirse por encima de él (ver arriba)
@@ -47,6 +55,10 @@ const REASSERT_AFTER: [Duration; 2] = [Duration::from_millis(150), Duration::fro
 
 /// Ventanas que se miran por encima de la propia para saber si el escritorio la tapa
 const MAX_ABOVE: usize = 64;
+
+/// Lo mismo para los widgets del escritorio, que están abajo: por encima (y por debajo) tienen
+/// todas las ventanas, también las ocultas, que son la mayoría
+const MAX_WINDOWS: usize = 2048;
 
 /// Interfaz pasajera del sistema (Alt+Tab, vista de tareas, menú Inicio, búsqueda...): no cambia
 /// nada, para que el dock no parpadee mientras cambias de ventana
@@ -119,6 +131,8 @@ enum Decision {
     Front,
     /// El escritorio pasó al frente (este hwnd): subirse encima de él, aunque ya se fuera siempre encima
     AboveDesktop(isize),
+    /// Abajo, sobre el fondo de pantalla (los widgets del escritorio)
+    Bottom,
     /// Nada que cambiar (o estado de paso: llegará otro evento enseguida)
     Keep,
 }
@@ -130,6 +144,8 @@ pub enum Mode {
     Islands,
     /// La barra de tareas: solo detrás de una ventana en pantalla completa que la tape
     Fullscreen,
+    /// Los widgets del escritorio: debajo de todas las ventanas, sobre el fondo de pantalla
+    Desktop,
 }
 
 #[derive(Default)]
@@ -141,6 +157,9 @@ struct State {
     /// Escritorio por encima del que ya se subió mientras sigue activo (los cambios de las islas
     /// no lo repiten)
     above_desktop: Option<isize>,
+    /// Solo `Mode::Desktop`: None recién creada (aún sin bajar), Some(true) abajo, Some(false)
+    /// subida con el escritorio (o puede estarlo)
+    lowered: Option<bool>,
 }
 
 fn is_desktop(fg: &Foreground) -> bool {
@@ -150,6 +169,9 @@ fn is_desktop(fg: &Foreground) -> bool {
 fn decide(state: &State, own_pid: u32, mode: Mode) -> Decision {
     if let Some(desktop) = state.foreground.as_ref().filter(|fg| is_desktop(fg)) {
         return if state.above_desktop == Some(desktop.hwnd) { Decision::Keep } else { Decision::AboveDesktop(desktop.hwnd) };
+    }
+    if mode == Mode::Desktop {
+        return decide_desktop(state, own_pid);
     }
 
     let go_behind = match &state.foreground {
@@ -162,6 +184,7 @@ fn decide(state: &State, own_pid: u32, mode: Mode) -> Decision {
         Some(fg) => match mode {
             Mode::Islands => fg.fullscreen || state.islands.iter().any(|island| intersects(&fg.rect, island)),
             Mode::Fullscreen => fg.fullscreen && state.islands.iter().any(|island| intersects(&fg.rect, island)),
+            Mode::Desktop => false,
         },
     };
 
@@ -170,6 +193,24 @@ fn decide(state: &State, own_pid: u32, mode: Mode) -> Decision {
         (true, _) => Decision::Behind(state.foreground.as_ref().map_or(0, |fg| fg.hwnd)),
         (false, Some(_)) => Decision::Front,
         (false, None) => Decision::Keep,
+    }
+}
+
+/// Los widgets del escritorio bajan en cuanto se activa otra ventana (si no lo estaban ya). Con
+/// el propio dock, la barra de tareas, nada activo o un estado de paso (Alt+Tab, el menú Inicio)
+/// no se mueven, salvo recién creados: si el escritorio los había subido, siguen encima de él
+fn decide_desktop(state: &State, own_pid: u32) -> Decision {
+    let other_window = state.foreground.as_ref().is_some_and(|fg| {
+        fg.pid != own_pid
+            && !fg.minimized
+            && !fg.cloaked
+            && !TASKBAR_CLASSES.contains(&fg.class_name.as_str())
+            && !TRANSIENT_CLASSES.contains(&fg.class_name.as_str())
+    });
+    match state.lowered {
+        Some(true) => Decision::Keep,
+        Some(false) if !other_window => Decision::Keep,
+        _ => Decision::Bottom,
     }
 }
 
@@ -212,6 +253,7 @@ impl WindowLayer {
         let mut state = self.state.lock().unwrap();
         state.behind_of = None;
         state.above_desktop = None;
+        state.lowered = None;
         self.apply(&mut state);
     }
 
@@ -267,26 +309,42 @@ impl WindowLayer {
                 state.behind_of = None;
                 let _ = window.set_always_on_top(true);
             }
+            // Explorer puede terminar de bajar el escritorio (al salir de "Mostrar escritorio") un
+            // poco después de activarse la ventana: se repite como al subir
+            Decision::Bottom => {
+                state.lowered = Some(true);
+                self.now_and_again(window, "al activarse otra ventana", lower);
+            }
+            Decision::AboveDesktop(desktop) if self.mode == Mode::Desktop => {
+                state.above_desktop = Some(desktop);
+                state.lowered = Some(false);
+                self.now_and_again(window, "al activarse el escritorio", lift);
+            }
             Decision::AboveDesktop(desktop) => {
                 state.behind_of = None;
                 state.above_desktop = Some(desktop);
                 // Por si venía de estar detrás de otra (tao apunta que vuelve a ir siempre encima);
                 // si ya lo estaba no hace nada, de ahí la subida a mano
                 let _ = window.set_always_on_top(true);
-                raise(&window, "al activarse el escritorio");
-                let epoch = self.epoch.load(Ordering::SeqCst);
-                let current = Arc::clone(&self.epoch);
-                thread::spawn(move || {
-                    for delay in REASSERT_AFTER {
-                        thread::sleep(delay);
-                        if current.load(Ordering::SeqCst) != epoch {
-                            return; // ya se decidió otra cosa
-                        }
-                        raise(&window, "de nuevo");
-                    }
-                });
+                self.now_and_again(window, "al activarse el escritorio", raise);
             }
         }
+    }
+
+    /// Ahora y otra vez tras cada `REASSERT_AFTER`, mientras no se decida otra cosa
+    fn now_and_again(&self, window: WebviewWindow, when: &'static str, action: fn(&WebviewWindow, &'static str)) {
+        action(&window, when);
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        let current = Arc::clone(&self.epoch);
+        thread::spawn(move || {
+            for delay in REASSERT_AFTER {
+                thread::sleep(delay);
+                if current.load(Ordering::SeqCst) != epoch {
+                    return; // ya se decidió otra cosa
+                }
+                action(&window, "de nuevo");
+            }
+        });
     }
 }
 
@@ -307,6 +365,113 @@ fn covered_by_desktop(hwnd: HWND) -> bool {
         current = above;
     }
     false
+}
+
+fn desktop_class(hwnd: HWND) -> bool {
+    let mut buf = [0u16; 32];
+    let len = unsafe { GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
+    DESKTOP_CLASSES.contains(&String::from_utf16_lossy(&buf[..len]).as_str())
+}
+
+fn is_topmost(hwnd: HWND) -> bool {
+    (unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32) & WS_EX_TOPMOST.0 != 0
+}
+
+/// Se dibuja: visible, sin minimizar y sin ocultar por el sistema (otro escritorio virtual, apps
+/// de la Store suspendidas)
+fn drawn(hwnd: HWND) -> bool {
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
+        return false;
+    }
+    let mut cloaked = 0u32;
+    let ok = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), size_of::<u32>() as u32) }.is_ok();
+    !(ok && cloaked != 0)
+}
+
+fn window_rect(hwnd: HWND) -> Option<Rect> {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut r) }.ok()?;
+    Some(Rect::from(r))
+}
+
+/// ¿El escritorio tapa esta ventana? ("Mostrar escritorio" lo sube por encima de todo.) Solo
+/// cuenta una ventana del escritorio que se dibuje y la pise: Explorer tiene varias WorkerW,
+/// casi todas ocultas
+fn desktop_covers(hwnd: HWND) -> bool {
+    let Some(own) = window_rect(hwnd) else { return false };
+    let mut current = hwnd;
+    for _ in 0..MAX_WINDOWS {
+        let Ok(above) = (unsafe { GetWindow(current, GW_HWNDPREV) }) else { return false };
+        if above.0.is_null() {
+            return false;
+        }
+        if drawn(above) && desktop_class(above) && window_rect(above).is_some_and(|r| intersects(&r, &own)) {
+            return true;
+        }
+        current = above;
+    }
+    false
+}
+
+/// Debajo de las ventanas que se ven y encima del escritorio: baja desde la propia ventana y se
+/// pone detrás de la última que se dibuja antes del fondo de pantalla. Lo que queda por debajo
+/// del fondo no se ve, así que no cuenta (algunas apps se mandan abajo del todo, y detrás de
+/// ellas los widgets quedarían tapados). Devuelve si tuvo que moverse
+fn place_on_desktop(hwnd: HWND) -> bool {
+    let mut lowest = None;
+    let mut current = hwnd;
+    for _ in 0..MAX_WINDOWS {
+        let Ok(below) = (unsafe { GetWindow(current, GW_HWNDNEXT) }) else { break };
+        if below.0.is_null() {
+            break;
+        }
+        if drawn(below) {
+            if desktop_class(below) {
+                break;
+            }
+            lowest = Some(below);
+        }
+        current = below;
+    }
+    let Some(lowest) = lowest else { return false };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    unsafe { SetWindowPos(hwnd, Some(lowest), 0, 0, 0, 0, flags) }.is_ok()
+}
+
+/// Los widgets del escritorio, abajo: sin "siempre encima" (si se subieron con el escritorio) y
+/// detrás de todas las ventanas que se ven
+fn lower(window: &WebviewWindow, when: &'static str) {
+    let w = window.clone();
+    let label = window.label().to_string();
+    let _ = window.run_on_main_thread(move || {
+        let _ = w.set_always_on_top(false);
+        let Ok(hwnd) = w.hwnd() else { return };
+        // tao no lo quita si cree que ya no lo tenía
+        if is_topmost(hwnd) {
+            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+            let _ = unsafe { SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags) };
+        }
+        if place_on_desktop(hwnd) {
+            println!("[capa] {label}: baja al escritorio {when}");
+        }
+    });
+}
+
+/// Los widgets del escritorio con el escritorio activo: si "Mostrar escritorio" lo subió por
+/// encima de ellos (o Windows los minimizó), encima de él, como el dock. Si no (un clic en el
+/// fondo de pantalla, también en el otro monitor), abajo, donde ya estaban: no se suben por
+/// encima de tus ventanas
+fn lift(window: &WebviewWindow, when: &'static str) {
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(hwnd) = w.hwnd() else { return };
+        if unsafe { IsIconic(hwnd) }.as_bool() || desktop_covers(hwnd) {
+            let _ = w.set_always_on_top(true);
+            raise(&w, when);
+        } else if !is_topmost(hwnd) {
+            place_on_desktop(hwnd);
+        }
+    });
 }
 
 /// Encima de todo otra vez, sin activarse; si Windows la había minimizado, se restaura. Apunta
@@ -429,6 +594,48 @@ mod tests {
         // Otra ventana del escritorio (Progman tras WorkerW, p. ej.): de nuevo
         state.foreground = Some(fg(5, "WorkerW", desktop));
         assert_eq!(decide(&state, ME, Mode::Islands), Decision::AboveDesktop(5));
+    }
+
+    #[test]
+    fn desktop_mode() {
+        let screen = rect(0, 0, 2560, 1440);
+        let app = fg(1, "App", rect(0, 0, 800, 600));
+        let mut dock = fg(4, "Tauri Window", screen);
+        dock.pid = ME;
+
+        // Recién creados: abajo, aunque lo activo sea el propio dock o no haya nada
+        for foreground in [Some(app.clone()), Some(dock.clone()), None] {
+            assert_eq!(decide(&with(foreground, vec![], None), ME, Mode::Desktop), Decision::Bottom);
+        }
+
+        // Ya abajo: nada, sea cual sea la ventana (una en pantalla completa los tapa igual)
+        let mut low = with(Some(app.clone()), vec![], None);
+        low.lowered = Some(true);
+        assert_eq!(decide(&low, ME, Mode::Desktop), Decision::Keep);
+        let mut game = fg(2, "Game", screen);
+        game.fullscreen = true;
+        low.foreground = Some(game);
+        assert_eq!(decide(&low, ME, Mode::Desktop), Decision::Keep);
+
+        // El escritorio al frente: se mira si los tapa, una vez por ventana del escritorio
+        low.foreground = Some(fg(3, "WorkerW", screen));
+        assert_eq!(decide(&low, ME, Mode::Desktop), Decision::AboveDesktop(3));
+        low.above_desktop = Some(3);
+        assert_eq!(decide(&low, ME, Mode::Desktop), Decision::Keep);
+
+        // Subidos con el escritorio: el dock, la barra, Alt+Tab, una minimizada o nada no los
+        // bajan; otra ventana, sí
+        let mut up = with(None, vec![], None);
+        up.lowered = Some(false);
+        let mut minimized = app.clone();
+        minimized.minimized = true;
+        let neutral = [Some(dock), Some(fg(5, "Shell_TrayWnd", screen)), Some(fg(6, "MultitaskingViewFrame", screen)), Some(minimized), None];
+        for foreground in neutral {
+            up.foreground = foreground;
+            assert_eq!(decide(&up, ME, Mode::Desktop), Decision::Keep);
+        }
+        up.foreground = Some(app);
+        assert_eq!(decide(&up, ME, Mode::Desktop), Decision::Bottom);
     }
 
     #[test]

@@ -168,11 +168,46 @@ export interface UpdateSettings {
 
 export const DEFAULT_UPDATES: UpdateSettings = { auto: true };
 
+// Widgets del escritorio: paquetes y finanzas en el monitor principal (src/desktop/, la ventana en
+// src-tauri/src/desktop_widgets.rs)
+export interface DesktopWidgetSettings {
+    enabled: boolean;
+    corner: DesktopCorner;
+    /** Lo oscuro del cristal (0.2–0.85): sin desenfoque detrás (una ventana no puede desenfocar el fondo de pantalla), más oscuro se lee mejor */
+    glass: number;
+    packages: boolean;
+    finances: boolean;
+    /** Sin las píldoras de Paquetes y Gastos en el dock mientras su widget está en el escritorio */
+    replacePills: boolean;
+}
+
+export type DesktopCorner = "right" | "left";
+
+export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetSettings = {
+    enabled: false,
+    corner: "right",
+    glass: 0.6,
+    packages: true,
+    finances: true,
+    replacePills: true,
+};
+
+/**
+ * El widget de esa píldora está en el escritorio y la sustituye: el dock no la pone en su barra (ni
+ * la abre con un atajo). Solo con Tauri, que es donde existe la ventana de los widgets
+ */
+export function pillOnDesktop(w: DesktopWidgetSettings, id: string): boolean {
+    if (!w.enabled || !w.replacePills || !window.dockApi?.desktopWidgets) return false;
+    return (id === "packages" && w.packages) || (id === "expenses" && w.finances);
+}
+
 interface SettingsState {
     hue: HueSettings;
     setHue: (patch: Partial<HueSettings>) => void;
     updates: UpdateSettings;
     setUpdates: (patch: Partial<UpdateSettings>) => void;
+    desktopWidgets: DesktopWidgetSettings;
+    setDesktopWidgets: (patch: Partial<DesktopWidgetSettings>) => void;
     gameMode: GameModeSettings;
     setGameMode: (patch: Partial<GameModeSettings>) => void;
     timer: TimerSettings;
@@ -223,6 +258,8 @@ export const useSettingsStore = create<SettingsState>()(
             setHue: (patch) => set((s) => ({ hue: { ...s.hue, ...patch } })),
             updates: DEFAULT_UPDATES,
             setUpdates: (patch) => set((s) => ({ updates: { ...s.updates, ...patch } })),
+            desktopWidgets: DEFAULT_DESKTOP_WIDGETS,
+            setDesktopWidgets: (patch) => set((s) => ({ desktopWidgets: { ...s.desktopWidgets, ...patch } })),
             gameMode: DEFAULT_GAME_MODE,
             setGameMode: (patch) => set((s) => ({ gameMode: { ...s.gameMode, ...patch } })),
             setTimer: (patch) => set((s) => ({ timer: { ...s.timer, ...patch } })),
@@ -278,6 +315,7 @@ export const useSettingsStore = create<SettingsState>()(
                     gameMode: { ...current.gameMode, ...p.gameMode },
                     hue: { ...current.hue, ...p.hue },
                     updates: { ...current.updates, ...p.updates },
+                    desktopWidgets: { ...current.desktopWidgets, ...p.desktopWidgets },
                 };
             },
         }

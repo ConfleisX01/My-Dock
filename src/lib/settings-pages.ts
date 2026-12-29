@@ -1,6 +1,6 @@
 import {
-    Bell, CalendarDays, ClipboardList, Cloud, createLucideIcon, Globe, Keyboard, Lightbulb, Monitor, Moon, Package, PanelBottom, Pen, Power,
-    Search, Smartphone, Sparkles, Wallet, WalletCards, type LucideIcon,
+    Bell, CalendarDays, ClipboardList, Cloud, createLucideIcon, Globe, Keyboard, LayoutDashboard, Lightbulb, Monitor, Moon, Package, PanelBottom, Pen,
+    Power, Search, Smartphone, Sparkles, Wallet, WalletCards, type LucideIcon,
 } from "lucide-react";
 import type { ScreenSection } from "@/stores/screen-panel.store";
 
@@ -58,6 +58,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     {
         title: "Widgets",
         pages: [
+            { id: "desktop", label: "Widgets del escritorio", description: "Tus paquetes y tus finanzas en el monitor principal, sobre el fondo de pantalla", icon: LayoutDashboard, keywords: ["escritorio", "monitor principal", "paquetes", "finanzas", "gastos", "presupuesto", "cobros", "cuadros", "esquina", "cristal", "pildoras", "fondo de pantalla"], isNew: true },
             { id: "weather", label: "Clima", description: "Ciudad, unidades y pronóstico", icon: Cloud, keywords: ["ciudad", "ubicacion", "unidades", "temperatura", "viento"] },
             { id: "calendar", label: "Calendario", description: "Tus calendarios iCal y avisos antes de cada evento", icon: CalendarDays, keywords: ["google", "outlook", "ical", "eventos", "suscripcion"] },
             { id: "clipboard", label: "Portapapeles", description: "Historial de lo que copias", icon: ClipboardList, keywords: ["copiado", "historial", "pegar"], isNew: true },

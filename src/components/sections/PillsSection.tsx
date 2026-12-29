@@ -8,7 +8,7 @@ import {
 import { Button } from "@heroui/react";
 import { cn } from "cn";
 import { useScreenPanelStore, type ScreenSection } from "@/stores/screen-panel.store";
-import { DEFAULT_PILLS, useSettingsStore, type OthersEffect } from "@/stores/settings.store";
+import { DEFAULT_PILLS, pillOnDesktop, useSettingsStore, type OthersEffect } from "@/stores/settings.store";
 import { LOCKED_PILLS, placePillInLayout, type PillLayoutItem, type PillZone } from "@/widgets/pill-layout";
 import { MovedHints } from "./settings-context";
 import { PageActions, ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
@@ -136,9 +136,10 @@ function usePillDrag(layout: PillLayoutItem[]) {
 
 // Barra del dock en miniatura con la distribución elegida
 function LayoutPreview({ items }: { items: PillLayoutItem[] }) {
+    const desktop = useSettingsStore((s) => s.desktopWidgets);
     const zone = (z: PillZone) =>
         items
-            .filter((i) => i.zone === z && i.visible)
+            .filter((i) => i.zone === z && i.visible && !pillOnDesktop(desktop, i.id))
             .map((i) => {
                 const { label, icon: Icon } = meta(i.id);
                 return (
@@ -168,6 +169,7 @@ function OrderAndSide() {
     const movePill = useSettingsStore((s) => s.movePill);
     const setPillZone = useSettingsStore((s) => s.setPillZone);
     const setPillVisible = useSettingsStore((s) => s.setPillVisible);
+    const desktop = useSettingsStore((s) => s.desktopWidgets);
     const { drag, shown, start, registerRow, registerZone } = usePillDrag(layout);
     const handles = useRef(new Map<string, HTMLButtonElement>());
     // Al pasarla de lado con el teclado la fila cambia de lista: el foco vuelve a su asa
@@ -219,6 +221,9 @@ function OrderAndSide() {
                                 {items.map((item, index) => {
                                     const { label, hint, icon: Icon } = meta(item.id);
                                     const locked = LOCKED_PILLS.has(item.id);
+                                    // Su widget está en el escritorio y la sustituye (Widgets › Widgets del escritorio)
+                                    const onDesktop = pillOnDesktop(desktop, item.id);
+                                    const faded = !item.visible || onDesktop;
                                     const dragged = drag?.id === item.id;
                                     return (
                                         <motion.div
@@ -248,12 +253,12 @@ function OrderAndSide() {
                                             >
                                                 <GripVertical className="size-3.5" />
                                             </Button>
-                                            <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg bg-pill-fg/5 text-pill-fg/70", !item.visible && "opacity-40")}>
+                                            <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg bg-pill-fg/5 text-pill-fg/70", faded && "opacity-40")}>
                                                 <Icon className="size-3.5" />
                                             </span>
-                                            <span className={cn("min-w-0 flex-1", !item.visible && "opacity-40")}>
+                                            <span className={cn("min-w-0 flex-1", faded && "opacity-40")}>
                                                 <span className="block truncate text-[12.5px] text-pill-fg/85">{label}</span>
-                                                <span className="block truncate text-[10.5px] text-pill-fg/45">{hint}</span>
+                                                <span className="block truncate text-[10.5px] text-pill-fg/45">{onDesktop ? "Ahora en el escritorio: Widgets › Widgets del escritorio" : hint}</span>
                                             </span>
                                             {locked ? (
                                                 <span title="Siempre visible" className="flex text-pill-fg/45">

@@ -5,7 +5,7 @@ const SECTIONS = [
     "startup", "display", "keyboard", "search",
     "appearance", "pills", "bar",
     "notifications", "cards", "packages", "expenses", "focus", "activities",
-    "weather", "calendar", "clipboard", "hue",
+    "desktop", "weather", "calendar", "clipboard", "hue",
     "phone", "cloud",
 ] as const;
 

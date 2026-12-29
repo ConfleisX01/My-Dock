@@ -6,7 +6,8 @@
     "dock",
     "taskbar",
     "taskbar-*",
-    "alert-*"
+    "alert-*",
+    "widgets"
   ],
   "permissions": [
     "core:default"
