@@ -29,6 +29,8 @@ import { useNotificationBridge } from "@/hooks/useNotificationBridge";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { useSystemAccent } from "@/hooks/useSystemAccent";
 import { useThemeVars } from "@/hooks/useThemeVars";
+import { useStoreSync } from "@/hooks/useStoreSync";
+import { SHARED_STORES, useSettingsWindowServer } from "@/lib/settings-link";
 import { PILL_COMPONENTS } from "@/widgets/registry";
 import type { PillZone } from "@/widgets/pill-layout";
 import { pillOnDesktop, useSettingsStore } from "@/stores/settings.store";
@@ -118,6 +120,9 @@ function App() {
   useMercadoLibreLinks();
   useExpenses();
   useDesktopWidgets();
+  // La ventana de Configuración: lo que guarda allí se vuelve a leer aquí, y se le atiende
+  useStoreSync(SHARED_STORES);
+  useSettingsWindowServer();
   useAppInbox();
   useCloudInbox();
   useCloudSync();

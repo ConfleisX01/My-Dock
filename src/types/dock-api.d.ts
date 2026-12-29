@@ -273,6 +273,17 @@ declare global {
                 /** En el dock: la barra pidió abrir la configuración */
                 onOpenPanel: (callback: (section: string | null) => void) => () => void;
             };
+            /** La ventana de Configuración (solo Tauri) y los mensajes entre ella y el dock */
+            settings?: {
+                /** La abre en esa página (o la trae al frente) */
+                open: (section?: string | null) => Promise<void>;
+                close: () => Promise<void>;
+                /** Desde la ventana de Configuración, ya pintada: se enseña; devuelve la página a la que iba */
+                ready: (dark: boolean) => Promise<string | null>;
+                onSection: (callback: (section: string) => void) => () => void;
+                send: (to: "dock" | "settings", message: unknown) => void;
+                onMessage: (callback: (message: unknown) => void) => () => void;
+            };
             /** Widgets del escritorio en el monitor principal (solo Tauri): crea, mueve o cierra su ventana */
             desktopWidgets?: {
                 set: (enabled: boolean, corner: "right" | "left") => Promise<void>;

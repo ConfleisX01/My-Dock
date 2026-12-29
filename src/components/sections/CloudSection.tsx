@@ -2,9 +2,9 @@ import { useState, type FormEvent } from "react";
 import { CloudDownload, CloudUpload, Cloud, KeyRound, LoaderCircle, LogOut, RefreshCw, Send, Unlink } from "lucide-react";
 import { Button } from "@heroui/react";
 import { TimeAgo } from "@/components/TimeAgo";
-import { syncNow } from "@/hooks/useCloudSync";
-import { getCloudClient, isValidAnonKey, normalizeProjectUrl, sendCloudTest, sendFunctionUrl } from "@/lib/cloud";
-import { backupSettings, restoreSettings } from "@/lib/cloud-backup";
+import { isValidAnonKey, normalizeProjectUrl, sendFunctionUrl } from "@/lib/cloud";
+// La sesión de la nube es del dock (una sola: dos se pisarían al renovarla); aquí se le pide
+import { dock } from "@/lib/settings-link";
 import { useCloudStore, type CloudConnection, type CloudSyncState } from "@/stores/cloud.store";
 import { CopyField } from "./PhoneConnection";
 import { SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
@@ -27,6 +27,8 @@ const SYNC: Record<CloudSyncState, { label: string; dot: string }> = {
 const field = "min-w-0 rounded-lg bg-pill-fg/5 px-2.5 py-1.5 text-xs outline-none placeholder:text-pill-fg/30 focus:bg-pill-fg/10";
 const primary = "h-7 gap-1.5 rounded-lg bg-pill-accent px-3 text-xs text-pill-on-accent";
 const ghost = "h-7 gap-1.5 rounded-lg px-2.5 text-xs text-pill-fg/60 hover:bg-pill-fg/10 hover:text-pill-fg";
+/** Si el dock no pudo ni intentarlo: el porqué, como el de un error de la nube */
+const failure = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
  * Nube (Supabase): avisos por internet, sin estar en la red de la PC. Pasos: el proyecto (URL y
@@ -39,7 +41,7 @@ export function CloudSection() {
     return (
         <div className="flex flex-col gap-5">
             <p className="-mt-1 px-1 text-[11px] text-pill-fg/45">Avisos del teléfono por internet, aunque no esté en la red de la PC</p>
-            {projectUrl && anonKey ? <Connected projectUrl={projectUrl} anonKey={anonKey} /> : <ProjectForm />}
+            {projectUrl && anonKey ? <Connected projectUrl={projectUrl} /> : <ProjectForm />}
         </div>
     );
 }
@@ -75,7 +77,7 @@ function ProjectForm() {
     );
 }
 
-function Connected({ projectUrl, anonKey }: { projectUrl: string; anonKey: string }) {
+function Connected({ projectUrl }: { projectUrl: string }) {
     const enabled = useCloudStore((s) => s.enabled);
     const connection = useCloudStore((s) => s.connection);
     const email = useCloudStore((s) => s.email);
@@ -85,17 +87,16 @@ function Connected({ projectUrl, anonKey }: { projectUrl: string; anonKey: strin
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState<string | null>(null);
     const status = CONNECTION[enabled ? connection : "off"];
-    const client = getCloudClient(projectUrl, anonKey);
 
     const test = async () => {
         setBusy(true);
-        const error = await sendCloudTest(client);
+        const error = await dock.cloudTest().catch(failure);
         setBusy(false);
         setResult(error ? `No se pudo: ${error}` : "Enviado: debería salir en la isla en un momento");
     };
 
     const forget = async () => {
-        await client.auth.signOut({ scope: "local" });
+        await dock.cloudSignOut().catch(() => {});
         setProject(null, null);
     };
 
@@ -110,9 +111,9 @@ function Connected({ projectUrl, anonKey }: { projectUrl: string; anonKey: strin
                 </SettingsRow>
             </SettingsGroup>
 
-            {enabled && connection === "signed-out" && <SignInForm projectUrl={projectUrl} anonKey={anonKey} />}
+            {enabled && connection === "signed-out" && <SignInForm />}
 
-            {email && <SyncGroup projectUrl={projectUrl} anonKey={anonKey} />}
+            {email && <SyncGroup />}
 
             {email && (
                 <SettingsGroup title="Para el teléfono">
@@ -135,7 +136,7 @@ function Connected({ projectUrl, anonKey }: { projectUrl: string; anonKey: strin
 
             <div className="flex justify-end gap-1">
                 {email && (
-                    <Button size="sm" variant="ghost" onPress={() => void client.auth.signOut({ scope: "local" })} className={ghost}>
+                    <Button size="sm" variant="ghost" onPress={() => void dock.cloudSignOut().catch(() => {})} className={ghost}>
                         <LogOut className="size-3.5" />
                         Cerrar sesión
                     </Button>
@@ -149,7 +150,7 @@ function Connected({ projectUrl, anonKey }: { projectUrl: string; anonKey: strin
     );
 }
 
-function SignInForm({ projectUrl, anonKey }: { projectUrl: string; anonKey: string }) {
+function SignInForm() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [busy, setBusy] = useState(false);
@@ -159,9 +160,9 @@ function SignInForm({ projectUrl, anonKey }: { projectUrl: string; anonKey: stri
         e.preventDefault();
         setBusy(true);
         setError(null);
-        const { error } = await getCloudClient(projectUrl, anonKey).auth.signInWithPassword({ email: email.trim(), password });
+        const error = await dock.cloudSignIn(email.trim(), password).catch(failure);
         setBusy(false);
-        if (error) setError(error.message);
+        if (error) setError(error);
         else setPassword(""); // la sesión la recoge useCloudInbox (onAuthStateChange)
     };
 
@@ -186,7 +187,7 @@ function SignInForm({ projectUrl, anonKey }: { projectUrl: string; anonKey: stri
 }
 
 /** Notas, tareas, recordatorios y apps por probar (automático) y respaldo de ajustes (a mano) */
-function SyncGroup({ projectUrl, anonKey }: { projectUrl: string; anonKey: string }) {
+function SyncGroup() {
     const syncEnabled = useCloudStore((s) => s.syncEnabled);
     const sync = useCloudStore((s) => s.sync);
     const syncError = useCloudStore((s) => s.syncError);
@@ -200,8 +201,7 @@ function SyncGroup({ projectUrl, anonKey }: { projectUrl: string; anonKey: strin
     const run = async (kind: "backup" | "restore") => {
         setBusy(kind);
         setResult(null);
-        const client = getCloudClient(projectUrl, anonKey);
-        const error = kind === "backup" ? await backupSettings(client) : await restoreSettings(client);
+        const error = await (kind === "backup" ? dock.cloudBackup() : dock.cloudRestore()).catch(failure);
         setBusy(null);
         setConfirmRestore(false);
         if (error) setResult({ ok: false, text: `No se pudo: ${error}` });
@@ -222,7 +222,7 @@ function SyncGroup({ projectUrl, anonKey }: { projectUrl: string; anonKey: strin
                             </span>
                         )}
                         <span className={`size-2 rounded-full ${status.dot}`} />
-                        <Button size="sm" variant="ghost" isIconOnly aria-label="Sincronizar ahora" onPress={() => syncNow()} isDisabled={sync === "syncing"} className="size-7 min-w-0 rounded-lg text-pill-fg/60 hover:bg-pill-fg/10 hover:text-pill-fg">
+                        <Button size="sm" variant="ghost" isIconOnly aria-label="Sincronizar ahora" onPress={() => void dock.syncNow()} isDisabled={sync === "syncing"} className="size-7 min-w-0 rounded-lg text-pill-fg/60 hover:bg-pill-fg/10 hover:text-pill-fg">
                             <RefreshCw className={`size-3.5 ${sync === "syncing" ? "animate-spin" : ""}`} />
                         </Button>
                     </div>

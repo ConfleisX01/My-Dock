@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { currentView } from "@/lib/tauri-bridge";
 
 // Páginas de Configuración (el menú y sus grupos están en lib/settings-pages.ts)
 const SECTIONS = [
@@ -30,18 +31,33 @@ export function resolveScreenSection(value: unknown): ScreenSection | undefined 
 }
 
 interface ScreenPanelState {
+    /** El panel dentro del dock (solo en el navegador: en la app, Configuración es su propia ventana) */
     isOpen: boolean;
     section: ScreenSection;
-    // Abre el panel; si se indica una sección, salta directamente a ella
+    // Abre la configuración; si se indica una sección, salta directamente a ella
     open: (section?: ScreenSection) => void;
     close: () => void;
     setSection: (section: ScreenSection) => void;
 }
 
+/**
+ * En la app, Configuración es una ventana aparte (src-tauri/src/settings_window.rs): el dock la
+ * abre o la trae al frente, y ella cambia de página. En el navegador, el panel de siempre.
+ */
 export const useScreenPanelStore = create<ScreenPanelState>((set) => ({
     isOpen: false,
     section: "appearance",
-    open: (section) => set((s) => ({ isOpen: true, section: section ?? s.section })),
-    close: () => set({ isOpen: false }),
+    open: (section) => {
+        const api = window.dockApi?.settings;
+        if (api && currentView() !== "settings") {
+            void api.open(section ?? null);
+            return;
+        }
+        set((s) => ({ isOpen: true, section: section ?? s.section }));
+    },
+    close: () => {
+        if (currentView() === "settings") void window.dockApi?.settings?.close();
+        else set({ isOpen: false });
+    },
     setSection: (section) => set({ section }),
 }));

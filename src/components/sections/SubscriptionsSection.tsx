@@ -3,7 +3,7 @@ import {
     AlarmClock, BellRing, CalendarDays, Check, Clock3, CreditCard, Gamepad2, Pause, Pen, Play, Plus, Power, Sparkles, Trash2, TrendingUp, X,
 } from "lucide-react";
 import { Button } from "@heroui/react";
-import { showSubscriptionAlert } from "@/hooks/useSubscriptionReminders";
+import { dock } from "@/lib/settings-link";
 import { SUBSCRIPTION_ICONS, iconOf } from "@/lib/subscription-icons";
 import {
     COLORS, CYCLE_LABEL, ICONS, addDays, cardData, daysBetween, earlyVariant, formatMoney, isValidDate, isValidTime, isoDate, longDate, monthlyCost, relativeDay,
@@ -43,19 +43,19 @@ function testTime(hoursAhead: number) {
 }
 
 const TESTS: { label: string; run: () => void }[] = [
-    { label: "Renovación", run: () => showSubscriptionAlert({ type: "subscription", variant: "renewal", sub: sample({}), interactive: true }, true) },
+    { label: "Renovación", run: () => dock.showSubscriptionAlert({ type: "subscription", variant: "renewal", sub: sample({}), interactive: true }, true) },
     {
         label: "Sube el precio",
-        run: () => showSubscriptionAlert({ type: "subscription", variant: "price", sub: sample({ name: "Nubo", color: "#2563eb", icon: "cloud", amount: 219, previousAmount: 199, plan: "200 GB", nextCharge: addDays(isoDate(new Date()), 2) }), interactive: true }, true),
+        run: () => dock.showSubscriptionAlert({ type: "subscription", variant: "price", sub: sample({ name: "Nubo", color: "#2563eb", icon: "cloud", amount: 219, previousAmount: 199, plan: "200 GB", nextCharge: addDays(isoDate(new Date()), 2) }), interactive: true }, true),
     },
-    { label: "Hoy", run: () => showSubscriptionAlert({ type: "subscription", variant: "today", sub: sample({ name: "Sonora", color: "#14813f", icon: "music", amount: 129, plan: "Familiar", nextCharge: isoDate(new Date()) }), interactive: false }, true) },
+    { label: "Hoy", run: () => dock.showSubscriptionAlert({ type: "subscription", variant: "today", sub: sample({ name: "Sonora", color: "#14813f", icon: "music", amount: 129, plan: "Familiar", nextCharge: isoDate(new Date()) }), interactive: false }, true) },
     {
         label: "Hoy, con hora",
-        run: () => showSubscriptionAlert({ type: "subscription", variant: "today", sub: sample({ name: "Arcadia Pass", color: "#7c3aed", icon: "gamepad", amount: 249, plan: "Ultimate", nextCharge: isoDate(new Date()), chargeTime: testTime(3) }), interactive: false }, true),
+        run: () => dock.showSubscriptionAlert({ type: "subscription", variant: "today", sub: sample({ name: "Arcadia Pass", color: "#7c3aed", icon: "gamepad", amount: 249, plan: "Ultimate", nextCharge: isoDate(new Date()), chargeTime: testTime(3) }), interactive: false }, true),
     },
     {
         label: "Prueba gratis",
-        run: () => showSubscriptionAlert({ type: "subscription", variant: "trial", sub: sample({ name: "Lumen+", color: "#c2410c", icon: "sparkles", amount: 149, trialDays: 7, plan: "Estándar", nextCharge: addDays(isoDate(new Date()), 2) }), interactive: true }, true),
+        run: () => dock.showSubscriptionAlert({ type: "subscription", variant: "trial", sub: sample({ name: "Lumen+", color: "#c2410c", icon: "sparkles", amount: 149, trialDays: 7, plan: "Estándar", nextCharge: addDays(isoDate(new Date()), 2) }), interactive: true }, true),
     },
     {
         label: "Resumen de la semana",
@@ -66,7 +66,7 @@ const TESTS: { label: string; run: () => void }[] = [
                 sample({ name: "Nubo", color: "#2563eb", icon: "cloud", amount: 199, nextCharge: addDays(today, 3) }),
                 sample({ name: "Sonora", color: "#14813f", icon: "music", amount: 149, nextCharge: addDays(today, 5) }),
             ];
-            showSubscriptionAlert({ type: "subscription", variant: "summary", sub: items[0], items, interactive: false }, true);
+            dock.showSubscriptionAlert({ type: "subscription", variant: "summary", sub: items[0], items, interactive: false }, true);
         },
     },
 ];
@@ -212,7 +212,7 @@ function SubscriptionRow({ sub, onEdit }: { sub: Subscription; onEdit: () => voi
     // La tarjeta que te llegaría, ahora (de prueba: sus botones no cambian nada)
     const preview = () => {
         const v: SubscriptionVariant = days === 0 ? "today" : variant;
-        showSubscriptionAlert({ type: "subscription", variant: v, sub: { ...cardData(sub), id: `test-${sub.id}` }, interactive: v !== "today" }, true);
+        dock.showSubscriptionAlert({ type: "subscription", variant: v, sub: { ...cardData(sub), id: `test-${sub.id}` }, interactive: v !== "today" }, true);
     };
 
     return (

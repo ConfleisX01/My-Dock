@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link2, LoaderCircle, LogIn, LogOut, MapPinned, RefreshCw } from "lucide-react";
 import { Button } from "@heroui/react";
-import { readPurchases, type PurchasesResult } from "@/hooks/useMercadoLibreLinks";
+import type { PurchasesResult } from "@/hooks/useMercadoLibreLinks";
 import { noteSession, refreshSession } from "@/lib/delivery-map";
+import { dock, inSettingsWindow } from "@/lib/settings-link";
 import { usePackagesStore } from "@/stores/packages.store";
 import type { MlSession } from "@/types/mercadolibre";
 import { emailField } from "./EmailScriptGroup";
@@ -40,7 +41,7 @@ export function PurchasesSync({ onResult }: { onResult: (note: { text: string; e
     const sync = async () => {
         setBusy(true);
         try {
-            onResult({ text: syncText(await readPurchases(true)), error: false });
+            onResult({ text: syncText(await dock.readPurchases(true)), error: false });
         } catch (err) {
             onResult({ text: failText(err, "No se pudo leer tu lista de Mercado Libre"), error: true });
         } finally {
@@ -80,6 +81,8 @@ export function MercadoLibreSettings({ onReady, onTest }: { onReady: (ready: boo
     const take = (s: MlSession) => {
         setSession(s);
         noteSession(s);
+        // La usa el dock al sacar la tarjeta con el mapa
+        if (inSettingsWindow()) void dock.noteSession(s);
         onReady(s.connected);
     };
 

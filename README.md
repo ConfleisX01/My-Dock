@@ -69,6 +69,7 @@ Sin el helper el dock arranca igual, pero sin notificaciones, multimedia, barra 
 | [shortcuts.rs](src-tauri/src/shortcuts.rs), [display.rs](src-tauri/src/display.rs) | Atajos globales y monitor del dock |
 | [window_layer.rs](src-tauri/src/window_layer.rs) | Ponerse detrás de la ventana que tapa las islas (y los widgets, a la altura del escritorio) |
 | [desktop_widgets.rs](src-tauri/src/desktop_widgets.rs) | La ventana de los widgets del escritorio en el monitor principal |
+| [settings_window.rs](src-tauri/src/settings_window.rs) | La ventana de Configuración, aparte del dock, en el monitor principal ([settings-link.ts](src/lib/settings-link.ts) la mantiene al día con el dock) |
 | [games.rs](src-tauri/src/games.rs) | Juegos de Steam, Epic y GOG |
 | [taskbar.rs](src-tauri/src/taskbar.rs) | Barra de tareas propia, en lugar de la de Windows (3.9) |
 | [thumbnails.rs](src-tauri/src/thumbnails.rs) | Vistas previas de las ventanas en la barra de tareas (3.9) |

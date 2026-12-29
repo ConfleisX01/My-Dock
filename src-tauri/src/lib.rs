@@ -46,6 +46,7 @@ mod remote;
 mod search;
 mod search_index;
 mod search_watch;
+mod settings_window;
 mod share;
 mod share_text;
 mod shortcuts;
@@ -99,12 +100,23 @@ const DOCK: &str = "dock";
 #[derive(Default)]
 struct PreviousForeground(Mutex<Option<isize>>);
 
-/// Las ventanas con la UI del dock: el dock, la barra de tareas, las tarjetas del centro y los
-/// widgets del escritorio. Las de Mercado Libre (mercadolibre.rs) cargan páginas de fuera y no
+/// Las ventanas con la UI del dock: el dock, la barra de tareas, las tarjetas del centro, los
+/// widgets del escritorio y la Configuración. Las de Mercado Libre (mercadolibre.rs) cargan páginas de fuera y no
 /// pueden leer los ajustes, las imágenes compartidas ni las portadas (los protocolos propios se
 /// registran para todas las ventanas de la app)
 fn own_view(label: &str) -> bool {
-    label == DOCK || label == desktop_widgets::LABEL || taskbar::is_bar(label) || alert::is_alert(label)
+    label == DOCK || label == desktop_widgets::LABEL || label == settings_window::LABEL || taskbar::is_bar(label) || alert::is_alert(label)
+}
+
+/// Lo que enseña también la ventana de Configuración (los monitores, el teléfono, el buscador):
+/// al dock y, si está abierta, a ella
+fn emit_views<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
+    let _ = app.emit_filter(event, payload, |target| match target {
+        EventTarget::WebviewWindow { label } | EventTarget::Webview { label } | EventTarget::Window { label } => {
+            label == DOCK || label == settings_window::LABEL
+        }
+        _ => false,
+    });
 }
 
 fn forbidden() -> Response<Vec<u8>> {
@@ -1022,14 +1034,28 @@ async fn apps_windows_pins(app: AppHandle) -> Value {
 }
 
 /// La barra de tareas abre la configuración del dock (en su ventana, que es donde vive el panel)
+/// La Configuración en una página (desde la barra de tareas o los widgets): su ventana
 #[tauri::command]
-fn dock_open_panel(app: AppHandle, section: Option<String>) {
-    let section = section.filter(|s| s.len() <= 32 && s.chars().all(|c| c.is_ascii_lowercase()));
-    set_dock_hidden(&app, false);
-    if let Some(window) = app.get_webview_window(DOCK) {
-        take_focus(&window, &app.state::<PreviousForeground>());
-    }
-    let _ = app.emit_to(DOCK, "dock:open-panel", section);
+async fn dock_open_panel(app: AppHandle, section: Option<String>) {
+    settings_window::open(&app, section);
+}
+
+/// La ventana de Configuración (settings_window.rs), en esa página. Asíncrono: puede crearla
+#[tauri::command]
+async fn settings_open(app: AppHandle, section: Option<String>) {
+    settings_window::open(&app, section);
+}
+
+/// La página de Configuración ya se pintó: se enseña su ventana (con la barra de título clara u
+/// oscura, como el tema) y recibe la página a la que iba
+#[tauri::command]
+fn settings_ready(window: WebviewWindow, dark: bool) -> Option<String> {
+    settings_window::ready(&window, dark)
+}
+
+#[tauri::command]
+fn settings_close(app: AppHandle) {
+    settings_window::close(&app);
 }
 
 /// Los widgets del escritorio (desktop_widgets.rs): encendidos en una esquina ("right" o "left")
@@ -1392,6 +1418,9 @@ pub fn run() {
             system_battery,
             apps_windows_pins,
             dock_open_panel,
+            settings_open,
+            settings_ready,
+            settings_close,
             widgets_set,
             games_list,
             games_launch,
@@ -1461,7 +1490,7 @@ pub fn run() {
                 &app_data,
                 share::Folders { images: pictures.join("My Dock"), files: downloads.join("My Dock") },
                 move |state| {
-                    let _ = changed.emit_to(DOCK, "dock:share", state);
+                    emit_views(&changed, "dock:share", state);
                 },
                 move |n| notifications::push(&notify, &n),
             );
@@ -1471,6 +1500,7 @@ pub fn run() {
             app.manage(share);
             app.manage(deck);
             app.manage(alert::Alerts::default());
+            app.manage(settings_window::SettingsWindow::default());
             app.manage(camera::Camera::new(paths::data_file(&app_data, "camera.json")));
             // Tu sesión de Mercado Libre, en un perfil de WebView2 aparte (no el de las ventanas del dock)
             let ml_profile = app.path().app_local_data_dir()?.join("mercadolibre");
@@ -1495,7 +1525,7 @@ pub fn run() {
                 known,
                 move || on_shortcut(&open, "palette"),
                 move |state| {
-                    let _ = changed.emit_to(DOCK, "dock:search", state);
+                    emit_views(&changed, "dock:search", state);
                 },
             ));
             app.manage(WindowListUsers::default());
@@ -1505,7 +1535,7 @@ pub fn run() {
 
             let handle = app.handle().clone();
             let display = display::start(&app_data, move |state| {
-                let _ = handle.emit_to(DOCK, "dock:display", state);
+                emit_views(&handle, "dock:display", state);
             });
             let window = create_dock(app.handle(), &display)?;
             display.attach(window.clone());

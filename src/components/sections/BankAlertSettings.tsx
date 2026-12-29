@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Clock3, Landmark, Moon, Play } from "lucide-react";
 import { Button } from "@heroui/react";
-import { showBankAlert } from "@/lib/bank-alert";
+import { dock } from "@/lib/settings-link";
 import { BANKS, MOVEMENT_KINDS, SAMPLES, bankOf, formatAmount, parseMovementText, type BankId } from "@/lib/bank-movements";
 import { categoryOf, entryFromMovement } from "@/lib/expenses";
 import { playNotificationSound } from "@/lib/sound";
@@ -43,7 +43,7 @@ export function BankAlertSettings() {
         if (!movement) return setError("Ese texto no parece un movimiento");
         setError(null);
         if (settings.soundEnabled) void playNotificationSound(settings);
-        if (!showBankAlert(movement, true)) setError("La tarjeta solo se ve en la app de escritorio");
+        void dock.showBankAlert(movement, true).then((shown) => !shown && setError("La tarjeta solo se ve en la app de escritorio"));
     };
 
     return (

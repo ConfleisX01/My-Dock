@@ -116,7 +116,11 @@ export function ScreenPanel() {
     );
 }
 
-function SettingsDialog({ onClose }: { onClose: () => void }) {
+/**
+ * La configuración: el menú de páginas y la página. Como diálogo encima del dock (en el navegador)
+ * o, `windowed`, ocupando su propia ventana (src/settings/SettingsApp.tsx)
+ */
+export function SettingsDialog({ onClose, windowed = false }: { onClose: () => void; windowed?: boolean }) {
     const section = useScreenPanelStore((s) => s.section);
     const setSection = useScreenPanelStore((s) => s.setSection);
     const version = useUpdaterStore((s) => s.state?.current);
@@ -165,21 +169,21 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         <motion.div
             ref={ref}
             data-interactive
-            role="dialog"
+            role={windowed ? undefined : "dialog"}
             tabIndex={-1}
             // Tab no se escapa a las píldoras que quedan detrás
-            onKeyDown={(e) => ref.current && trapTab(e.nativeEvent, ref.current)}
-            aria-modal
+            onKeyDown={(e) => !windowed && ref.current && trapTab(e.nativeEvent, ref.current)}
+            aria-modal={windowed ? undefined : true}
             aria-labelledby="screen-panel-title"
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            initial={windowed ? false : { opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: "spring", duration: 0.35, bounce: 0.15 }}
-            style={{ width: "min(960px, calc(100vw - 48px))", height: "min(860px, calc(100vh - 96px))" }}
+            style={windowed ? { width: "100vw", height: "100vh" } : { width: "min(960px, calc(100vw - 48px))", height: "min(860px, calc(100vh - 96px))" }}
             className={cn(
                 // Colores del tema (pill-scope hace que HeroUI también los siga)
-                "pill-scope relative flex overflow-hidden rounded-2xl outline-none border border-pill-fg/10 bg-(--panel-bg)",
-                "text-pill-fg/80 shadow-2xl shadow-black/50 transition-colors duration-300"
+                "pill-scope relative flex overflow-hidden outline-none bg-(--panel-bg) text-pill-fg/80 transition-colors duration-300",
+                !windowed && "rounded-2xl border border-pill-fg/10 shadow-2xl shadow-black/50"
             )}
         >
             <nav

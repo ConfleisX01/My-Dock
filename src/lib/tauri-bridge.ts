@@ -26,19 +26,23 @@ type Game = Awaited<ReturnType<DockApi["getGames"]>>[number];
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 
+/** Lo que guarda solo el dock aunque se vea en Configuración (src/lib/settings-link.ts) */
+const DOCK_OWNED_KEYS = new Set(["my-dock:cloud", "my-dock:app-inbox", "my-dock:game-mode"]);
+
 /**
  * Qué ventana es esta: el dock, la barra de tareas (src-tauri/src/taskbar.rs), la tarjeta del
  * centro de la pantalla (src-tauri/src/alert.rs) o los widgets del escritorio
  * (src-tauri/src/desktop_widgets.rs). Todas cargan la misma página; main.tsx monta una cosa u otra.
  */
-export function currentView(): "dock" | "taskbar" | "alert" | "widgets" {
+export function currentView(): "dock" | "taskbar" | "alert" | "widgets" | "settings" {
     const label = currentLabel();
     if (label.startsWith("alert-")) return "alert";
     if (label === "widgets") return "widgets";
+    if (label === "settings") return "settings";
     return label === "taskbar" || label.startsWith("taskbar-") ? "taskbar" : "dock";
 }
 
-/** Etiqueta de esta ventana: "dock", "taskbar" (la barra principal), "taskbar-<monitor>", "alert-<n>" o "widgets" */
+/** Etiqueta de esta ventana: "dock", "taskbar" (la barra principal), "taskbar-<monitor>", "alert-<n>", "widgets" o "settings" */
 export function currentLabel(): string {
     if (!isTauri) return "dock";
     const internals = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__;
@@ -140,7 +144,12 @@ function install() {
     // Si no se pudo leer, no se escribe: los valores por defecto pisarían los ajustes guardados.
     // La barra de tareas tampoco: solo refleja lo que guarda el dock (si escribiera, una copia
     // suya a destiempo podría pisar un cambio recién hecho en el dock, como una app fijada)
-    const writable = stored !== null && currentView() === "dock";
+    // La ventana de Configuración también guarda (es donde cambias los ajustes), salvo lo que lleva
+    // el dock en vivo (la nube, las apps por probar, el modo juego): eso lo cambia el dock y ella lo
+    // refleja (src/lib/settings-link.ts)
+    const view = currentView();
+    const writable = stored !== null && (view === "dock" || view === "settings");
+    const dockOwned = (key: string) => view === "settings" && DOCK_OWNED_KEYS.has(key);
 
     const api: DockApi = {
         storage: {
@@ -153,12 +162,12 @@ function install() {
                 // volvía a escribir en disco y la barra de tareas recargaba el store y se repintaba
                 if (data.get(k) === v) return;
                 data.set(k, v);
-                if (writable) void invoke("store_set", { key: k, value: v });
+                if (writable && !dockOwned(k)) void invoke("store_set", { key: k, value: v });
             },
             removeItem: (key) => {
                 if (!data.has(String(key))) return;
                 data.delete(String(key));
-                if (writable) void invoke("store_remove", { key: String(key) });
+                if (writable && !dockOwned(String(key))) void invoke("store_remove", { key: String(key) });
             },
             // La otra ventana guardó algo: se actualiza la copia local antes de avisar
             onChange: (callback) =>
@@ -404,6 +413,16 @@ function install() {
             onOpenPanel: (callback) => subscribe("dock:open-panel", callback),
         },
 
+        // La ventana de Configuración (src-tauri/src/settings_window.rs) y el enlace con el dock
+        settings: {
+            open: (section) => invoke("settings_open", { section: section ?? null }),
+            close: () => invoke("settings_close"),
+            ready: (dark) => invoke<string | null>("settings_ready", { dark: Boolean(dark) }),
+            onSection: (callback) => subscribe<string>("settings:section", callback),
+            send: (to, message) => void emitTo(to, "dock:link", message),
+            onMessage: (callback) => subscribe("dock:link", callback),
+        },
+
         // Widgets del escritorio (src-tauri/src/desktop_widgets.rs): su ventana la crea el dock
         desktopWidgets: {
             set: (enabled, corner) => invoke("widgets_set", { enabled: Boolean(enabled), corner: corner === "left" ? "left" : "right" }),
@@ -431,8 +450,9 @@ function install() {
 
     window.dockApi = api;
 
-    // La tarjeta del centro informa ella misma de sus botones (alert.setHitRegions), cuando se quedan quietos
-    if (currentView() === "alert") return;
+    // La tarjeta del centro informa ella misma de sus botones (alert.setHitRegions), cuando se quedan quietos.
+    // La Configuración es una ventana normal: todo en ella recibe el ratón
+    if (currentView() === "alert" || currentView() === "settings") return;
     if (document.body) reportHitRegions();
     else document.addEventListener("DOMContentLoaded", reportHitRegions, { once: true });
 }

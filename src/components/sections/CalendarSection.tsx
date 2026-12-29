@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { AlertCircle, BellRing, CalendarDays, Check, Link2, LoaderCircle, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@heroui/react";
 import { formatAgo } from "@/components/notification/accent";
-import { syncFeeds } from "@/hooks/useCalendar";
+import { dock } from "@/lib/settings-link";
 import { FEED_COLORS, useCalendarStore, type CalendarFeed } from "@/stores/calendar.store";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
@@ -14,7 +14,7 @@ function FeedRow({ feed }: { feed: CalendarFeed }) {
 
     const sync = async () => {
         setSyncing(true);
-        await syncFeeds(feed.id);
+        await dock.syncFeeds(feed.id);
         setSyncing(false);
     };
 

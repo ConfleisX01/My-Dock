@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Cctv, LoaderCircle, Trash2, Video } from "lucide-react";
 import { Button } from "@heroui/react";
 import { cameraFail, noteCamera, refreshCamera } from "@/lib/camera";
+import { dock, inSettingsWindow } from "@/lib/settings-link";
 import { usePackagesStore } from "@/stores/packages.store";
 import type { CameraConfig } from "@/types/camera";
 import { emailField } from "./EmailScriptGroup";
@@ -64,6 +65,8 @@ export function CameraSettings({ onReady }: { onReady: (ready: boolean) => void 
         setConfig(c);
         setForm(formOf(c));
         noteCamera(c);
+        // La usa el dock al sacar la tarjeta
+        if (inSettingsWindow()) void dock.noteCamera(c);
         onReady(c.configured && !c.rejected);
     };
 
@@ -107,6 +110,7 @@ export function CameraSettings({ onReady }: { onReady: (ready: boolean) => void 
             setError(cameraFail(err).message);
             const c = await refreshCamera();
             if (c) {
+                if (inSettingsWindow()) void dock.noteCamera(c);
                 setConfig(c);
                 onReady(c.configured && !c.rejected);
             }

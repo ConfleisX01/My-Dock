@@ -1,7 +1,7 @@
 import { createElement, useState } from "react";
 import { AlarmClock, BellRing, Cctv, Clock3, ExternalLink, Gamepad2, Layers, MapPinned, MessageCircle, MessageSquareText, Package, PackageCheck, Power, ShoppingBag, Smartphone, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@heroui/react";
-import { openPackageOrders, showPackageAlert } from "@/hooks/usePackageAlerts";
+import { dock } from "@/lib/settings-link";
 import { cameraReady } from "@/lib/camera";
 import { mapReady } from "@/lib/delivery-map";
 import { productIcon } from "@/lib/package-icons";
@@ -97,7 +97,7 @@ const CAMERA_TESTS: { label: string; card: () => Card }[] = [
 ];
 
 /** La del mapa del repartidor (con la cámara, si tiene sus datos): la compra que pegaste en Mercado Libre o la que llega hoy */
-const testMap = () => showPackageAlert(nearTest(), true, { camera: true, map: true });
+const testMap = () => dock.showPackageAlert(nearTest(), true, { camera: true, map: true });
 
 // --- La lista ------------------------------------------------------------------------------------------
 
@@ -135,10 +135,10 @@ function PackageRow({ pkg, today }: { pkg: TrackedPackage; today: string }) {
                 <p className="truncate text-[10px] tabular-nums text-pill-fg/45">{detail}</p>
             </div>
             <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                <Button isIconOnly variant="ghost" size="sm" aria-label={`Ver la tarjeta de ${name}`} onPress={() => showPackageAlert(previewCard(pkg, today), true)} className="size-7 min-w-0 text-pill-fg/50 hover:text-pill-fg">
+                <Button isIconOnly variant="ghost" size="sm" aria-label={`Ver la tarjeta de ${name}`} onPress={() => dock.showPackageAlert(previewCard(pkg, today), true)} className="size-7 min-w-0 text-pill-fg/50 hover:text-pill-fg">
                     <BellRing className="size-3.5" />
                 </Button>
-                <Button isIconOnly variant="ghost" size="sm" aria-label={pkg.url ? `Abrir la compra en ${pkg.storeName}` : `Abrir tus compras en ${pkg.storeName}`} onPress={() => openPackageOrders(pkg.id)} className="size-7 min-w-0 text-pill-fg/50 hover:text-pill-fg">
+                <Button isIconOnly variant="ghost" size="sm" aria-label={pkg.url ? `Abrir la compra en ${pkg.storeName}` : `Abrir tus compras en ${pkg.storeName}`} onPress={() => dock.openPackageOrders(pkg.id)} className="size-7 min-w-0 text-pill-fg/50 hover:text-pill-fg">
                     <ExternalLink className="size-3.5" />
                 </Button>
                 {isActive(pkg) && (
@@ -297,7 +297,7 @@ export function PackagesSection() {
             <SettingsGroup title="Probar las tarjetas">
                 <div className="flex flex-wrap gap-1.5 p-3">
                     {TESTS.map((test) => (
-                        <Button key={test.label} variant="secondary" size="sm" onPress={() => showPackageAlert(test.card(), true)} className="h-7 gap-1.5 px-3 text-xs">
+                        <Button key={test.label} variant="secondary" size="sm" onPress={() => dock.showPackageAlert(test.card(), true)} className="h-7 gap-1.5 px-3 text-xs">
                             <Sparkles className="size-3.5" />
                             {test.label}
                         </Button>
@@ -308,7 +308,7 @@ export function PackagesSection() {
                             variant="secondary"
                             size="sm"
                             isDisabled={!cameraOk}
-                            onPress={() => showPackageAlert(test.card(), true, { camera: true })}
+                            onPress={() => dock.showPackageAlert(test.card(), true, { camera: true })}
                             className="h-7 gap-1.5 px-3 text-xs"
                         >
                             <Cctv className="size-3.5" />

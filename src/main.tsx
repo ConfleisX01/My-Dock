@@ -8,7 +8,8 @@ import "./index.css";
 
 // Cada ventana carga solo lo suyo: la barra de tareas no necesita las píldoras, la configuración
 // ni la paleta del dock (y el dock no necesita la ventana de la barra). La tarjeta del centro de
-// la pantalla, solo la tarjeta; los widgets del escritorio, solo los widgets
+// la pantalla, solo la tarjeta; los widgets del escritorio, solo los widgets; la ventana de
+// Configuración, solo la configuración
 const view = currentView();
 // eslint-disable-next-line react-refresh/only-export-components -- punto de entrada: aquí no hay recarga en caliente
 const View = view === "taskbar"
@@ -17,7 +18,9 @@ const View = view === "taskbar"
     ? lazy(() => import("./alert/AlertApp").then((m) => ({ default: m.AlertApp })))
     : view === "widgets"
       ? lazy(() => import("./desktop/DesktopApp").then((m) => ({ default: m.DesktopApp })))
-      : lazy(() => import("./App.tsx"));
+      : view === "settings"
+        ? lazy(() => import("./settings/SettingsApp").then((m) => ({ default: m.SettingsApp })))
+        : lazy(() => import("./App.tsx"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
