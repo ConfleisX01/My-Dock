@@ -18,12 +18,11 @@ let pastedUrl = "";
 const failText = (err: unknown, fallback: string) => (typeof err === "string" ? err : fallback);
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Lo que trajo «Actualizar»: «5 compras en tu lista (2 en camino). Paquetes: 1 nuevo, 2 enlazados a su compra.» */
+/** Lo que trajo «Actualizar»: «5 compras en tu lista (2 en camino). Paquetes: 1 actualizado, 2 enlazados a su compra.» */
 function syncText(r: PurchasesResult): string {
     if (r.total === 0) return `No encontré compras en tu lista de Mercado Libre${r.info ? ` (${r.info})` : ""}.`;
-    const { created, updated, linked } = r.counts;
+    const { updated, linked } = r.counts;
     const changes = [
-        created > 0 && count(created, "nuevo", "nuevos"),
         updated > 0 && count(updated, "actualizado", "actualizados"),
         linked > 0 && `${count(linked, "enlazado", "enlazados")} a su compra`,
     ].filter(Boolean);
@@ -33,7 +32,7 @@ function syncText(r: PurchasesResult): string {
 
 /**
  * «Actualizar desde Mercado Libre», arriba de Tus paquetes: lee tu lista de compras y cada paquete
- * toma su compra y su estado; las que van en camino y no conocías se agregan (sin tarjetas).
+ * toma su compra y su estado. No agrega paquetes: esos salen de tus correos.
  */
 export function PurchasesSync({ onResult }: { onResult: (note: { text: string; error: boolean }) => void }) {
     const [busy, setBusy] = useState(false);
@@ -182,15 +181,17 @@ export function MercadoLibreSettings({ onReady, onTest }: { onReady: (ready: boo
             </form>
             <div className="flex flex-col gap-2 px-3 pb-3 text-[11px] leading-relaxed text-pill-fg/55">
                 <p>
-                    Con tu sesión, cuando llega un aviso de un paquete de Mercado Libre que todavía no tiene su compra, el dock la busca en tu lista
-                    (por el producto) y la guarda con él: «Ver detalles», la píldora y el mapa van directo a ella. Lo hace un rato después del aviso
-                    y como mucho cada 10 minutos. «Actualizar desde Mercado Libre», arriba de Tus paquetes, trae además el estado de cada uno y las
-                    compras en camino que no conocías, sin tarjetas.
+                    Los paquetes salen de tus correos. Con tu sesión, cuando llega un aviso de un paquete de Mercado Libre que todavía no tiene su
+                    compra, el dock la busca en tu lista (por el número de la compra que trae el correo o, si no lo trae, por el producto) y la
+                    guarda con él: «Ver detalles», la píldora y el mapa van directo a ella. Lo hace un rato después del aviso y como mucho cada 10
+                    minutos. «Actualizar desde Mercado Libre», arriba de Tus paquetes, trae además el estado de cada uno; las compras de tu lista
+                    sin correo no se agregan.
                 </p>
                 <p>
-                    Mientras el repartidor viene, Mercado Libre lo muestra en un mapa en la página de tu compra. Con el repartidor cerca, la tarjeta
-                    abre esa página y deja ver solo el mapa, arriba; la cámara de la entrada pasa a chico, junto al producto. En tu puerta sale solo
-                    la cámara.
+                    Mientras el repartidor viene, Mercado Libre lo muestra en un mapa, en tu lista de compras y en la página de la compra. Con el
+                    repartidor cerca, la tarjeta abre tu lista, busca esa compra y deja ver solo su mapa, arriba (si en la lista no está, abre la
+                    página de la compra); la cámara de la entrada pasa a chico, junto al producto. En tu puerta sale solo la cámara, y la tarjeta se
+                    queda hasta que la cierres o el paquete se entregue.
                 </p>
                 <p>
                     Tu sesión queda en este dock, en un perfil aparte del de tu navegador, y «Cerrar sesión» la borra. Las páginas de Mercado Libre
@@ -198,8 +199,9 @@ export function MercadoLibreSettings({ onReady, onTest }: { onReady: (ready: boo
                     y el estado.
                 </p>
                 <p>
-                    Para probar el mapa, pega el enlace de una compra que vaya en camino (el de la página de la compra). Sin enlace, la prueba usa
-                    la que llega hoy. Si el mapa no sale, la tarjeta de prueba dice por qué.
+                    Para probar el mapa, pega el enlace de una compra que vaya en camino (el de su foto en tu lista de compras o el de la página de
+                    la compra). Sin enlace, la prueba usa la de tu lista que tiene el mapa (o la que llega hoy). Si el mapa no sale, la tarjeta de
+                    prueba dice por qué.
                 </p>
             </div>
         </SettingsGroup>

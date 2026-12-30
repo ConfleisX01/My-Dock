@@ -12,7 +12,9 @@
  * manda el remitente, la fecha, el asunto y las frases con montos, fechas o palabras clave (máx. 300
  * caracteres); el resto del correo no sale de Google. De una compra manda además el nombre del
  * producto y, en lugar del número de pedido, una clave que no lo revela (para juntar los correos de
- * un mismo pedido). Los números largos (pedidos, guías, teléfonos) van tapados salvo los últimos 4.
+ * un mismo pedido); de Mercado Libre, también los últimos 4 del número de la compra, para que el dock
+ * la encuentre en tu lista de compras. Los números largos (pedidos, guías, teléfonos) van tapados
+ * salvo los últimos 4.
  *
  * También lee los que te llegan reenviados desde otra cuenta (una regla de Outlook que reenvía a
  * tu Gmail, «RV:», «FW:» o «Fwd:»): usa el remitente, el asunto y la fecha del correo original.
@@ -206,25 +208,34 @@ function interpretar_(from, asunto, texto, recibido) {
 }
 
 /**
- * El correo de una compra: [dominio|fecha hora|remitente|clave] Producto: … · las frases del envío.
- * La clave sale del número de pedido (no lo revela); los números largos van tapados
+ * El correo de una compra: [dominio|fecha hora|remitente|clave|compra] Producto: … · las frases del
+ * envío. La clave sale del número de pedido (no lo revela); «compra», solo de Mercado Libre, son los
+ * últimos 4 de ese número (el dock encuentra con ellos la compra en tu lista). Los números largos van
+ * tapados
  */
 function paquete_(de, fecha, asunto, texto) {
-  const clave = claveDe_(asunto + '\n' + texto);
+  const numero = numeroDe_(asunto + '\n' + texto);
+  const clave = numero ? claveDe_(numero) : '';
+  const compra = numero && de.dominio.indexOf('mercadolibre.') === 0 && /^\d+$/.test(numero) ? '|' + numero.slice(-4) : '';
   const producto = productoDe_(asunto, texto);
-  const cabecera = '[' + de.dominio + '|' + fecha + '|' + de.nombre + '|' + clave + '] ';
+  const cabecera = '[' + de.dominio + '|' + fecha + '|' + de.nombre + '|' + clave + compra + '] ';
   const espacio = 300 - cabecera.length - (producto ? producto.length + 13 : 0);
   const cuerpo = (producto ? 'Producto: ' + producto + ' · ' : '') + extractoEnvio_(texto, espacio);
   return { titulo: tapar_(asunto).slice(0, 80), mensaje: (cabecera + tapar_(cuerpo)).slice(0, 300), origen: 'Paquetes', fecha: fecha.slice(0, 10) };
 }
 
-/** El número de pedido (Amazon: 702-1234567-1234567; Mercado Libre: #2000004567891234), como una clave corta que no lo revela */
-function claveDe_(texto) {
+/** El número de pedido (Amazon: 702-1234567-1234567; Mercado Libre: #2000004567891234, o el de la página de la compra en un enlace); '' si no lo dice */
+function numeroDe_(texto) {
   const m = texto.match(/\b([A-Z\d]\d{2}-\d{7}-\d{7})\b/i)
     || texto.match(/(?:compra|pedido|orden|order|venta|pack)\s*(?:n[uú]mero|no\.?|nro\.?|n°|#|id)?\s*:?\s*#?\s*(\d{10,20})\b/i)
-    || texto.match(/#\s?(\d{10,20})\b/);
-  if (!m) return '';
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sal_() + m[1].toUpperCase());
+    || texto.match(/#\s?(\d{10,20})\b/)
+    || texto.match(/\/(?:my-purchases|my_purchases|purchases)\/(\d{10,20})\b/i);
+  return m ? m[1].toUpperCase() : '';
+}
+
+/** El número de pedido como una clave corta que no lo revela */
+function claveDe_(numero) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sal_() + numero);
   return bytes.slice(0, 5).map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
 }
 

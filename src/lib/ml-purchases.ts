@@ -4,10 +4,12 @@ import { fold } from "@/lib/subscriptions";
 import type { MlPurchase } from "@/types/mercadolibre";
 
 // Tus compras de la lista de Mercado Libre: Rust la abre con tu sesión en una ventana que no se ve
-// (src-tauri/src/mercadolibre.rs) y de cada compra trae su página, los renglones de su tarjeta y el
-// nombre del producto. Aquí se leen como un aviso de la tienda, con el mismo lector que los correos
-// (parseShipping), y applyListedPurchase (src/lib/packages.ts) decide de qué paquete es cada una.
-// Cuándo se lee la lista: src/hooks/useMercadoLibreLinks.ts.
+// (src-tauri/src/mercadolibre.rs) y de cada item de la lista trae el número de la compra, su página
+// (la del enlace de la foto), sus renglones, el nombre del producto si lo dice y si trae el mapa del
+// repartidor. Aquí se leen como un aviso de la tienda, con el mismo lector que los correos
+// (parseShipping), y applyListedPurchase (src/lib/packages.ts) decide de qué paquete es cada una:
+// por el número (los últimos 4 vienen en sus correos) o por el producto. Cuándo se lee la lista:
+// src/hooks/useMercadoLibreLinks.ts.
 
 /** Entre dos lecturas automáticas de tu lista (con cada aviso de un paquete sin su compra) */
 export const AUTO_GAP_MS = 10 * 60_000;
@@ -48,12 +50,12 @@ export function readPurchase(p: MlPurchase, at: number): ListedPurchase {
     const subject = lines.find((line) => STATUS_LINE.test(fold(line))) ?? lines[0] ?? "";
     const text = [...lines.filter((line) => line !== subject), product ? `Producto: ${product}` : null].filter(Boolean).join(" · ");
     const event = subject ? parseShipping({ subject: subject.slice(0, 120), text, at, chat: true }) : null;
-    return { id: p.id, url: p.url, product: product ?? event?.product ?? null, event };
+    return { id: p.id, url: p.url, product: product ?? event?.product ?? null, event, map: p.map === true };
 }
 
-/** Sigue en camino (las de la lista que ya terminaron van después: una vieja del mismo producto no se queda con su paquete) */
-export const stillGoing = (p: ListedPurchase) => p.event !== null && isActive({ status: p.event.status, problem: p.event.problem });
+/** Sigue en camino: lo dice su item, o trae el mapa del repartidor (las que ya terminaron van después: una vieja del mismo producto no se queda con su paquete) */
+export const stillGoing = (p: ListedPurchase) => (p.event !== null ? isActive({ status: p.event.status, problem: p.event.problem }) : p.map);
 
-/** Los de Mercado Libre en camino que todavía no tienen su compra (y no se buscaron hace poco) */
+/** Los de Mercado Libre en camino que todavía no tienen su compra, con algo con qué encontrarla (el producto o los últimos 4 de su número) y que no se buscaron hace poco */
 export const unlinked = (list: TrackedPackage[], now: number) =>
-    list.filter((p) => p.store === "mercadolibre" && !p.url && !p.archived && isActive(p) && p.product !== null && now - (p.linkTriedAt ?? 0) > RETRY_MS);
+    list.filter((p) => p.store === "mercadolibre" && !p.url && !p.archived && isActive(p) && (p.product !== null || (p.orders?.length ?? 0) > 0) && now - (p.linkTriedAt ?? 0) > RETRY_MS);

@@ -9,7 +9,7 @@ import type { DockNotification } from "@/types/notification";
 // del chat de la tienda (src/lib/package-chat.ts): con el mismo lector que los correos
 // (parseShipping), y applyChatEvent (src/lib/packages.ts) decide de qué paquete son. El producto
 // viene cortado a unas 20 letras: se junta con el del correo o el del WhatsApp por el principio del
-// nombre y, si no es de ninguno de tus paquetes, lo crea (la app no siempre avisa al comprar).
+// nombre y, si no es de ninguno de tus paquetes, no cambia nada (los paquetes salen de los correos).
 
 const APP = "Mercado Libre";
 

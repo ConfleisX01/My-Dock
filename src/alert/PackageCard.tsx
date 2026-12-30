@@ -85,15 +85,17 @@ export function PackageCard({ alert, tucked, onAction }: { alert: PackageAlert; 
                 {variant === "delivered" && <Delivered alert={alert} tone={tone!} />}
                 {variant === "problem" && <Problem alert={alert} today={today} tone={tone!} onAction={onAction} />}
 
-                {/* Cuánto le queda en pantalla */}
-                <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/12">
-                    <motion.div
-                        className="h-full origin-left bg-white/70"
-                        initial={{ scaleX: 1 }}
-                        animate={{ scaleX: 0 }}
-                        transition={{ duration: alert.durationMs / 1000, ease: "linear" }}
-                    />
-                </div>
+                {/* Cuánto le queda en pantalla (la de «en tu puerta» se queda) */}
+                {!alert.sticky && (
+                    <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/12">
+                        <motion.div
+                            className="h-full origin-left bg-white/70"
+                            initial={{ scaleX: 1 }}
+                            animate={{ scaleX: 0 }}
+                            transition={{ duration: alert.durationMs / 1000, ease: "linear" }}
+                        />
+                    </div>
+                )}
             </motion.div>
         </motion.div>
     );
@@ -113,7 +115,7 @@ function Chip({ children, className = "bg-white/20" }: { children: ReactNode; cl
     return <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${className}`}>{children}</span>;
 }
 
-/** Cerrar la tarjeta (en la del mapa: la cámara va en chico y su botón no cabría) */
+/** Cerrar la tarjeta (en la del mapa: la cámara va en chico y su botón no cabría; en la de «en tu puerta» sin cámara: no se va sola) */
 function CloseButton({ onClose }: { onClose: () => void }) {
     return (
         <button
@@ -419,7 +421,7 @@ function Near({ alert, tone, tucked, onAction }: { alert: PackageAlert; tone: To
                 chip={
                     <>
                         <Chip>{door ? "Llegó" : "Cerca"}</Chip>
-                        {map && close && <CloseButton onClose={close} />}
+                        {(map || (door && alert.camera !== "near")) && close && <CloseButton onClose={close} />}
                     </>
                 }
             />

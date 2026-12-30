@@ -1,9 +1,10 @@
 import type { MapState, MlSession, PackageMap } from "@/types/mercadolibre";
 import type { PackageAlert } from "@/lib/packages";
 
-// El mapa del repartidor en la tarjeta de «ya está cerca»: la página de tu compra de Mercado Libre,
-// con tu sesión, la abre Rust encima del hueco del mapa (src-tauri/src/mercadolibre.rs) y el hueco
-// es src/alert/DeliveryMap.tsx. Aquí, si se puede usar y en qué tarjetas sale.
+// El mapa del repartidor en la tarjeta de «ya está cerca»: tu lista de compras de Mercado Libre, con
+// tu sesión, la abre Rust encima del hueco del mapa (src-tauri/src/mercadolibre.rs) y deja ver solo
+// el mapa del item de la compra; el hueco es src/alert/DeliveryMap.tsx. Aquí, si se puede usar y en
+// qué tarjetas sale.
 
 /** Con el mapa, la tarjeta dura al menos esto (lo que tarda en abrir tu compra y en verse el repartidor) */
 export const MAP_MS = 30_000;
@@ -27,12 +28,13 @@ export function noteSession(session: MlSession) {
 
 /**
  * En qué tarjeta sale: «ya está cerca» de Mercado Libre (en tu puerta, solo la cámara), con la
- * página de su compra si el paquete ya la tiene (`url`). Las de prueba van con "test" (la compra
- * que pegaste en Configuración, o la que llega hoy)
+ * página de su compra si el paquete ya la tiene (`url`) y, si no, los últimos 4 del número de su
+ * compra (`order`, de su correo). Las de prueba van con "test" (la compra que pegaste en
+ * Configuración, o la que trae el mapa en tu lista)
  */
-export function mapFor(card: Pick<PackageAlert, "variant" | "pkg">, test: boolean, url: string | null = null): PackageMap | undefined {
+export function mapFor(card: Pick<PackageAlert, "variant" | "pkg">, test: boolean, url: string | null = null, order: string | null = null): PackageMap | undefined {
     if (card.variant !== "near" || card.pkg.door || card.pkg.store !== "mercadolibre") return undefined;
-    return test ? { id: "test", product: null, url: null } : { id: card.pkg.id, product: card.pkg.product, url };
+    return test ? { id: "test", product: null, url: null, order: null } : { id: card.pkg.id, product: card.pkg.product, url, order };
 }
 
 /** Ya no hay mapa: no salió y su ventana se cerró */
@@ -45,7 +47,7 @@ export const MAP_TEXT: Record<MapState, string> = {
     loading: "Buscando al repartidor…",
     map: "El mapa del repartidor",
     login: "Sin tu sesión de Mercado Libre: inicia sesión en Configuración › Paquetes",
-    nopurchase: "No encontré esta compra en tu lista de Mercado Libre",
+    nopurchase: "No encontré esta compra (ni una con el mapa) en tu lista de Mercado Libre",
     nomap: "La página de la compra no muestra el mapa ahora (sale mientras el repartidor viene)",
     away: "Mercado Libre abrió otra página en lugar de tu compra",
     timeout: "Mercado Libre tardó demasiado en mostrar el mapa",

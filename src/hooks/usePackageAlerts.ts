@@ -22,6 +22,9 @@ const TICK_MS = 60_000;
 /** «Mañana, 9:00 a. m.» */
 const snoozeLabel = (hour: number) => `Mañana, ${formatTime(`${String(hour).padStart(2, "0")}:00`)}`;
 
+/** Los paquetes con su tarjeta de «en tu puerta» en pantalla (o esperando su turno): se quita cuando dejan de estar en tu puerta */
+const atDoor = new Set<string>();
+
 /** Cuánto se queda en pantalla: con botones, un poco más para pulsarlos; con la cámara o el mapa, lo que tarda en verse quién llegó o por dónde viene */
 function durationOf(card: Omit<PackageAlert, "at" | "durationMs">, durationMs: number) {
     if (card.map) return Math.max(durationMs, MAP_MS);
@@ -36,17 +39,22 @@ function durationOf(card: Omit<PackageAlert, "at" | "durationMs">, durationMs: n
  * no cambian nada). La de «ya está cerca» o «en tu puerta» lleva la cámara de la entrada si está
  * activada y tiene sus datos (`camera`: con la cámara aunque esté apagada, para probarla); la de «ya
  * está cerca» de Mercado Libre, el mapa del repartidor si hay sesión (`map`: igual, para probarlo).
+ * La de «en tu puerta» se queda hasta que la cierras o el paquete deja de estar en tu puerta.
  */
 export function showPackageAlert(card: Omit<PackageAlert, "at" | "durationMs">, test = false, opts: { camera?: boolean; map?: boolean } = {}): boolean {
     const api = window.dockApi?.alert;
     if (!api) return false;
     const { durationMs, hour, camera: cameraOn, map: mapOn } = usePackagesStore.getState().settings;
     const camera = (opts.camera ?? cameraOn) && cameraReady() ? cameraFor(card.variant, card.pkg.door) : undefined;
-    // La página de su compra, si el paquete ya la tiene: el mapa va directo a ella
-    const url = test ? null : (usePackagesStore.getState().packages.find((p) => p.id === card.pkg.id)?.url ?? null);
-    const map = (opts.map ?? mapOn) && mapReady() ? mapFor(card, test, url) : undefined;
-    // Con la cámara o el mapa, con su botón de cerrar
-    const withCamera = { ...card, camera, map, interactive: card.interactive || !!camera || !!map };
+    // La página de su compra, si el paquete ya la tiene, o los últimos 4 de su número (de su correo):
+    // con eso el mapa encuentra su item en tu lista
+    const pkg = test ? undefined : usePackagesStore.getState().packages.find((p) => p.id === card.pkg.id);
+    const map = (opts.map ?? mapOn) && mapReady() ? mapFor(card, test, pkg?.url ?? null, pkg?.orders?.at(-1) ?? null) : undefined;
+    // En tu puerta: sin tiempo, y no se guarda en el dock al cerrarla
+    const sticky = card.variant === "near" && card.pkg.door === true;
+    if (sticky && !test) atDoor.add(card.pkg.id);
+    // Con la cámara, el mapa o en tu puerta, con su botón de cerrar
+    const withCamera = { ...card, camera, map, interactive: card.interactive || !!camera || !!map || sticky, ...(sticky ? { sticky, tuck: false } : null) };
     const alert: PackageAlert = {
         ...withCamera,
         at: Date.now(),
@@ -65,7 +73,7 @@ export function showPackageAlert(card: Omit<PackageAlert, "at" | "durationMs">, 
 export function notePackageEmail(title: string, message: string): string {
     const email = splitPackageMessage(message);
     if (!email) return message;
-    const event = parsePackageEmail({ subject: title, text: email.text, domain: email.domain, at: email.at, key: email.key });
+    const event = parsePackageEmail({ subject: title, text: email.text, domain: email.domain, at: email.at, key: email.key, order: email.order });
     if (!event) return email.text;
     usePackagesStore.getState().apply(event);
     return describePackageEvent(event);
@@ -145,6 +153,17 @@ export function usePackageAlerts() {
         return window.dockApi?.mercadolibre?.onSession(noteSession);
     }, []);
 
+    // La de «en tu puerta» se va sola cuando el paquete deja de estar en tu puerta (lo entregaron, no
+    // se pudo entregar…): antes de que salga la tarjeta de lo que pasó
+    useEffect(() => {
+        for (const id of atDoor) {
+            const p = packages.find((pkg) => pkg.id === id);
+            if (p && p.status === "out" && p.door === true) continue;
+            atDoor.delete(id);
+            void window.dockApi?.alert?.retire(id).catch(() => undefined);
+        }
+    }, [packages]);
+
     // Cada minuto (y al llegar un correo o cambiar los ajustes)
     useEffect(() => {
         const check = () => {
@@ -171,7 +190,8 @@ export function usePackageAlerts() {
             const { id } = action as PackageAction;
             // Las de la prueba no son paquetes de verdad
             if (id.startsWith("test-")) return;
-            if (action.action === "details") openPackageOrders(id);
+            if (action.action === "dismiss") atDoor.delete(id);
+            else if (action.action === "details") openPackageOrders(id);
             else if (action.action === "snooze") usePackagesStore.getState().snooze(id, snoozeUntil(usePackagesStore.getState().settings.hour));
         });
         return () => unsubscribe?.();

@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { CameraOff, LoaderCircle, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { CAMERA_RETRY_MS, cameraFail } from "@/lib/camera";
+import { CAMERA_LIVE_MS, CAMERA_RETRY_MS, CAMERA_SLOW_MS, cameraFail } from "@/lib/camera";
 import type { CameraFail, CameraView as View } from "@/types/camera";
 
 /**
  * La cámara de la entrada en la tarjeta de un paquete (src-tauri/src/camera.rs): pide una foto tras
  * otra mientras se ve (el XVR prepara poco más de una por segundo) y cambia a la nueva cuando ya está
- * lista, sin un cuadro en blanco entre las dos. Si la cámara no acepta el usuario o la contraseña,
+ * lista, sin un cuadro en blanco entre las dos. Pasados unos minutos (la de «en tu puerta» se queda
+ * hasta cerrarla), una cada pocos segundos. Si la cámara no acepta el usuario o la contraseña,
  * deja de pedir: los Dahua bloquean la cuenta tras varios fallos.
  *
  * near: dentro de la tarjeta de «ya está cerca» (compact: en chico, junto al producto, cuando el
@@ -24,6 +25,7 @@ export function CameraView({ view, onClose, compact = false, className = "" }: {
         if (!api) return;
         let alive = true;
         let shown: string | null = null;
+        const since = Date.now();
         const run = async () => {
             while (alive) {
                 try {
@@ -41,6 +43,7 @@ export function CameraView({ view, onClose, compact = false, className = "" }: {
                     setFail(null);
                     if (shown) URL.revokeObjectURL(shown);
                     shown = url;
+                    if (Date.now() - since > CAMERA_LIVE_MS) await new Promise((resolve) => setTimeout(resolve, CAMERA_SLOW_MS));
                 } catch (err) {
                     if (!alive) break;
                     const why = cameraFail(err);

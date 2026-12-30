@@ -16,12 +16,15 @@ const isPackage = (alert: DockAlert): alert is PackageAlert => (alert as Package
 const PILL_MS = 2600;
 /** Cuándo se quedan quietos los botones tras la entrada (para decirle a Rust dónde están) */
 const SETTLE_MS = 700;
+/** Con una que se queda («en tu puerta»), cada cuánto se le dice a Rust que la ventana sigue viva (la daría por colgada a los 2 minutos) */
+const ALIVE_MS = 30_000;
 
 /**
  * La ventana de la tarjeta del centro de la pantalla (src-tauri/src/alert.rs): pide las tarjetas
  * de una en una, muestra cada una su tiempo y, cuando no quedan, Rust cierra la ventana. El ratón
  * la atraviesa salvo en los botones de las tarjetas que los tienen (suscripciones y problemas de
- * un paquete).
+ * un paquete). La de un paquete en tu puerta no tiene tiempo: se va al cerrarla o cuando el dock
+ * avisa que ya no va (lo entregaron).
  */
 export function AlertApp() {
     const [current, setCurrent] = useState<{ key: number; alert: DockAlert } | null>(null);
@@ -30,6 +33,8 @@ export function AlertApp() {
     const [tucked, setTucked] = useState<"snooze" | "saved" | null>(null);
     const count = useRef(0);
     const started = useRef(false);
+    /** La de ahora, para el aviso de Rust de que la de «en tu puerta» ya no va */
+    const shown = useRef<DockAlert | null>(null);
 
     const next = useCallback(async () => {
         const alert = await window.dockApi?.alert?.next().catch(() => null);
@@ -48,8 +53,24 @@ export function AlertApp() {
     }, [next]);
 
     useEffect(() => {
+        shown.current = visible ? (current?.alert ?? null) : null;
+    });
+
+    // Rust: la de «en tu puerta» de ese paquete ya no va (lo entregaron)
+    useEffect(
+        () =>
+            window.dockApi?.alert?.onRetire((id) => {
+                const alert = shown.current;
+                if (alert && isPackage(alert) && alert.sticky && alert.pkg.id === id) setVisible(false);
+            }),
+        [],
+    );
+
+    useEffect(() => {
         if (!visible || !current) return;
         const { alert } = current;
+        // En tu puerta: se queda
+        if (isPackage(alert) && alert.sticky && !tucked) return;
         // Recogida: lo que dura la píldora. Si no, su tiempo; los paquetes con día de llegada se
         // guardan en el dock al terminar
         const timer = tucked
@@ -61,6 +82,15 @@ export function AlertApp() {
     // Los botones reciben el ratón cuando se quedan quietos; antes y después, nada
     const alert = current?.alert;
     const interactive = visible && !tucked && !!alert && (isSubscription(alert) || isPackage(alert)) && alert.interactive;
+    const sticky = visible && !tucked && !!alert && isPackage(alert) && alert.sticky === true;
+
+    // Mientras se ve una que se queda, Rust no debe darla por colgada (y cambiar la ventana por otra)
+    useEffect(() => {
+        if (!sticky) return;
+        const timer = setInterval(() => void window.dockApi?.alert?.alive().catch(() => undefined), ALIVE_MS);
+        return () => clearInterval(timer);
+    }, [sticky]);
+
     useEffect(() => {
         const api = window.dockApi?.alert;
         if (!api) return;

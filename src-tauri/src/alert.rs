@@ -11,12 +11,16 @@
 //! La UI del dock pide mostrar una (`alert_show`); la ventana las va pidiendo de una en una
 //! (`alert_next`) y, cuando no quedan, se cierra. Cada ventana nueva lleva otra etiqueta
 //! (alert-1, alert-2…), porque la anterior puede estar cerrándose todavía.
+//!
+//! La de un paquete en tu puerta (`sticky`) no tiene tiempo: se queda hasta que la cierras o el dock
+//! avisa que ya no va (`alert_retire`: lo entregaron). Mientras, la ventana dice que sigue viva
+//! (`alert_alive`) y las demás esperan su turno.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos};
 
@@ -31,6 +35,10 @@ const MAX_ALERT: usize = 8 * 1024;
 const MAX_ACTION: usize = 512;
 /// El evento con el que el dock recibe los botones pulsados
 const ACTION_EVENT: &str = "dock:alert-action";
+/// El que le dice a la ventana que la de «en tu puerta» de un paquete ya no va
+const RETIRE_EVENT: &str = "alert:retire";
+/// El id de un paquete (lo pone el dock)
+const MAX_ID: usize = 80;
 /// Tamaño de la ventana en píxeles lógicos: la tarjeta (la más alta, el resumen de la semana), su
 /// sombra y la animación de entrada
 const WIDTH: f64 = 520.0;
@@ -159,6 +167,40 @@ pub fn alert_next(app: AppHandle, window: WebviewWindow) -> Option<Value> {
     }
 }
 
+/// Las de «en tu puerta» de ese paquete que esperan en la cola. Cuántas se quitaron
+fn drop_sticky(state: &mut State, id: &str) -> usize {
+    let before = state.queue.len();
+    state.queue.retain(|alert| !(alert.get("sticky").and_then(Value::as_bool) == Some(true) && alert.pointer("/pkg/id").and_then(Value::as_str) == Some(id)));
+    before - state.queue.len()
+}
+
+/// La ventana muestra una que se queda («en tu puerta»): no está colgada
+#[tauri::command]
+pub fn alert_alive(app: AppHandle, window: WebviewWindow) {
+    with_state(&app, |state| {
+        if state.window.as_deref() == Some(window.label()) {
+            state.seen = Some(Instant::now());
+        }
+    });
+}
+
+/// Desde el dock: el paquete ya no está en tu puerta (lo entregaron): su tarjeta se quita de la cola
+/// y, si se ve, de la pantalla
+#[tauri::command]
+pub fn alert_retire(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+    if window.label() != "dock" || id.is_empty() || id.len() > MAX_ID {
+        return Err("Paquete no válido".into());
+    }
+    let current = with_state(&app, |state| {
+        drop_sticky(state, &id);
+        state.window.clone()
+    });
+    if let Some(label) = current {
+        let _ = app.emit_to(label.as_str(), RETIRE_EVENT, json!({ "id": id }));
+    }
+    Ok(())
+}
+
 /// Se pulsó un botón de la tarjeta («Recordar mañana», «Está bien»): lo hace el dock, que es quien
 /// guarda las suscripciones
 #[tauri::command]
@@ -273,7 +315,6 @@ fn raise(window: &WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn camera_cards_are_taller() {
@@ -283,6 +324,25 @@ mod tests {
         assert_eq!(height_of(&json!({ "type": "package", "camera": null })), HEIGHT);
         // Con el mapa del repartidor, aunque no tenga la cámara
         assert_eq!(height_of(&json!({ "type": "package", "map": { "id": "test", "product": null } })), CAMERA_HEIGHT);
+    }
+
+    #[test]
+    fn retire_door_cards() {
+        let mut state = State::default();
+        let t0 = Instant::now();
+        let door = |id: &str| json!({ "type": "package", "variant": "near", "sticky": true, "pkg": { "id": id } });
+        enqueue(&mut state, door("p1"), t0);
+        enqueue(&mut state, json!({ "type": "package", "variant": "delivered", "pkg": { "id": "p1" } }), t0);
+        enqueue(&mut state, door("p2"), t0);
+        enqueue(&mut state, json!({ "type": "bank" }), t0);
+        // Solo la de «en tu puerta» de ese paquete (su «entregado» y las demás se quedan)
+        assert_eq!(drop_sticky(&mut state, "p1"), 1);
+        assert_eq!(state.queue.len(), 3);
+        assert_eq!(state.queue.front(), Some(&json!({ "type": "package", "variant": "delivered", "pkg": { "id": "p1" } })));
+        assert_eq!(drop_sticky(&mut state, "p1"), 0);
+        assert_eq!(drop_sticky(&mut state, "otro"), 0);
+        assert_eq!(drop_sticky(&mut state, "p2"), 1);
+        assert_eq!(state.queue.len(), 2);
     }
 
     #[test]

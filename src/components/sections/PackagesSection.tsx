@@ -160,8 +160,7 @@ function describeMessage(event: ChatEvent, packages: TrackedPackage[], today: st
     const result = applyChatEvent(packages, event);
     const before = result && packages.find((p) => p.id === result.id);
     const after = result?.list.find((p) => p.id === result.id);
-    if (!before && after) return `${what}\n→ Es un envío que no conoces: crearía «${shortName(after.product)}»`;
-    if (!before || !after) return `${what}\n→ No sé de cuál de tus paquetes es: no cambiaría ninguno.`;
+    if (!before || !after) return `${what}\n→ No sé de cuál de tus paquetes es: no cambiaría ninguno (los paquetes salen de tus correos).`;
     const [from, to] = [statusText(before, today), statusText(after, today)];
     return `${what}\n→ ${from === to ? `Es de «${shortName(before.product)}» (ya decía «${to}»)` : `Cambiaría «${shortName(before.product)}»: ${from} → ${to}`}`;
 }
@@ -211,8 +210,9 @@ function sortPackages(list: TrackedPackage[], today: string) {
 
 /**
  * Paquetes: tus compras de Mercado Libre y Amazon, desde el correo (el mismo script de Gmail que las
- * suscripciones), los WhatsApp de la tienda o la paquetería y los avisos de la app de Mercado Libre. Cada cambio del envío sale en la tarjeta del centro (src/alert/PackageCard.tsx) y
- * los que van en camino, en la píldora «Paquetes» del dock.
+ * suscripciones); los WhatsApp de la tienda o la paquetería, los avisos de la app de Mercado Libre y
+ * tu lista de compras ponen al día los que ya están. Cada cambio del envío sale en la tarjeta del
+ * centro (src/alert/PackageCard.tsx) y los que van en camino, en la píldora «Paquetes» del dock.
  */
 export function PackagesSection() {
     const packages = usePackagesStore((s) => s.packages);
@@ -254,7 +254,7 @@ export function PackagesSection() {
                 {visible.length === 0 && (
                     <div className="flex flex-col items-center gap-1 px-3 py-5 text-center text-[11px] text-pill-fg/45">
                         <Package className="size-4" />
-                        Tus compras de Mercado Libre y Amazon salen aquí cuando llega su correo, un WhatsApp de la tienda o un aviso de la app (abajo eliges de dónde). Con tu sesión de Mercado Libre, también desde tu lista de compras.
+                        Tus compras de Mercado Libre y Amazon salen aquí cuando llega su correo (con el script de Gmail, abajo). Los WhatsApp de la tienda, los avisos de la app y tu lista de Mercado Libre ponen al día las que ya están.
                     </div>
                 )}
             </SettingsGroup>
@@ -288,7 +288,8 @@ export function PackagesSection() {
             </SettingsGroup>
             <p className="-mt-3 px-1 text-[10px] leading-relaxed text-pill-fg/40">
                 Salen con los correos de las últimas 12 horas (al importar el historial solo se llena la lista). Cuando el correo dice el día, la tarjeta
-                se guarda al terminar en la píldora «Paquetes» del dock, que se ve mientras haya algo en camino.
+                se guarda al terminar en la píldora «Paquetes» del dock, que se ve mientras haya algo en camino. La de «En tu puerta» no se va sola: se
+                queda hasta que la cierres o el paquete se entregue.
             </p>
 
             <CameraSettings onReady={setCameraOk} />
@@ -368,8 +369,8 @@ export function PackagesSection() {
                     <p>
                         Llegan como las demás notificaciones: de la app del teléfono (con «Reenviar mis notificaciones») o de WhatsApp para Windows. Solo se
                         leen los chats de Mercado Libre, Mercado Envíos, Amazon y las paqueterías (Estafeta, DHL, FedEx, 99 Minutos…); los demás chats no
-                        se leen. Si el envío no es de ninguno de tus paquetes, el de la tienda lo crea con lo que dice (sirve si no llegó el correo); si
-                        puede ser de dos, no se cambia ninguno.
+                        se leen. Si el envío no es de ninguno de tus paquetes, o puede ser de dos, no se cambia ninguno: los paquetes salen de tus
+                        correos.
                     </p>
                 </div>
                 <ChatTest packages={packages} today={today} />
@@ -386,8 +387,8 @@ export function PackagesSection() {
                     </p>
                     <p>
                         Llegan de la app del teléfono (con «Reenviar mis notificaciones»). El producto viene cortado («Lámpara De Escrit... y 1 más»): se
-                        junta con el del correo o el del WhatsApp por el principio del nombre. Si el envío no es de ninguno de tus paquetes (la app no
-                        siempre avisa al comprar), el primer aviso con el producto lo crea. La publicidad de la app no se lee.
+                        junta con el del correo o el del WhatsApp por el principio del nombre. Si el envío no es de ninguno de tus paquetes, no cambia
+                        nada: los paquetes salen de tus correos. La publicidad de la app no se lee.
                     </p>
                 </div>
                 <PushTest packages={packages} today={today} />

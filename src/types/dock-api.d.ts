@@ -160,6 +160,12 @@ declare global {
                 action: (action: SubscriptionAction | PackageAction) => Promise<void>;
                 /** En el dock: los botones pulsados en las tarjetas */
                 onAction: (callback: (action: SubscriptionAction | PackageAction) => void) => () => void;
+                /** Desde la ventana de la tarjeta, mientras se ve una que se queda («en tu puerta»): sigue viva */
+                alive: () => Promise<void>;
+                /** Desde el dock: la de «en tu puerta» de ese paquete ya no va (se quita de la pantalla y de la cola) */
+                retire: (id: string) => Promise<void>;
+                /** En la ventana de la tarjeta: la de «en tu puerta» de ese paquete ya no va */
+                onRetire: (callback: (id: string) => void) => () => void;
             };
             /** La cámara de la entrada, para las tarjetas de los paquetes (src-tauri/src/camera.rs) */
             camera?: {
@@ -189,7 +195,7 @@ declare global {
                 /** La página de la compra de un paquete ("test": la de la prueba), solo en memoria; null la olvida. Rechaza con el porqué si no es de Mercado Libre */
                 remember: (id: string, url: string | null) => Promise<void>;
                 /** Desde la tarjeta: abre el mapa encima de su hueco. El número de este mapa (sus avisos lo llevan) */
-                openMap: (input: { id: string; product: string | null; url: string | null; rect: MapRect; radius: [number, number, number, number] }) => Promise<number>;
+                openMap: (input: { id: string; product: string | null; url: string | null; order: string | null; rect: MapRect; radius: [number, number, number, number] }) => Promise<number>;
                 /** Desde la tarjeta: el hueco se movió */
                 moveMap: (rect: MapRect) => Promise<void>;
                 /** Desde la tarjeta: se va; el mapa también */
@@ -283,6 +289,11 @@ declare global {
                 onSection: (callback: (section: string) => void) => () => void;
                 send: (to: "dock" | "settings", message: unknown) => void;
                 onMessage: (callback: (message: unknown) => void) => () => void;
+                /** La ventana no tiene marco: sus botones de minimizar y maximizar */
+                minimize: () => Promise<void>;
+                toggleMaximize: () => Promise<void>;
+                /** Si está maximizada: ahora y cada vez que cambia de tamaño */
+                onMaximized: (callback: (maximized: boolean) => void) => () => void;
             };
             /** Widgets del escritorio en el monitor principal (solo Tauri): crea, mueve o cierra su ventana */
             desktopWidgets?: {

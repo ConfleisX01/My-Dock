@@ -2,21 +2,25 @@
 // cada página de sus ventanas antes que los de la página, y Rust lo llama con su CONFIG:
 //
 //   { mode: "login" }  la ventana para iniciar sesión: avisa cuando ya se ve tu cuenta
-//   { mode: "map", product, slot }  la del mapa: la página es invisible. En la lista de tus
-//      compras busca la del producto (o la que va en camino) y entra; en la de la compra busca el
-//      mapa y deja ver solo eso, donde cae el hueco de la tarjeta (slot: left, top, width, height
-//      y las esquinas, en píxeles CSS de esta ventana)
-//   { mode: "list" }  la que lee tu lista de compras (una ventana que no se ve): de cada compra, su
-//      página, los renglones de su tarjeta y el nombre del producto (list)
+//   { mode: "map", id, url, order, product, slot }  la del mapa: la página es invisible. En la
+//      lista de tus compras busca el item de la compra: por su número (id, si el paquete ya tiene
+//      su página url; order, los últimos 4 de su correo), por el producto o, si solo uno lo trae,
+//      el que trae el mapa del repartidor (los que van en camino lo traen en la lista). Deja ver
+//      solo ese mapa, donde cae el hueco de la tarjeta (slot: left, top, width, height y las
+//      esquinas, en píxeles CSS de esta ventana); si el item no lo trae, entra en la página de la
+//      compra (la del enlace de su foto) y lo busca ahí
+//   { mode: "list" }  la que lee tu lista de compras (una ventana que no se ve): de cada item (un
+//      <li>), la página de su compra, sus renglones, el nombre del producto si lo dice y si trae
+//      el mapa (list)
 //
-// Lo que pasa queda en window.__myDockMap ({ state, info, list }), que Rust lee cada poco. info
-// solo dice qué se encontró (cuántos marcos y de qué sitios); list va solo al dock, que guarda de
-// cada compra su página, el producto y el estado.
+// Lo que pasa queda en window.__myDockMap ({ state, info, list, url }), que Rust lee cada poco.
+// info solo dice qué se encontró (cuántos marcos y de qué sitios); list va solo al dock, que guarda
+// de cada compra su página, el producto y el estado; url, la página de la compra del mapa que se ve.
 (function (CONFIG) {
     "use strict";
     if (window.top !== window) return;
 
-    const status = { state: "start", info: null, list: null };
+    const status = { state: "start", info: null, list: null, url: null };
     try {
         Object.defineProperty(window, "__myDockMap", { value: status });
     } catch (_) {
@@ -136,13 +140,15 @@
         }
     };
 
-    /** Qué hay en la página (para el porqué de una prueba): cuántos marcos y de qué sitios, nada más */
+    /** Qué hay en la página (para el porqué de una prueba): cuántos marcos y de qué sitios, cuántos items y enlaces, nada más */
     function diag() {
         const frames = [...document.querySelectorAll("iframe")];
         const hosts = [...new Set(frames.map((f) => hostOf(f.src || f.getAttribute("src") || "")))].slice(0, 4);
+        const list = items();
         return [
             `marcos: ${frames.length}${hosts.length > 0 ? ` (${hosts.join(", ")})` : ""}`,
             `Google Maps: ${document.querySelectorAll(".gm-style").length}`,
+            `items: ${list.length} (con mapa: ${list.filter((it) => it.map).length})`,
             `enlaces a compras: ${purchaseLinks().length}`,
         ].join(" · ");
     }
@@ -164,26 +170,33 @@
     /** Los botones que llevan a la compra (si no son enlaces) */
     const OPEN = /^(ver compra|ver detalle|ver detalle de la compra|ver envio|ver estado|ver estado del envio|seguir envio|seguir paquete|seguir compra)$/;
 
-    // Lo que se lee: no el texto de los scripts (los datos de la página también dicen «llega hoy»)
+    // Lo que se lee: no el texto de los scripts (los datos de la página también dicen «llega hoy») ni
+    // el de los mapas (los items que van en camino traen uno de Google Maps, con sus avisos y botones)
     const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA)$/;
-    const readable = { acceptNode: (n) => (SKIP.test(n.parentElement?.tagName ?? "") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) };
+    const MAP_PARTS = "[data-testid='map'], .gm-style, .mapboxgl-map, .maplibregl-map, .leaflet-container, [id^='google-map'], [id^='map-list-item-desktop-map'], iframe";
+    const readable = {
+        acceptNode: (n) => {
+            const el = n.parentElement;
+            return !el || SKIP.test(el.tagName) || el.closest(MAP_PARTS) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        },
+    };
 
     /**
      * Los textos que dicen algo así, en orden. Si uno está partido en varios («Llega <b>hoy</b>», o dos
      * textos seguidos como los arma React), el elemento más chico que los junta (no uno que junta varias
      * compras: ese contiene a otro que también lo dice)
      */
-    function texts(test, max = 40) {
+    function texts(test, max = 40, root = document.body) {
         const nodes = [];
         const boxes = [];
         const tried = new Set();
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, readable);
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, readable);
         for (let node = walker.nextNode(); node && nodes.length < max; node = walker.nextNode()) {
             if (test(fold(node.nodeValue))) {
                 nodes.push(node);
                 continue;
             }
-            for (let box = node.parentElement; box && box !== document.body && !tried.has(box); box = box.parentElement) {
+            for (let box = node.parentElement; box && box !== root && box !== document.body && !tried.has(box); box = box.parentElement) {
                 tried.add(box);
                 const text = box.textContent;
                 if (text.length > 240) break;
@@ -230,31 +243,102 @@
         return found;
     }
 
+    /** Lo que trae un mapa (Google Maps en los items que van en camino; Mapbox o Leaflet en otras páginas) */
+    const MAP_BOX = ".gm-style, [data-testid='map'], .mapboxgl-map, .maplibregl-map, .leaflet-container";
+    /** Los números largos de un enlace: el de la compra, packId y orderId */
+    const numbersOf = (href) => href.match(/\d{10,20}/g) ?? [];
+
+    /**
+     * Los items de tu lista: cada <li> con el enlace de una sola compra. Su página es la del enlace de
+     * su foto (lleva a la compra, con packId y orderId); `map`, si trae el mapa del repartidor
+     */
+    function items() {
+        const out = [];
+        const seen = new Set();
+        for (const li of document.querySelectorAll("li")) {
+            const own = [...li.querySelectorAll("a[href]")].filter((a) => PURCHASE.test(a.href));
+            const ids = new Set(own.map((a) => a.href.match(PURCHASE)[1]));
+            // Uno que junta varias compras (la lista dentro de otra) no es un item
+            if (ids.size !== 1) continue;
+            const [id] = ids;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            const photo = own.find((a) => /thumbnail/i.test(`${a.id} ${a.dataset.testid ?? ""}`)) ?? own.find((a) => a.querySelector("img"));
+            const link = photo ?? own.find((a) => /\/status\b/i.test(a.href)) ?? own[0];
+            out.push({ el: li, id, url: link.href, numbers: [...new Set(own.flatMap((a) => numbersOf(a.href)))], map: !!li.querySelector(MAP_BOX) });
+            if (out.length === 60) break;
+        }
+        return out;
+    }
+
+    /**
+     * El item de la compra en tu lista: por su número (todo si el paquete ya tiene su página; si no,
+     * los últimos 4 del de su correo) o por el producto. Si no, y después de dar tiempo a que salga
+     * toda la lista, el único que trae el mapa (va en camino ahora; con dos o más, ninguno: mejor nada
+     * que el mapa de otra). En una lista sin items (<li>), por lo que dicen sus textos
+     */
     function findPurchase(waited) {
-        // La del producto («Lámpara De Escrit...» de un aviso de la app también vale: por el principio)
+        const list = items();
+        const { id, order } = CONFIG;
+        if (id) return list.find((it) => it.numbers.includes(id)) ?? null;
+        if (order) {
+            const mine = list.filter((it) => it.numbers.some((n) => n.endsWith(order)));
+            if (mine.length === 1) return mine[0];
+        }
+        // El producto («Lámpara De Escrit...» de un aviso de la app también vale: por el principio)
         const head = fold(CONFIG.product).split(" ").slice(0, 3).join(" ");
-        if (head.length >= 6) {
-            for (const node of texts((t) => t.includes(head))) {
-                const p = purchaseNear(node);
-                if (p) return p;
+        const named = head.length >= 6;
+        if (named) {
+            const item = list.find((it) => texts((t) => t.includes(head), 1, it.el).length > 0);
+            if (item) return item;
+            if (list.length === 0) {
+                for (const node of texts((t) => t.includes(head))) {
+                    const p = purchaseNear(node);
+                    if (p) return p;
+                }
             }
-            // Con otro nombre en la lista: solo si una sola llega hoy (mejor nada que el mapa de otra),
-            // y después de dar tiempo a que salga toda la lista
-            if (waited < 3000) return null;
+        }
+        if (waited < 3000) return null;
+        const live = list.filter((it) => it.map);
+        if (live.length === 1) return live[0];
+        if (live.length > 1) return named || order ? null : live[0];
+        // Con otro nombre: solo si una sola llega hoy. Sin producto (la prueba): la que llega hoy y, si
+        // no, la que va en camino
+        if (named || order) {
             const today = purchasesSaying(TODAY);
             return today.length === 1 ? today[0] : null;
         }
-        // Sin producto (la prueba): la que llega hoy y, si no, la que va en camino
         return purchasesSaying(TODAY)[0] ?? purchasesSaying(SOON)[0] ?? null;
     }
 
     function searchList() {
         set("searching");
         const started = Date.now();
+        // El item con mapa que se encontró, y desde cuándo (su mapa puede tardar en armarse)
+        let waiting = null;
         const tick = () => {
-            const found = document.body ? findPurchase(Date.now() - started) : null;
-            if (found && go(found)) return;
-            if (Date.now() - started > 15000) {
+            const waited = Date.now() - started;
+            const found = waiting?.item ?? (document.body ? findPurchase(waited) : null);
+            if (found?.el && found.map) {
+                const scope = items().find((it) => it.id === found.id);
+                const map = scope ? findMap(10000, scope.el) : null;
+                if (map) {
+                    showFrom(scope, map);
+                    return;
+                }
+                if (!waiting) {
+                    waiting = { item: found, since: Date.now() };
+                    // Un mapa lejos de la vista puede no armarse hasta verse
+                    scope?.el.scrollIntoView({ block: "center" });
+                }
+                // No se armó: el de la página de la compra
+                if (Date.now() - waiting.since > 8000 && go({ href: found.url })) return;
+            } else if (found && go(found.el ? { href: found.url } : found)) {
+                return;
+            }
+            // El paquete ya tiene su página pero no está en la lista: directo a ella
+            if (!found && CONFIG.url && waited > 6000 && go({ href: CONFIG.url })) return;
+            if (waited > 20000) {
                 set("nopurchase", diag());
                 return;
             }
@@ -265,8 +349,8 @@
 
     // --- Tu lista de compras: cada una con su página y lo que dice su tarjeta -------------------------------
 
-    /** Lo que no es el nombre del producto: los botones, las fotos sin nombre */
-    const NOT_TITLE = /^(volver a comprar|comprar (de nuevo|otra vez)|ver (compra|detalle|producto|envio|estado)|calificar|opinar|agregar al carrito|ayuda|devolver|cancelar|imagen|foto|thumbnail|image|logo|mercado ?libre)\b/;
+    /** Lo que no es el nombre del producto: los botones, las fotos sin nombre, el logo de un mapa */
+    const NOT_TITLE = /^(volver a comprar|comprar (de nuevo|otra vez)|ver (compra|detalle|producto|envio|estado)|calificar|opinar|agregar al carrito|ayuda|devolver|cancelar|imagen|foto|thumbnail|image|logo|mercado ?libre|google)\b/;
     /** La página de un producto (MLM-1234567890, /p/MLM…) */
     const ITEM = /(?:^|[/.-])MLM-?\d{6,}|articulo\.mercadolibre|\/p\/MLM/i;
 
@@ -284,28 +368,32 @@
         return card;
     }
 
-    /** Lo que dice la tarjeta, renglón por renglón y sin repetir */
+    /** Lo que dice la tarjeta, renglón por renglón (los textos de cada párrafo o caja juntos) y sin repetir; sin lo de su mapa */
     function linesOf(card) {
-        let text = card.innerText || "";
-        // Sin su diseño (una página que no se armó): sus textos, uno por renglón
-        if (!text.includes("\n")) {
-            const parts = [];
-            const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, readable);
-            for (let node = walker.nextNode(); node; node = walker.nextNode()) parts.push(node.nodeValue);
-            text = parts.join("\n");
-        }
         const out = [];
-        for (const raw of text.split(/\n+/)) {
-            const line = raw.replace(/\s+/g, " ").trim().slice(0, 160);
-            if (line && !out.includes(line)) out.push(line);
-            if (out.length === 16) break;
+        let line = "";
+        let block = null;
+        const flush = () => {
+            const text = line.replace(/\s+/g, " ").trim().slice(0, 160);
+            if (text && !out.includes(text)) out.push(text);
+            line = "";
+        };
+        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, readable);
+        for (let node = walker.nextNode(); node && out.length < 16; node = walker.nextNode()) {
+            const box = node.parentElement.closest("p, h1, h2, h3, h4, h5, h6, li, div, a, button, td") ?? card;
+            if (box !== block) {
+                flush();
+                block = box;
+            }
+            line += node.nodeValue;
         }
-        return out;
+        flush();
+        return out.slice(0, 16);
     }
 
-    /** El nombre del producto: el de su foto o el de su enlace */
+    /** El nombre del producto: el de su foto o el de su enlace (no los de un mapa) */
     function titlesOf(card) {
-        const found = [...card.querySelectorAll("img[alt]")].map((img) => img.alt);
+        const found = [...card.querySelectorAll("img[alt]")].filter((img) => !img.closest(MAP_PARTS)).map((img) => img.alt);
         for (const a of card.querySelectorAll("a[href]")) if (ITEM.test(a.href) && !PURCHASE.test(a.href)) found.push(a.textContent);
         const out = [];
         for (const raw of found) {
@@ -332,6 +420,13 @@
         return out;
     }
 
+    /** Los items de la lista (si no tiene, las tarjetas alrededor de cada enlace a una compra) */
+    function listed() {
+        const list = items();
+        if (list.length === 0) return cards();
+        return list.map((it) => ({ url: it.url, lines: linesOf(it.el), titles: titlesOf(it.el), map: it.map }));
+    }
+
     /** Espera a que salga la lista (y deje de crecer) y la deja en status.list */
     function readList() {
         set("searching");
@@ -343,7 +438,7 @@
             steady = count > 0 && count === last ? steady + 1 : 0;
             last = count;
             if (steady >= 2 || Date.now() - started > 15000) {
-                status.list = count > 0 ? cards() : [];
+                status.list = count > 0 ? listed() : [];
                 set("list", diag());
                 return;
             }
@@ -357,19 +452,20 @@
     const MAPISH = /map|mapa|track|rastre|seguimiento|ubicaci|location|geo|route|ruta|driver|repartidor|courier|carrier/i;
     const NOT_MAP = /recaptcha|captcha|doubleclick|googletag|googlesyndication|adservice|analytics|hotjar|clarity|facebook|youtube|vimeo|player|zendesk|survey|feedback|chat|melidata/i;
 
-    function findMap(waited) {
+    /** El mapa de la página (o de un item de la lista: `root`) */
+    function findMap(waited, root = document) {
         // Google Maps (o Mapbox, Leaflet) en la misma página: su caja
-        for (const gm of document.querySelectorAll(".gm-style")) {
+        for (const gm of root.querySelectorAll(".gm-style")) {
             const box = gm.parentElement;
             if (box && sized(box) && shows(box)) return { el: box, kind: "Google Maps" };
         }
-        for (const el of document.querySelectorAll(".mapboxgl-map, .maplibregl-map, .leaflet-container")) {
+        for (const el of root.querySelectorAll(".mapboxgl-map, .maplibregl-map, .leaflet-container")) {
             if (sized(el) && shows(el)) return { el, kind: el.classList.contains("leaflet-container") ? "Leaflet" : "Mapbox" };
         }
         // Un marco con el mapa: el que se llama así y va con la página; si no, uno que no se mueve
         let biggest = null;
         let floating = null;
-        for (const frame of document.querySelectorAll("iframe")) {
+        for (const frame of root.querySelectorAll("iframe")) {
             const src = frame.src || frame.getAttribute("src") || "";
             const words = [src, frame.title, frame.name, frame.id, String(frame.className), frame.getAttribute("aria-label") || ""].join(" ");
             const r = sized(frame);
@@ -384,7 +480,7 @@
             }
         }
         // Un mapa fijo (una imagen)
-        for (const img of document.querySelectorAll("img")) {
+        for (const img of root.querySelectorAll("img")) {
             const src = img.currentSrc || img.getAttribute("src") || "";
             if (/staticmap|maps\.googleapis\.com|maps\.google\./i.test(src) && sized(img) && shows(img)) return { el: img, kind: "imagen de un mapa" };
         }
@@ -396,6 +492,8 @@
     }
 
     let shown = null;
+    /** El item de la lista cuyo mapa se ve (si es de la lista y no de la página de la compra) */
+    let shownItem = null;
 
     /** Pone el mapa en el hueco. Si es más ancho, se achica (hasta un 70 %): así se ve casi lo mismo que en la página */
     function place() {
@@ -425,7 +523,17 @@
         shown = { el: found.el, width };
         place();
         adopt(HIDDEN, SHOWN);
+        // La compra de este mapa: Rust se la guarda al paquete
+        if (!shownItem && PURCHASE.test(location.pathname)) status.url = location.href;
         set("map", found.kind);
+    }
+
+    /** El mapa de un item de la lista, sin entrar en la página de la compra */
+    function showFrom(item, found) {
+        shownItem = item.id;
+        status.url = item.url;
+        show(found);
+        keep();
     }
 
     // La tarjeta se movió (Rust lo llama con el hueco nuevo)
@@ -470,7 +578,7 @@
         tick();
     }
 
-    /** Mientras se ve: si la página cambia el mapa por otro (React lo vuelve a armar), lo busca otra vez */
+    /** Mientras se ve: si la página cambia el mapa por otro (React lo vuelve a armar), lo busca otra vez (en el mismo item, si es de la lista) */
     function keep() {
         let lost = 0;
         setInterval(() => {
@@ -484,7 +592,8 @@
                 shown = null;
                 set("loading");
             }
-            const found = findMap(10000);
+            const root = shownItem ? items().find((it) => it.id === shownItem)?.el : document;
+            const found = root ? findMap(10000, root) : null;
             if (found) show(found);
             else if (++lost === 20) set("nomap", diag());
         }, 1000);

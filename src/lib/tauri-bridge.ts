@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ISLAND_OBSERVER_OPTIONS, movesIslands } from "@/lib/observe";
 import type { FileDragEvent } from "@/types/taskbar";
 import type { OpenWindow } from "@/types/apps";
@@ -224,6 +225,9 @@ function install() {
             setHitRegions: (rects) => void invoke("set_hit_regions", { rects }),
             action: (action) => invoke("alert_action", { action }),
             onAction: (callback) => subscribe("dock:alert-action", callback),
+            alive: () => invoke("alert_alive"),
+            retire: (id) => invoke("alert_retire", { id: String(id) }),
+            onRetire: (callback) => subscribe<{ id: string }>("alert:retire", (p) => callback(p.id)),
         },
         camera: {
             config: () => invoke("camera_config"),
@@ -421,6 +425,20 @@ function install() {
             onSection: (callback) => subscribe<string>("settings:section", callback),
             send: (to, message) => void emitTo(to, "dock:link", message),
             onMessage: (callback) => subscribe("dock:link", callback),
+            // Sin marco: sus propios botones (capabilities/settings.json)
+            minimize: () => getCurrentWindow().minimize(),
+            toggleMaximize: () => getCurrentWindow().toggleMaximize(),
+            onMaximized: (callback) => {
+                const win = getCurrentWindow();
+                let alive = true;
+                const check = () => void win.isMaximized().then((maximized) => alive && callback(maximized), () => undefined);
+                check();
+                const off = win.onResized(check);
+                return () => {
+                    alive = false;
+                    void off.then((unlisten) => unlisten(), () => undefined);
+                };
+            },
         },
 
         // Widgets del escritorio (src-tauri/src/desktop_widgets.rs): su ventana la crea el dock

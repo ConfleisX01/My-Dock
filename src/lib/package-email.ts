@@ -8,9 +8,10 @@ import { MONTH, MONTHS, dates, plain, type Found } from "@/lib/email-text";
 //
 //   [amazon.com.mx|2026-12-22 10:12|Amazon.com.mx|3f9c2a71] Producto: Audífonos inalámbricos · Llega: jueves, 24 de diciembre · Número de guía: •7731
 //
-// (dominio del remitente | fecha y hora del correo | remitente | clave del pedido) y, después, el
-// producto y las frases del envío. La clave es un resumen del número de pedido, nunca el número, y
-// de la guía solo van los últimos 4. El asunto va de título. Aquí se entienden; lo demás se ignora.
+// (dominio del remitente | fecha y hora del correo | remitente | clave del pedido | y, de Mercado
+// Libre, los últimos 4 del número de la compra) y, después, el producto y las frases del envío. La
+// clave es un resumen del número de pedido, nunca el número, y de la guía solo van los últimos 4. El
+// asunto va de título. Aquí se entienden; lo demás se ignora.
 
 export const PACKAGE_SOURCE = "Paquetes";
 
@@ -32,6 +33,8 @@ export interface PackageEvent {
     domain: string;
     /** El resumen del número de pedido que manda el script (nunca el número) */
     key: string | null;
+    /** De Mercado Libre: los últimos 4 del número de la compra (del correo). Con ellos se encuentra en tu lista de compras */
+    order: string | null;
     product: string | null;
     /** Cuántos artículos van («y 2 artículos más» = 3) */
     items: number | null;
@@ -89,17 +92,17 @@ export function ordersUrl(store: PackageStore, domain: string): string {
 
 // --- El mensaje del script -----------------------------------------------------------------------------
 
-const HEADER = /^\[([^|\]]*)\|(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\|([^|\]]*)(?:\|([a-z0-9]{0,16}))?\]\s*/i;
+const HEADER = /^\[([^|\]]*)\|(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\|([^|\]]*)(?:\|([a-z0-9]{0,16}))?(?:\|(\d{4}))?\]\s*/i;
 
-/** Lo que manda el script: dominio, fecha y hora, remitente, clave y el extracto. null si no tiene esa forma */
-export function splitPackageMessage(message: string): { domain: string; at: number; sender: string; key: string | null; text: string } | null {
+/** Lo que manda el script: dominio, fecha y hora, remitente, clave, los últimos 4 de la compra y el extracto. null si no tiene esa forma */
+export function splitPackageMessage(message: string): { domain: string; at: number; sender: string; key: string | null; order: string | null; text: string } | null {
     const m = message.match(HEADER);
     if (!m) return null;
     const [y, mo, d] = m[2].split("-").map(Number);
     const [h, mi] = (m[3] ?? "12:00").split(":").map(Number);
     const at = new Date(y, mo - 1, d, h, mi).getTime();
     if (Number.isNaN(at)) return null;
-    return { domain: m[1].trim().toLowerCase(), at, sender: m[4].trim(), key: m[5]?.toLowerCase() || null, text: message.slice(m[0].length) };
+    return { domain: m[1].trim().toLowerCase(), at, sender: m[4].trim(), key: m[5]?.toLowerCase() || null, order: m[6] ?? null, text: message.slice(m[0].length) };
 }
 
 // --- Qué pasó con el envío ------------------------------------------------------------------------------
@@ -450,11 +453,12 @@ const PREFIXES = /^\s*((rv|fw|fwd|re)\s*:\s*)+/i;
 export type ShippingUpdate = Omit<PackageEvent, "store" | "storeName" | "domain">;
 
 /** Qué dice un correo de una compra. null si no es de Mercado Libre o Amazon, o no se entiende */
-export function parsePackageEmail(input: { subject: string; text: string; domain: string; at: number; key?: string | null }): PackageEvent | null {
+export function parsePackageEmail(input: { subject: string; text: string; domain: string; at: number; key?: string | null; order?: string | null }): PackageEvent | null {
     const store = storeOf(input.domain);
     if (!store) return null;
     const update = parseShipping(input);
-    return update && { store: store.store, storeName: store.name, domain: store.domain, ...update };
+    // Los últimos 4 de la compra solo sirven para tu lista de Mercado Libre
+    return update && { store: store.store, storeName: store.name, domain: store.domain, ...update, order: store.store === "mercadolibre" && /^\d{4}$/.test(input.order ?? "") ? input.order! : null };
 }
 
 /**
@@ -511,6 +515,7 @@ export function parseShipping(input: { subject: string; text: string; at: number
 
     return {
         key: input.key ?? null,
+        order: null,
         product: productOf(subject, input.text),
         items: itemsOf(all),
         status,

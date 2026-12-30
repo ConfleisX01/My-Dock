@@ -1353,6 +1353,8 @@ pub fn run() {
             alert::alert_show,
             alert::alert_next,
             alert::alert_action,
+            alert::alert_alive,
+            alert::alert_retire,
             camera::camera_config,
             camera::camera_save,
             camera::camera_clear,

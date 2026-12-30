@@ -5,20 +5,26 @@ export interface MlSession {
 
 /**
  * El mapa del repartidor en una tarjeta: de qué paquete ("test" en las pruebas), la página de su
- * compra si ya la tiene y su producto, para encontrarla en tu lista si no
+ * compra si ya la tiene y, para encontrarla en tu lista si no, los últimos 4 del número de la compra
+ * (de su correo) y su producto
  */
 export interface PackageMap {
     id: string;
     product: string | null;
     url?: string | null;
+    order?: string | null;
 }
 
-/** Una compra de tu lista de Mercado Libre: su número, su página y lo que dice su tarjeta (renglones y nombres del producto) */
+/**
+ * Un item de tu lista de Mercado Libre: el número de la compra, su página (la del enlace de la foto),
+ * lo que dice (renglones y nombres del producto, si los trae) y si trae el mapa del repartidor
+ */
 export interface MlPurchase {
     id: string;
     url: string;
     lines: string[];
     titles: string[];
+    map?: boolean;
 }
 
 /** Lo que se leyó de tu lista; `info`: qué había en la página (cuántos enlaces a compras), para cuando no sale ninguna */

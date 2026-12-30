@@ -7,7 +7,8 @@ import { usePackagesStore } from "@/stores/packages.store";
 // Cada paquete de Mercado Libre con la página de su compra (src/lib/ml-purchases.ts): con cada aviso
 // de uno que todavía no la tiene, el dock lee tu lista (un rato después, y como mucho cada 10
 // minutos) y solo la enlaza. «Actualizar» en Configuración › Paquetes (readPurchases con `sync`)
-// trae además los estados y las compras que no conocías. Lo que el mapa encuentra también se guarda.
+// trae además los estados; las compras que no son de ningún paquete no se agregan (los paquetes salen
+// de los correos). Lo que el mapa encuentra también se guarda.
 
 export interface PurchasesResult {
     counts: Record<ListedChange, number>;

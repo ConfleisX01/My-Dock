@@ -11,12 +11,16 @@
 //!   solo ese perfil. Se inicia una vez en una ventana normal con tus compras (Configuración ›
 //!   Paquetes); cuando ya se ve tu cuenta, queda guardada y la ventana se cierra sola.
 //! - La ventana del mapa es más grande que su hueco (es transparente y el ratón la atraviesa): así
-//!   la página se arma como en una PC, con su mapa, y no como en un teléfono. Sin la página de la
-//!   compra, abre la lista de tus compras y el script entra en la del producto (o en la que llega
-//!   hoy). Rust le pregunta al script cada poco qué pasa y se lo cuenta a la tarjeta (`dock:ml-map`).
+//!   la página se arma como en una PC, con su mapa, y no como en un teléfono. Abre la lista de tus
+//!   compras: los items que van en camino traen ahí el mapa del repartidor. El script busca el item
+//!   de la compra (por su número, si el paquete ya tiene su página o los últimos 4 de su correo; por
+//!   el producto; o el único con mapa) y deja ver solo su mapa; si el item no lo trae, entra en la
+//!   página de la compra y lo busca ahí. Rust le pregunta al script cada poco qué pasa y se lo
+//!   cuenta a la tarjeta (`dock:ml-map`).
 //! - Tu lista de compras (`ml_purchases`): el dock la abre en una ventana que no se ve y el script
-//!   devuelve de cada compra su página y lo que dice su tarjeta. Con eso cada paquete guarda la
-//!   página de su compra (src/lib/ml-purchases.ts): «Ver detalles» y el mapa van directo a ella.
+//!   devuelve de cada item su página (la del enlace de su foto), lo que dice y si trae el mapa. Con
+//!   eso cada paquete guarda la página de su compra (src/lib/ml-purchases.ts): «Ver detalles» va
+//!   directo a ella y el mapa, a su item.
 //! - Esas páginas no tienen acceso a los comandos del dock (sus ventanas no están en las
 //!   capacidades) y lo que dicen solo va al dock: la página de la compra donde salió el mapa se le
 //!   pasa al paquete (`dock:ml-linked`) y se recuerda en memoria.
@@ -47,8 +51,8 @@ const MAP_EVENT: &str = "dock:ml-map";
 /// El mapa encontró la página de la compra de un paquete: al dock, para guardarla con él
 const LINK_EVENT: &str = "dock:ml-linked";
 const SCRIPT: &str = include_str!("ml-page.js");
-/// Lo que se le pregunta al script
-const READ_STATE: &str = "window.__myDockMap ? { state: window.__myDockMap.state, info: window.__myDockMap.info } : null";
+/// Lo que se le pregunta al script (url: la página de la compra del mapa que se ve)
+const READ_STATE: &str = "window.__myDockMap ? { state: window.__myDockMap.state, info: window.__myDockMap.info, url: window.__myDockMap.url } : null";
 /// Y al de la lista (con las compras, al terminar)
 const READ_LIST: &str = "window.__myDockMap ? { state: window.__myDockMap.state, info: window.__myDockMap.info, list: window.__myDockMap.list } : null";
 const POLL: Duration = Duration::from_millis(400);
@@ -103,9 +107,12 @@ pub struct MapOpen {
     id: String,
     /// Para encontrar la compra en tu lista
     product: Option<String>,
-    /// La página de su compra, si el paquete ya la tiene (de tu lista): directo a ella
+    /// La página de su compra, si el paquete ya la tiene (de tu lista): se busca su item por el número
     #[serde(default)]
     url: Option<String>,
+    /// Los últimos 4 del número de la compra (de su correo), si todavía no tiene su página
+    #[serde(default)]
+    order: Option<String>,
     rect: Rect,
     /// Las esquinas del hueco (arriba a la izquierda, arriba a la derecha, abajo a la derecha, abajo a la izquierda)
     radius: Option<[f64; 4]>,
@@ -241,7 +248,12 @@ fn tidy(text: &str, max: usize) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !c.is_control()).take(max).collect()
 }
 
-/// Una compra de tu lista, como la manda el script: su número, su página y lo que dice su tarjeta
+/// Los últimos 4 del número de una compra: solo 4 cifras
+fn order_digits(text: Option<&str>) -> Option<String> {
+    text.map(str::trim).filter(|t| t.len() == 4 && t.bytes().all(|b| b.is_ascii_digit())).map(String::from)
+}
+
+/// Un item de tu lista, como lo manda el script: su número, su página, lo que dice y si trae el mapa
 fn listed(item: &Value) -> Option<Value> {
     let url = purchase_url(item.get("url")?.as_str()?)?;
     let id = purchase_id(&url)?;
@@ -251,7 +263,8 @@ fn listed(item: &Value) -> Option<Value> {
             .map(|list| list.iter().filter_map(Value::as_str).map(|text| tidy(text, len)).filter(|text| !text.is_empty()).take(count).collect())
             .unwrap_or_default()
     };
-    Some(json!({ "id": id, "url": url.as_str(), "lines": texts("lines", MAX_LINES, MAX_LINE), "titles": texts("titles", MAX_TITLES, MAX_PRODUCT) }))
+    let map = item.get("map").and_then(Value::as_bool).unwrap_or(false);
+    Some(json!({ "id": id, "url": url.as_str(), "lines": texts("lines", MAX_LINES, MAX_LINE), "titles": texts("titles", MAX_TITLES, MAX_PRODUCT), "map": map }))
 }
 
 /// Las compras de lo que leyó el script (cada una una vez, y no más de MAX_LISTED)
@@ -273,14 +286,17 @@ fn script(config: &Value) -> String {
 struct Signal {
     state: String,
     info: Option<String>,
+    /// La página de la compra del mapa que se ve (con su número)
+    url: Option<Url>,
 }
 
 impl Signal {
     fn new(state: &str) -> Self {
-        Self { state: state.into(), info: None }
+        Self { state: state.into(), info: None, url: None }
     }
 
-    /// Del resultado de READ_STATE (JSON). Solo estados conocidos; info, corta y sin controles
+    /// Del resultado de READ_STATE (JSON). Solo estados conocidos; info, corta y sin controles; url,
+    /// solo la página de una compra
     fn parse(json: &str) -> Option<Self> {
         let value: Value = serde_json::from_str(json).ok()?;
         let state = value.get("state")?.as_str()?;
@@ -292,7 +308,8 @@ impl Signal {
             .and_then(Value::as_str)
             .map(|text| text.chars().filter(|c| !c.is_control()).take(MAX_INFO).collect::<String>())
             .filter(|text| !text.trim().is_empty());
-        Some(Self { state: state.into(), info })
+        let url = value.get("url").and_then(Value::as_str).and_then(purchase_url).filter(|url| purchase_id(url).is_some());
+        Some(Self { state: state.into(), info, url })
     }
 
     fn failed(&self) -> bool {
@@ -539,6 +556,7 @@ pub async fn ml_map_open(app: AppHandle, window: WebviewWindow, input: MapOpen) 
         return Err("Mapa no válido".into());
     }
     let product = input.product.map(|p| p.chars().filter(|c| !c.is_control()).take(MAX_PRODUCT).collect::<String>()).filter(|p| !p.trim().is_empty());
+    let order = order_digits(input.order.as_deref());
     let radius = radius_of(input.radius);
     // La de su compra, si ya la tiene (y es de una compra, no la lista)
     let linked = input.url.as_deref().and_then(purchase_url).filter(|url| purchase_id(url).is_some());
@@ -546,10 +564,10 @@ pub async fn ml_map_open(app: AppHandle, window: WebviewWindow, input: MapOpen) 
     let place = placement_for(&window, input.rect).ok_or("No se sabe dónde está la tarjeta")?;
 
     let ml = app.state::<MercadoLibre>();
-    let (label, number, start) = ml.with(|inner| {
+    let (label, number, linked) = ml.with(|inner| {
         inner.created += 1;
         let label = format!("{MAP_PREFIX}{}", inner.created);
-        let start = linked.or_else(|| inner.found.get(&input.id).cloned()).unwrap_or_else(purchases);
+        let linked = linked.or_else(|| inner.found.get(&input.id).cloned());
         inner.map = Some(MapWindow {
             label: label.clone(),
             alert: window.label().to_string(),
@@ -562,10 +580,19 @@ pub async fn ml_map_open(app: AppHandle, window: WebviewWindow, input: MapOpen) 
             done: false,
             opened: Instant::now(),
         });
-        (label, inner.created, start)
+        (label, inner.created, linked)
     });
-    let config = json!({ "mode": "map", "product": product, "slot": slot_of(&place, input.rect, radius) });
-    let built = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(start))
+    // Siempre por tu lista: ahí cada compra que va en camino trae su mapa (con su número, el script
+    // encuentra su item; si no está, entra en su página)
+    let config = json!({
+        "mode": "map",
+        "id": linked.as_ref().and_then(purchase_id),
+        "url": linked.as_ref().map(Url::as_str),
+        "order": order,
+        "product": product,
+        "slot": slot_of(&place, input.rect, radius),
+    });
+    let built = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(purchases()))
         .title("My Dock: mapa del repartidor")
         .data_directory(ml.profile.clone())
         .initialization_script(script(&config))
@@ -738,9 +765,11 @@ fn map_state(app: &AppHandle, label: &str, signal: Signal) {
     let Some((alert, number, id)) = update else { return };
     let window = app.get_webview_window(label);
     if signal.state == "map" {
-        // Para la siguiente tarjeta de este paquete: directo a su compra (y el paquete la guarda)
-        if let Some(url) = window.as_ref().and_then(|w| w.url().ok()).filter(is_purchase) {
-            if id != "test" && purchase_id(&url).is_some() {
+        // Para la siguiente tarjeta de este paquete: su compra (y el paquete la guarda). La dice el
+        // script (la del item de la lista); si no, la página donde salió
+        let url = signal.url.clone().or_else(|| window.as_ref().and_then(|w| w.url().ok()).filter(|url| is_purchase(url) && purchase_id(url).is_some()));
+        if let Some(url) = url {
+            if id != "test" {
                 let _ = app.emit_to(DOCK, LINK_EVENT, json!({ "id": id, "url": url.as_str() }));
             }
             ml.with(|inner| inner.found.insert(id, url));
@@ -800,7 +829,7 @@ mod tests {
     fn listed_purchases() {
         let status = "https://myaccount.mercadolibre.com.mx/post-purchase/my-purchases/2000000000000002/status?packId=2000000000000012&orderId=2000000000000002";
         let read = json!({ "state": "list", "list": [
-            { "url": status, "lines": ["Llega hoy", "  Lámpara De Escritorio\u{7}  Led  ", "", "x".repeat(400)], "titles": ["Lámpara De Escritorio Led"] },
+            { "url": status, "lines": ["Llega hoy", "  Lámpara De Escritorio\u{7}  Led  ", "", "x".repeat(400)], "titles": ["Lámpara De Escritorio Led"], "map": true },
             // La misma compra otra vez, otro sitio, sin https, la lista (sin número), sin enlace, otra cosa
             { "url": "https://myaccount.mercadolibre.com.mx/post-purchase/my-purchases/2000000000000002/detail", "lines": ["Otra vez"] },
             { "url": "https://www.ejemplo.com/my-purchases/2000000000000003/status", "lines": ["En camino"] },
@@ -818,6 +847,9 @@ mod tests {
         assert_eq!(lines[..2], [json!("Llega hoy"), json!("Lámpara De Escritorio Led")]);
         assert_eq!(lines[2].as_str().unwrap().chars().count(), MAX_LINE);
         assert_eq!(purchases[0]["titles"], json!(["Lámpara De Escritorio Led"]));
+        // Si trae el mapa del repartidor (sin decirlo, no)
+        assert_eq!(purchases[0]["map"], json!(true));
+        assert_eq!(purchases[1]["map"], json!(false));
         assert_eq!(purchases[1]["id"], "2000000000000005");
         assert_eq!(purchases[1]["lines"], json!([]));
         assert_eq!(purchases[1]["titles"], json!(["Mochila urbana"]));
@@ -853,8 +885,25 @@ mod tests {
     }
 
     #[test]
+    fn purchase_digits() {
+        assert_eq!(order_digits(Some("8148")).as_deref(), Some("8148"));
+        assert_eq!(order_digits(Some(" 0042 ")).as_deref(), Some("0042"));
+        for bad in ["", "123", "12345", "12a4", "١٢٣٤"] {
+            assert_eq!(order_digits(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(order_digits(None), None);
+    }
+
+    #[test]
     fn signals() {
-        assert_eq!(Signal::parse(r#"{"state":"map","info":"Google Maps"}"#), Some(Signal { state: "map".into(), info: Some("Google Maps".into()) }));
+        assert_eq!(Signal::parse(r#"{"state":"map","info":"Google Maps"}"#), Some(Signal { state: "map".into(), info: Some("Google Maps".into()), url: None }));
+        // La compra del mapa: solo la página de una compra (con su número)
+        let status = "https://myaccount.mercadolibre.com.mx/post-purchase/my-purchases/2000000000000004/status?packId=2000000000000004&orderId=2000000000000004";
+        let with_url = Signal::parse(&json!({ "state": "map", "info": "Google Maps", "url": status }).to_string()).unwrap();
+        assert_eq!(with_url.url.map(String::from).as_deref(), Some(status));
+        for bad in ["https://myaccount.mercadolibre.com.mx/my_purchases/list", "https://www.ejemplo.com/my-purchases/2000000000000004/status", "javascript:alert(1)"] {
+            assert_eq!(Signal::parse(&json!({ "state": "map", "url": bad }).to_string()).unwrap().url, None, "{bad}");
+        }
         assert_eq!(Signal::parse(r#"{"state":"searching","info":null}"#), Some(Signal::new("searching")));
         assert_eq!(Signal::parse(r#"{"state":"searching","info":"  "}"#), Some(Signal::new("searching")));
         assert_eq!(Signal::parse("null"), None);

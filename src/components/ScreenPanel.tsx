@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentType, type Key } from "react
 import { AnimatePresence } from "motion/react";
 import * as motion from "motion/react-client";
 import { CloseButton, Header, Kbd, ListBox, SearchField } from "@heroui/react";
+import { Copy, Minus, Square, X } from "lucide-react";
 import { cn } from "cn";
 import { ActivitiesSection } from "@/components/sections/ActivitiesSection";
 import { AppearanceSection } from "@/components/sections/AppearanceSection";
@@ -116,9 +117,32 @@ export function ScreenPanel() {
     );
 }
 
+const windowButton = "flex size-8 items-center justify-center rounded-lg text-pill-fg/55 transition-colors hover:bg-pill-fg/10 hover:text-pill-fg";
+
+/** Los botones de la ventana de Configuración, que no tiene marco (src-tauri/src/settings_window.rs) */
+function WindowControls({ onClose }: { onClose: () => void }) {
+    const api = window.dockApi?.settings;
+    const [maximized, setMaximized] = useState(false);
+    useEffect(() => api?.onMaximized((value) => setMaximized(value)), [api]);
+    return (
+        <div className="flex items-center gap-0.5">
+            <button type="button" aria-label="Minimizar" onClick={() => void api?.minimize().catch(() => undefined)} className={windowButton}>
+                <Minus className="size-4" />
+            </button>
+            <button type="button" aria-label={maximized ? "Restaurar" : "Maximizar"} onClick={() => void api?.toggleMaximize().catch(() => undefined)} className={windowButton}>
+                {maximized ? <Copy className="size-3.5 -scale-x-100" /> : <Square className="size-3.5" />}
+            </button>
+            <button type="button" aria-label="Cerrar configuración" onClick={onClose} className={cn(windowButton, "hover:bg-red-500/85 hover:text-white")}>
+                <X className="size-4" />
+            </button>
+        </div>
+    );
+}
+
 /**
  * La configuración: el menú de páginas y la página. Como diálogo encima del dock (en el navegador)
- * o, `windowed`, ocupando su propia ventana (src/settings/SettingsApp.tsx)
+ * o, `windowed`, ocupando su propia ventana sin marco (src/settings/SettingsApp.tsx): se arrastra
+ * desde el título de arriba a la izquierda o desde la cabecera de la página
  */
 export function SettingsDialog({ onClose, windowed = false }: { onClose: () => void; windowed?: boolean }) {
     const section = useScreenPanelStore((s) => s.section);
@@ -156,6 +180,8 @@ export function SettingsDialog({ onClose, windowed = false }: { onClose: () => v
         return () => window.removeEventListener("keydown", onKey);
     }, []);
 
+    // Sin marco, la ventana se mueve desde aquí (lo que se pulsa dentro, como los botones, no la mueve)
+    const drag = windowed ? { "data-tauri-drag-region": "deep" } : {};
     const groups = SETTINGS_GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => matchesPage(p, query)) })).filter((g) => g.pages.length > 0);
     const first = groups[0]?.pages[0];
 
@@ -190,7 +216,7 @@ export function SettingsDialog({ onClose, windowed = false }: { onClose: () => v
                 aria-label="Secciones de configuración"
                 className="flex w-63 shrink-0 flex-col gap-3.5 overflow-y-auto border-r border-pill-fg/5 bg-pill-fg/[0.02] px-3 py-4.5 [scrollbar-width:none]"
             >
-                <div className="px-1.5">
+                <div {...drag} className="px-1.5">
                     <h2 id="screen-panel-title" className="text-[17px] font-bold text-pill-fg">Configuración</h2>
                     {version && <p className="mt-0.5 text-[11px] text-pill-fg/50">Versión {version}</p>}
                 </div>
@@ -260,7 +286,7 @@ export function SettingsDialog({ onClose, windowed = false }: { onClose: () => v
             </nav>
 
             <main className="flex min-w-0 flex-1 flex-col">
-                <header className="flex items-start justify-between gap-4 px-7 pb-4 pt-5.5">
+                <header {...drag} className="flex items-start justify-between gap-4 px-7 pb-4 pt-5.5">
                     <div className="min-w-0">
                         <p className="text-[11px] text-pill-fg/50">{settingsGroupOf(section)}</p>
                         <h3 className="mt-0.5 text-xl font-semibold text-pill-fg">{page.label}</h3>
@@ -268,7 +294,7 @@ export function SettingsDialog({ onClose, windowed = false }: { onClose: () => v
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                         <div ref={setActions} className="flex items-center gap-1.5 empty:hidden" />
-                        <CloseButton aria-label="Cerrar configuración" onPress={onClose} />
+                        {windowed ? <WindowControls onClose={onClose} /> : <CloseButton aria-label="Cerrar configuración" onPress={onClose} />}
                     </div>
                 </header>
 

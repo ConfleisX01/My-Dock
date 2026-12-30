@@ -60,7 +60,7 @@ export function DeliveryMap({ map, test, active, color, onGone, className = "" }
         const open = setTimeout(() => {
             const r = rect();
             if (!r) return;
-            api.openMap({ id: map.id, product: map.product, url: map.url ?? null, rect: r, radius: RADIUS })
+            api.openMap({ id: map.id, product: map.product, url: map.url ?? null, order: map.order ?? null, rect: r, radius: RADIUS })
                 .then((n) => {
                     if (cancelled) return;
                     number.current = n;
@@ -85,7 +85,7 @@ export function DeliveryMap({ map, test, active, color, onGone, className = "" }
             early.current = null;
             void api.closeMap().catch(() => undefined);
         };
-    }, [show, api, map.id, map.product, map.url]);
+    }, [show, api, map.id, map.product, map.url, map.order]);
 
     const failed = mapFailed(view.state);
     return (

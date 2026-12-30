@@ -1,6 +1,8 @@
-//! La ventana de Configuración: una ventana normal de Windows (con su barra de título, que se mueve,
-//! se cambia de tamaño y sale en la barra de tareas) en el monitor principal. Antes era un panel
-//! dentro de la ventana del dock, en el monitor vertical, que no se podía mover ni tomaba el foco.
+//! La ventana de Configuración: una ventana propia en el monitor principal, que se cambia de tamaño
+//! y sale en la barra de tareas. No tiene marco: se mueve desde su cabecera (data-tauri-drag-region)
+//! y sus botones de minimizar, maximizar y cerrar son de la página (src/components/ScreenPanel.tsx).
+//! Antes era un panel dentro de la ventana del dock, en el monitor vertical, que no se podía mover
+//! ni tomaba el foco.
 //!
 //! Carga la misma página que las demás ventanas; main.tsx monta la configuración al ver su
 //! etiqueta. La UI de la página pide al dock lo que solo él sabe o hace (src/lib/settings-link.ts).
@@ -60,7 +62,9 @@ pub fn open(app: &AppHandle, section: Option<String>) {
         .title("Configuración · My Dock")
         .min_inner_size(MIN_WIDTH_CSS, MIN_HEIGHT_CSS)
         .resizable(true)
-        .decorations(true)
+        // Sin barra de título ni bordes de Windows; la sombra sí (y con ella se nota dónde termina)
+        .decorations(false)
+        .shadow(true)
         .skip_taskbar(false)
         .focused(true)
         // Hasta que la UI se pinta (settings_ready): así no se ve un recuadro blanco
@@ -89,7 +93,7 @@ pub fn open(app: &AppHandle, section: Option<String>) {
 
 fn show(window: &WebviewWindow, dark: Option<bool>) {
     if let Some(dark) = dark {
-        // La barra de título con el tema del dock
+        // El tema de Windows de la ventana (el de su menú y su sombra), el del dock
         let _ = window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
     }
     let _ = window.show();

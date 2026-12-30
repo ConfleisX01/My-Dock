@@ -5,10 +5,11 @@ import type { PackageEvent } from "@/lib/package-email";
 import type { ChatEvent } from "@/lib/package-chat";
 import { applyChatEvent, applyListedPurchase, applyPackageEvent, stateKey, type ListedChange, type ListedPurchase, type PackageSettings, type TrackedPackage } from "@/lib/packages";
 
-// Tus paquetes de Mercado Libre y Amazon (desde el correo: src/lib/package-email.ts, los WhatsApp de
-// la tienda o la paquetería: src/lib/package-chat.ts, y los avisos de la app de Mercado Libre:
-// src/lib/package-push.ts, y tu lista de compras de Mercado Libre: src/lib/ml-purchases.ts) y cómo
-// avisar de ellos (src/lib/packages.ts). Solo en este equipo
+// Tus paquetes de Mercado Libre y Amazon y cómo avisar de ellos (src/lib/packages.ts). Salen de los
+// correos (src/lib/package-email.ts); los WhatsApp de la tienda o la paquetería
+// (src/lib/package-chat.ts), los avisos de la app de Mercado Libre (src/lib/package-push.ts) y tu
+// lista de compras de Mercado Libre (src/lib/ml-purchases.ts) cambian los que ya hay. Solo en este
+// equipo
 
 export const DEFAULT_PACKAGE_SETTINGS: PackageSettings = {
     enabled: true,
@@ -29,9 +30,9 @@ interface PackagesState {
     settings: PackageSettings;
     /** Un correo: cambia su paquete o crea uno */
     apply: (event: PackageEvent) => void;
-    /** Un WhatsApp o un aviso de la app: cambia su paquete, si se sabe cuál, o crea el de un envío nuevo de la tienda. El id del paquete, o null */
+    /** Un WhatsApp o un aviso de la app: cambia su paquete, si se sabe cuál (no crea uno). El id del paquete, o null */
     applyChat: (event: ChatEvent) => string | null;
-    /** Las compras de tu lista de Mercado Libre: cada paquete toma la suya; con `sync`, también su estado, y se crean las que van en camino. Cuántos de cada cosa */
+    /** Las compras de tu lista de Mercado Libre: cada paquete toma la suya; con `sync`, también su estado (no crea paquetes). Cuántos de cada cosa */
     applyPurchases: (purchases: ListedPurchase[], at: number, sync: boolean) => Record<ListedChange, number>;
     /** La página de la compra de un paquete (la encontró el mapa), si todavía no la tiene */
     link: (id: string, url: string) => void;
@@ -60,7 +61,7 @@ export const usePackagesStore = create<PackagesState>()(
                 return result.id;
             },
             applyPurchases: (purchases, at, sync) => {
-                const counts: Record<ListedChange, number> = { linked: 0, updated: 0, created: 0 };
+                const counts: Record<ListedChange, number> = { linked: 0, updated: 0 };
                 let list = get().packages;
                 for (const purchase of purchases) {
                     const result = applyListedPurchase(list, purchase, at, sync);
