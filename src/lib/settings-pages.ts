@@ -1,5 +1,5 @@
 import {
-    Bell, CalendarDays, ClipboardList, Cloud, createLucideIcon, Globe, Keyboard, LayoutDashboard, Lightbulb, Monitor, Moon, Package, PanelBottom, Pen,
+    Bell, CalendarDays, ClipboardList, Cloud, createLucideIcon, Globe, Keyboard, LayoutDashboard, Lightbulb, Monitor, Moon, Package, PanelBottom, PanelTop, Pen,
     Power, Search, Smartphone, Sparkles, Wallet, WalletCards, type LucideIcon,
 } from "lucide-react";
 import type { ScreenSection } from "@/stores/screen-panel.store";
@@ -39,9 +39,10 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     {
         title: "Aspecto",
         pages: [
-            { id: "appearance", label: "Apariencia", description: "Temas, colores, cristal líquido y movimiento", icon: Pen, keywords: ["tema", "colores", "acento", "degradado", "cristal", "portada", "animaciones"] },
+            { id: "appearance", label: "Apariencia", description: "Temas, colores, cristal líquido y movimiento", icon: Pen, keywords: ["tema", "colores", "acento", "degradado", "cristal", "vidrio", "esmerilado", "fondo de pantalla", "portada", "animaciones"] },
             { id: "pills", label: "Píldoras", description: "Qué píldoras se ven, en qué lado y cómo se portan al abrir una", icon: PillsIcon, keywords: ["widgets", "orden", "izquierda", "derecha", "ocultar", "cerrar sola", "compacto", "vista previa"] },
-            { id: "bar", label: "Barra de apps", description: "Apps fijadas, aspecto, posición y usarla como barra de tareas", icon: PanelBottom, keywords: ["apps", "fijar", "lupa", "barra de tareas", "notch", "bandeja", "reloj", "monitor"], isNew: true },
+            { id: "bar", label: "Barra de apps", description: "Apps fijadas, aspecto, posición y usarla como barra de tareas", icon: PanelBottom, keywords: ["apps", "fijar", "lupa", "barra de tareas", "notch", "bandeja", "reloj", "monitor", "boton de inicio"], isNew: true },
+            { id: "topbar", label: "Barra superior", description: "La franja de arriba del monitor, como la de Ubuntu: reloj, módulos y ajustes rápidos", icon: PanelTop, keywords: ["ubuntu", "gnome", "linux", "actividades", "escritorios virtuales", "reloj", "calendario", "volumen", "red", "wifi", "bluetooth", "modo oscuro", "apagar", "teclado", "cpu", "memoria", "barra de arriba"], isNew: true },
         ],
     },
     {

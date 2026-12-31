@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useTopBar } from "@/hooks/useTopBar";
 import { useHueStore } from "@/stores/hue.store";
 import { useSettingsStore } from "@/stores/settings.store";
 
@@ -6,10 +7,15 @@ const ERROR_MS = 4000;
 
 /**
  * Luz Hue: el servicio de Python solo corre mientras la píldora está activada en
- * Configuración › Píldoras; aquí se le avisa y se recibe su estado en vivo.
+ * Configuración › Píldoras o el foco se ve en la barra superior; aquí se le avisa y se recibe su
+ * estado en vivo (la barra superior solo lo escucha).
  */
 export function useHue() {
-    const enabled = useSettingsStore((s) => s.pillLayout.some((p) => p.id === "hue" && p.visible));
+    const pill = useSettingsStore((s) => s.pillLayout.some((p) => p.id === "hue" && p.visible));
+    const topBar = useSettingsStore((s) => s.topBar.hue);
+    // Solo con la barra superior activada (en la app de escritorio)
+    const { state: bar } = useTopBar();
+    const enabled = pill || (topBar && !!bar?.settings.enabled);
     const address = useSettingsStore((s) => s.hue.address);
 
     // Antes que setEnabled: el servicio arranca ya con el foco elegido

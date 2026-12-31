@@ -16,6 +16,9 @@
 //!
 //! - "En todos los monitores": una ventana más en cada uno de los demás monitores
 //!   ("taskbar-<id>"); la principal ("taskbar") sigue en el monitor elegido y es la de Win+1…9.
+//! - En el monitor principal, la barra principal no tiene ventana propia: va en la del escritorio
+//!   (desk.rs, etiqueta "desk") con la barra superior y los widgets, y su reserva en una ventana
+//!   invisible (desk::reserve). Aquí se decide su sitio igual que el de las demás.
 //! - "Apartarse de las ventanas": la barra se esconde (queda la pestaña) mientras una ventana
 //!   maximizada o que la pise esté en su monitor; aquí solo se decide, la UI la esconde.
 //! - Win+1…9 (win_keys.rs): abren las apps de la barra en su orden; los resuelve la UI.
@@ -35,6 +38,7 @@
 //! Los ajustes van en <datos>/dock-taskbar.json (se necesitan antes de crear la ventana); el
 //! aspecto de la barra (tamaño, lupa, ocultación) sigue en el store de apps de la UI.
 
+use crate::desk::{self, Desk};
 use crate::display::{self, Monitor, Rect};
 use crate::helper::Helper;
 use crate::paths;
@@ -44,7 +48,7 @@ use serde_json::{Value, json};
 use crate::win_keys::WinNumbers;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -54,7 +58,8 @@ use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, 
 use windows::Win32::Graphics::Gdi::PtInRect;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN, VK_MENU,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
+    VK_DOWN, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT, VK_UP,
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromRect, MonitorFromWindow};
 use windows::Win32::UI::Shell::{
@@ -311,23 +316,25 @@ pub fn is_bar(label: &str) -> bool {
 }
 
 /// Las barras que tocan, (etiqueta, monitor): la principal en el monitor elegido y, con "en todos
-/// los monitores", una en cada uno de los demás. Ninguna si está desactivada
+/// los monitores", una en cada uno de los demás. Ninguna si está desactivada. La principal, en el
+/// monitor del escritorio, va en su ventana (desk::LABEL)
 fn bars(monitors: &[Monitor], settings: &Settings) -> Vec<(String, Monitor)> {
     if !settings.enabled {
         return Vec::new();
     }
     let Some(main) = target(monitors, settings) else { return Vec::new() };
-    let mut list = vec![(LABEL.to_string(), main.clone())];
+    let hosted = desk::target(monitors).is_some_and(|m| m.id == main.id);
+    let mut list = vec![((if hosted { desk::LABEL } else { LABEL }).to_string(), main.clone())];
     if settings.all_monitors {
         list.extend(monitors.iter().filter(|m| m.id != main.id).map(|m| (format!("{LABEL}-{}", m.id), m.clone())));
     }
     list
 }
 
-/// Ventana a la vista, para saber si tapa la barra
+/// Ventana a la vista, para saber si tapa la barra (o los widgets, desk.rs)
 #[derive(Clone, Copy, Debug)]
-struct Seen {
-    rect: Rect,
+pub(crate) struct Seen {
+    pub(crate) rect: Rect,
     maximized: bool,
 }
 
@@ -355,11 +362,37 @@ fn is_covered(dodge: Dodge, monitor: &Monitor, bar: Rect, windows: &[Seen]) -> b
     }
 }
 
+/// Lo que se ve de una ventana, si se dibuja: visible, sin minimizar y sin esconder por el
+/// sistema (otro escritorio virtual, apps de la Store suspendidas). Sin los bordes invisibles: una
+/// maximizada en el monitor de al lado asomaría 8 px a este
+pub(crate) fn visible_rect(h: HWND) -> Option<Rect> {
+    unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+            return None;
+        }
+        let mut cloaked = 0u32;
+        let ok = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), size_of::<u32>() as u32).is_ok();
+        if ok && cloaked != 0 {
+            return None;
+        }
+        let mut r = RECT::default();
+        let framed = DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&mut r as *mut RECT).cast(), size_of::<RECT>() as u32).is_ok();
+        if !framed {
+            GetWindowRect(h, &mut r).ok()?;
+        }
+        if r.right <= r.left || r.bottom <= r.top {
+            return None;
+        }
+        Some(Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top })
+    }
+}
+
 /// Una ventana de app a la vista (como las de Alt+Tab): visible, sin minimizar ni esconder, sin
 /// dueña y que no sea del dock ni del sistema
 fn seen(h: HWND, own_pid: u32) -> Option<Seen> {
     unsafe {
-        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+        // Lo primero, lo que descarta a casi todas (la mayoría están ocultas)
+        if !IsWindowVisible(h).as_bool() {
             return None;
         }
         if GetWindow(h, GW_OWNER).is_ok_and(|owner| !owner.0.is_null()) {
@@ -373,31 +406,16 @@ fn seen(h: HWND, own_pid: u32) -> Option<Seen> {
         if pid == own_pid {
             return None;
         }
-        // Escondida por el sistema (otro escritorio virtual, apps de la Store suspendidas)
-        let mut cloaked = 0u32;
-        let ok = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), size_of::<u32>() as u32).is_ok();
-        if ok && cloaked != 0 {
-            return None;
-        }
         if NOT_WINDOWS.contains(&class_of(h).as_str()) {
             return None;
         }
-        // Lo que se ve, sin los bordes invisibles (una maximizada en el monitor de al lado
-        // asomaría 8 px a este)
-        let mut r = RECT::default();
-        let framed = DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&mut r as *mut RECT).cast(), size_of::<RECT>() as u32).is_ok();
-        if !framed {
-            GetWindowRect(h, &mut r).ok()?;
-        }
-        if r.right <= r.left || r.bottom <= r.top {
-            return None;
-        }
-        let rect = Rect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top };
+        let rect = visible_rect(h)?;
         Some(Seen { rect, maximized: IsZoomed(h).as_bool() })
     }
 }
 
-fn windows_on_screen(own_pid: u32) -> Vec<Seen> {
+/// Las ventanas de las apps que se ven ahora, de la de más arriba a la de más abajo
+pub(crate) fn windows_on_screen(own_pid: u32) -> Vec<Seen> {
     unsafe extern "system" fn each(h: HWND, lp: LPARAM) -> BOOL {
         // lp es el &mut Vec de abajo, vivo durante la llamada
         let list = unsafe { &mut *(lp.0 as *mut Vec<isize>) };
@@ -488,9 +506,10 @@ fn show_all_windows_taskbars() {
     }
 }
 
-/// Registra (si `new`) y coloca la appbar. En el hilo principal: el Explorador avisa a las
-/// ventanas del dock mientras tanto y ese hilo tiene que poder atenderlo
-fn appbar_set(own: isize, new: bool, reserved: &Reserved) {
+/// Registra (si `new`) y coloca la appbar; devuelve la franja que quedó. En el hilo principal: el
+/// Explorador avisa a las ventanas del dock mientras tanto y ese hilo tiene que poder atenderlo.
+/// También la usan las franjas de la ventana del escritorio (desk::reserve)
+pub(crate) fn appbar_set(own: isize, new: bool, reserved: &Reserved) -> RECT {
     let mut data = appbar_data(hwnd(own));
     if new {
         data.uCallbackMessage = APPBAR_CALLBACK;
@@ -513,18 +532,24 @@ fn appbar_set(own: isize, new: bool, reserved: &Reserved) {
         Edge::Right => rc.left = rc.right - t,
     }
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut data) };
+    data.rc
 }
 
-fn appbar_remove(own: isize) {
+pub(crate) fn appbar_remove(own: isize) {
     let mut data = appbar_data(hwnd(own));
     unsafe { SHAppBarMessage(ABM_REMOVE, &mut data) };
 }
 
-/// Pulsa y suelta las teclas (en orden; se sueltan al revés), como si fuera el teclado
+/// Pulsa y suelta las teclas (en orden; se sueltan al revés), como si fuera el teclado. Las
+/// flechas van como teclas extendidas (si no, Windows las toma por las del teclado numérico)
 pub(crate) fn press_keys(keys: &[VIRTUAL_KEY]) {
-    let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+    let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| {
+        let extended = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN].contains(&vk);
+        let flags = if extended { flags | KEYEVENTF_EXTENDEDKEY } else { flags };
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        }
     };
     let inputs: Vec<INPUT> = keys
         .iter()
@@ -640,10 +665,10 @@ impl Parking {
 
 /// Franja reservada como appbar
 #[derive(Clone, Debug, PartialEq)]
-struct Reserved {
-    monitor: Rect,
-    edge: Edge,
-    thickness: i32,
+pub(crate) struct Reserved {
+    pub(crate) monitor: Rect,
+    pub(crate) edge: Edge,
+    pub(crate) thickness: i32,
 }
 
 struct Inner {
@@ -667,6 +692,10 @@ struct Inner {
 pub struct Taskbar {
     app: AppHandle,
     helper: Arc<Helper>,
+    /// La ventana del escritorio, donde va la principal en el monitor principal
+    desk: Arc<Desk>,
+    /// La principal va ahora en la ventana del escritorio (Win+1…9 se le mandan a ella)
+    main_hosted: Arc<AtomicBool>,
     own_pid: u32,
     /// Capa de pantalla completa de cada barra (por su etiqueta)
     layers: Mutex<HashMap<String, Arc<WindowLayer>>>,
@@ -681,14 +710,23 @@ pub struct Taskbar {
 }
 
 /// Hay que llamarlo antes de `helper.start()` (la capa se suscribe a la ventana activa)
-pub fn start(app: AppHandle, helper: &Arc<Helper>, app_data: &Path, on_change: impl Fn(Value) + Send + Sync + 'static) -> Arc<Taskbar> {
+pub fn start(
+    app: AppHandle,
+    helper: &Arc<Helper>,
+    desk: Arc<Desk>,
+    app_data: &Path,
+    on_change: impl Fn(Value) + Send + Sync + 'static,
+) -> Arc<Taskbar> {
     let file = paths::data_file(app_data, "dock-taskbar.json");
     let restore_file = paths::data_file(app_data, "taskbar-restore.json");
     let settings = load(&file);
     let layers = HashMap::from([(LABEL.to_string(), window_layer::start(helper, window_layer::Mode::Fullscreen))]);
     let handle = app.clone();
+    let main_hosted = Arc::new(AtomicBool::new(false));
+    let hosted = Arc::clone(&main_hosted);
     let numbers = WinNumbers::new(move |index, shift| {
-        let _ = handle.emit_to(LABEL, "taskbar:number", json!({ "index": index, "shift": shift }));
+        let target = if hosted.load(Ordering::SeqCst) { desk::LABEL } else { LABEL };
+        let _ = handle.emit_to(target, "taskbar:number", json!({ "index": index, "shift": shift }));
     });
 
     // Quedó oculta de una vez anterior (el dock y el helper murieron a la vez). Si ahora toca
@@ -705,6 +743,8 @@ pub fn start(app: AppHandle, helper: &Arc<Helper>, app_data: &Path, on_change: i
     Arc::new(Taskbar {
         app,
         helper: Arc::clone(helper),
+        desk,
+        main_hosted,
         own_pid: std::process::id(),
         layers: Mutex::new(layers),
         parking: Arc::default(),
@@ -867,6 +907,10 @@ impl Taskbar {
             return;
         };
         for label in std::mem::take(&mut inner.reserved).into_keys() {
+            if label == desk::LABEL {
+                desk::unreserve(desk::STRIP_TASKBAR);
+                continue;
+            }
             if let Some(own) = self.app.get_webview_window(&label).and_then(|w| w.hwnd().ok()).map(raw) {
                 appbar_remove(own); // ya en el hilo principal
             }
@@ -907,6 +951,13 @@ impl Taskbar {
                 self.park(inner, &label, &window);
             }
         }
+        // La principal fuera de la ventana del escritorio (o ninguna): esa parte se va
+        let hosted = wanted.iter().any(|(label, _)| label == desk::LABEL);
+        self.main_hosted.store(hosted, Ordering::SeqCst);
+        if !hosted {
+            self.unreserve(inner, desk::LABEL);
+            self.desk.set(desk::Part::Taskbar, None);
+        }
         if wanted.is_empty() {
             self.restore_windows(inner);
             self.numbers.set_active(false);
@@ -923,6 +974,15 @@ impl Taskbar {
 
         let mut placed = false;
         for (label, monitor) in &wanted {
+            // En la ventana del escritorio: solo su sitio y su reserva (la ventana es de desk.rs)
+            if label == desk::LABEL {
+                placed = true;
+                self.reserve_hosted(inner, monitor);
+                let area = window_area(monitor, &inner.settings, inner.reserved.get(label));
+                self.desk.set(desk::Part::Taskbar, Some(area));
+                println!("[taskbar] en el escritorio, en {} ({:?}): {}x{} en ({}, {})", monitor.label, inner.settings.edge, area.width, area.height, area.x, area.y);
+                continue;
+            }
             // Las crea update/attach (sin el candado); si aún no está, ya se colocará
             let Some(window) = self.app.get_webview_window(label) else { continue };
             if self.parking.is_closing(label) {
@@ -958,7 +1018,8 @@ impl Taskbar {
     fn ensure_windows(&self) {
         let _one_at_a_time = self.creating.lock().unwrap();
         let settings = self.inner.lock().unwrap().settings.clone();
-        for (label, _) in bars(&display::monitors(), &settings) {
+        // La del escritorio la crea desk.rs
+        for (label, _) in bars(&display::monitors(), &settings).into_iter().filter(|(label, _)| label != desk::LABEL) {
             self.ensure_window(&label);
         }
     }
@@ -1066,11 +1127,32 @@ impl Taskbar {
         }
         let new = !inner.reserved.contains_key(label);
         inner.reserved.insert(label.to_string(), wanted.clone());
-        let _ = window.run_on_main_thread(move || appbar_set(own, new, &wanted));
+        let _ = window.run_on_main_thread(move || {
+            appbar_set(own, new, &wanted);
+        });
+    }
+
+    /// La de la ventana del escritorio: con su propia ventana invisible (desk::reserve)
+    fn reserve_hosted(&self, inner: &mut Inner, monitor: &Monitor) {
+        let thickness = css(inner.bar_css, monitor.scale);
+        if !inner.settings.reserve || inner.settings.dodge != Dodge::Off || thickness <= 0 {
+            self.unreserve(inner, desk::LABEL);
+            return;
+        }
+        let wanted = Reserved { monitor: monitor.bounds, edge: inner.settings.edge, thickness };
+        if inner.reserved.get(desk::LABEL) == Some(&wanted) {
+            return;
+        }
+        inner.reserved.insert(desk::LABEL.to_string(), wanted.clone());
+        let _ = self.app.run_on_main_thread(move || desk::reserve(desk::STRIP_TASKBAR, &wanted));
     }
 
     fn unreserve(&self, inner: &mut Inner, label: &str) {
         if inner.reserved.remove(label).is_none() {
+            return;
+        }
+        if label == desk::LABEL {
+            let _ = self.app.run_on_main_thread(|| desk::unreserve(desk::STRIP_TASKBAR));
             return;
         }
         let Some(window) = self.app.get_webview_window(label) else { return };
@@ -1247,14 +1329,17 @@ mod tests {
         let monitors = [monitor(1, "Izquierda", -1920, false, 1.0), monitor(2, "Principal", 0, true, 1.0), monitor(3, "Derecha", 1920, false, 1.0)];
         let mut settings = Settings { enabled: true, ..Settings::default() };
         let labels = |s: &Settings| bars(&monitors, s).into_iter().map(|(l, m)| (l, m.id)).collect::<Vec<_>>();
-        assert_eq!(labels(&settings), vec![("taskbar".to_string(), 2)]);
+        // En el monitor principal, la principal va en la ventana del escritorio
+        assert_eq!(labels(&settings), vec![("desk".to_string(), 2)]);
+        settings.display_id = Some(1);
+        assert_eq!(labels(&settings), vec![("taskbar".to_string(), 1)]);
         // En todos: la principal sigue en el elegido y es la primera
         settings.all_monitors = true;
         settings.display_id = Some(3);
         assert_eq!(labels(&settings), vec![("taskbar".into(), 3), ("taskbar-1".into(), 1), ("taskbar-2".into(), 2)]);
         settings.enabled = false;
         assert!(labels(&settings).is_empty());
-        assert!(is_bar("taskbar") && is_bar("taskbar-2") && !is_bar("dock"));
+        assert!(is_bar("taskbar") && is_bar("taskbar-2") && !is_bar("dock") && !is_bar("desk"));
     }
 
     #[test]

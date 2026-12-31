@@ -11,9 +11,12 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, EventTarget};
 
 const DOCK: &str = "dock";
+/// La barra superior (en la ventana del escritorio) también enseña la música, el volumen, la
+/// privacidad y el monitor del sistema
+const DESK: &str = crate::desk::LABEL;
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 const COMMANDS: [&str; 5] = ["toggle", "next", "previous", "volume-get", "mute"];
@@ -41,6 +44,9 @@ struct State {
     privacy: Value,
     /// Se repite si el helper se reinicia, para que el monitor del sistema siga midiendo
     stats_command: Option<String>,
+    /// Cada cuánto quiere el monitor del sistema cada ventana (ms, por su etiqueta; las que no lo
+    /// usan no están). Se mide al ritmo de la que lo pide más seguido
+    stats_wanted: HashMap<String, u32>,
     sessions: Vec<AudioSession>,
     /// Icono de cada ejecutable del mezclador (None: pedido y sin icono, o aún pendiente)
     icons: HashMap<String, Option<String>>,
@@ -64,9 +70,7 @@ pub fn start(app: AppHandle, helper: &Arc<Helper>, apps: Arc<Apps>) -> Arc<Media
 impl Media {
     fn handle(self: &Arc<Self>, msg: &Value) {
         let app = &self.app;
-        let emit = |event: &str, payload: &Value| {
-            let _ = app.emit_to(DOCK, event, payload);
-        };
+        let emit = |event: &str, payload: &Value| emit_views(app, event, payload);
         let mut st = self.state.lock().unwrap();
 
         match msg["type"].as_str() {
@@ -104,13 +108,45 @@ impl Media {
         }
     }
 
+    /// Una orden del dock (o del Stream Deck)
     pub fn send(&self, command: &str) {
-        if STATS.is_match(command) {
-            self.state.lock().unwrap().stats_command = (command != "stats 0").then(|| command.to_owned());
+        self.send_from(DOCK, command);
+    }
+
+    /// Una orden de la ventana `label`. El monitor del sistema es uno para todas: "stats N" dice
+    /// cada cuánto lo quiere esa ventana (0 = ya no) y al helper se le pide el más corto
+    pub fn send_from(&self, label: &str, command: &str) {
+        if !is_allowed(command) {
+            return;
         }
-        if is_allowed(command) {
+        let Some(interval) = stats_interval(command) else {
             self.helper.send("media", command);
+            return;
+        };
+        let mut st = self.state.lock().unwrap();
+        if interval == 0 {
+            st.stats_wanted.remove(label);
+        } else {
+            st.stats_wanted.insert(label.to_owned(), interval);
         }
+        self.apply_stats(&mut st);
+    }
+
+    /// Una ventana que se cierra deja de pedir el monitor del sistema
+    pub fn forget(&self, label: &str) {
+        let mut st = self.state.lock().unwrap();
+        if st.stats_wanted.remove(label).is_some() {
+            self.apply_stats(&mut st);
+        }
+    }
+
+    fn apply_stats(&self, st: &mut State) {
+        let command = stats_command(&st.stats_wanted);
+        if st.stats_command.as_deref().unwrap_or("stats 0") == command {
+            return;
+        }
+        st.stats_command = (command != "stats 0").then(|| command.clone());
+        self.helper.send("media", &command);
     }
 
     /// Pide al helper el icono de los ejecutables nuevos del mezclador; al llegar se vuelve a
@@ -124,7 +160,7 @@ impl Media {
                 let icon = media.apps.file_icon(&exe).await.as_str().map(String::from);
                 let mut st = media.state.lock().unwrap();
                 st.icons.insert(exe, icon);
-                let _ = media.app.emit_to(DOCK, "dock:audio-sessions", sessions_json(&st));
+                emit_views(&media.app, "dock:audio-sessions", &sessions_json(&st));
             });
         }
     }
@@ -144,6 +180,26 @@ impl Media {
 
 fn is_allowed(command: &str) -> bool {
     COMMANDS.contains(&command) || SEEK.is_match(command) || VOLUME.is_match(command) || STATS.is_match(command) || SESSIONS.is_match(command)
+}
+
+/// Al dock y a la barra superior (si está abierta)
+fn emit_views(app: &AppHandle, event: &str, payload: &Value) {
+    let _ = app.emit_filter(event, payload, |target| match target {
+        EventTarget::WebviewWindow { label } | EventTarget::Webview { label } | EventTarget::Window { label } => {
+            label == DOCK || label == DESK
+        }
+        _ => false,
+    });
+}
+
+/// El intervalo de "stats N" (ms; 0 = parar)
+fn stats_interval(command: &str) -> Option<u32> {
+    STATS.is_match(command).then(|| command["stats ".len()..].parse().ok()).flatten()
+}
+
+/// La orden para el helper: el intervalo más corto de los que se piden, o parar si nadie lo quiere
+fn stats_command(wanted: &HashMap<String, u32>) -> String {
+    wanted.values().min().map_or_else(|| "stats 0".to_owned(), |ms| format!("stats {ms}"))
 }
 
 /// Apps del mezclador: [{ id, name, level, muted, active, system }] (y el ejecutable aparte)
@@ -322,6 +378,23 @@ mod tests {
             "session-volume F6B56AB8 40", "session-volume f6b56ab 40", "session-volume f6b56ab8 1000", "session-mute f6b56ab8 1", "session-mute ../x"] {
             assert!(!is_allowed(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn stats_follow_the_fastest_window() {
+        assert_eq!(stats_interval("stats 1500"), Some(1500));
+        assert_eq!(stats_interval("stats 0"), Some(0));
+        assert_eq!(stats_interval("stats 99"), None);
+        assert_eq!(stats_interval("volume +2"), None);
+
+        let mut wanted = HashMap::new();
+        assert_eq!(stats_command(&wanted), "stats 0");
+        wanted.insert("dock".to_owned(), 1000);
+        wanted.insert("desk".to_owned(), 2000);
+        assert_eq!(stats_command(&wanted), "stats 1000");
+        // El dock deja de mirarlo: la barra superior sigue con el suyo
+        wanted.remove("dock");
+        assert_eq!(stats_command(&wanted), "stats 2000");
     }
 
     #[test]

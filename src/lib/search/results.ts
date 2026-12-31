@@ -3,11 +3,12 @@
 
 import {
     AppWindow, ArrowLeftRight, Calculator, CirclePlay, File, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText,
-    FileVideo, Folder, Gamepad2, Globe, Presentation, type LucideIcon,
+    FileVideo, Folder, Gamepad2, Globe, Lightbulb, LightbulbOff, Presentation, type LucideIcon,
 } from "lucide-react";
 import { addQuickExpense } from "@/hooks/useExpenses";
 import { pinInstalledApp } from "@/lib/apps";
 import { categoryOf, guessCategory, money, parseQuick, ruleFor, type QuickEntry } from "@/lib/expenses";
+import { sendHue } from "@/lib/hue";
 import { calculate, formatResult } from "@/lib/palette/calc";
 import { KIND_LABEL, type PaletteCommand } from "@/lib/palette/commands";
 import { fold } from "@/lib/text";
@@ -16,6 +17,7 @@ import { useExpensesStore } from "@/stores/expenses.store";
 import { useScreenPanelStore } from "@/stores/screen-panel.store";
 import type { InstalledApp, OpenWindow, PinnedApp } from "@/types/apps";
 import { STORE_LABEL, type Game } from "@/types/games";
+import type { HueStatus } from "@/types/hue";
 import type { FileHit, FileOpen, ProgramHit } from "@/types/search";
 import { convert, plainNumber } from "./convert";
 import { WINDOWS_COMMANDS, WINDOWS_PAGES } from "./windows";
@@ -40,6 +42,8 @@ export interface ResultAction {
     /** Hay que pulsarla dos veces (apagar, reiniciar): esto se lee entre una y otra */
     confirm?: string;
     danger?: boolean;
+    /** El aviso si sale mal (por defecto, «No se pudo <acción> «<título>»») */
+    failure?: string;
     run: () => unknown;
 }
 
@@ -454,6 +458,62 @@ export function dockResult(c: PaletteCommand): SearchResult {
         meta: [{ k: "Dónde", v: place }],
         actions: () => [{ id: "run", label: c.kind === "clip" ? "Pegar" : c.kind === "pill" || c.kind === "note" ? "Abrir" : "Ejecutar", keys: "enter", run: c.run }],
     };
+}
+
+// ---------------------------------------------------------------------------
+// Acciones rápidas: el foco Hue
+// ---------------------------------------------------------------------------
+
+/** Lo que se sabe ahora del foco (del dock: src/hooks/useHue.ts) */
+export interface HueNow {
+    status: HueStatus;
+    power: boolean | null;
+    brightness: number | null;
+    name: string | null;
+}
+
+const HUE_WORDS = ["luz", "foco", "lampara", "bombilla", "hue", "philips"];
+
+/**
+ * Encender y apagar el foco Hue, con el servicio en marcha (su píldora o la barra superior lo
+ * tienen a la vista). Primero la que cambia algo: con el foco encendido, apagarlo.
+ */
+export function quickResults(hue: HueNow | null): SearchResult[] {
+    if (!hue || hue.status === "off" || hue.status === "unavailable") return [];
+    const connected = hue.status === "connected";
+    const now = !connected
+        ? "Buscando el foco…"
+        : hue.power
+          ? `Encendido${hue.brightness !== null ? ` · ${hue.brightness} %` : ""}`
+          : hue.power === false
+            ? "Apagado"
+            : "Conectado";
+    const make = (on: boolean): SearchResult => ({
+        id: on ? "quick:hue-on" : "quick:hue-off",
+        kind: "dock",
+        title: on ? "Encender el foco Hue" : "Apagar el foco Hue",
+        subtitle: !connected ? now : hue.power === on ? (on ? "Ya está encendido" : "Ya está apagado") : `Ahora: ${now.toLowerCase()}`,
+        keywords: [...(on ? ["encender", "prender", "activar", "on"] : ["apagar", "desactivar", "off"]), ...HUE_WORDS],
+        label: "Acción rápida",
+        tag: "ACCIÓN RÁPIDA",
+        icon: on ? Lightbulb : LightbulbOff,
+        tint: "dock",
+        meta: [
+            { k: "Foco", v: hue.name ?? "Hue" },
+            { k: "Ahora", v: now },
+        ],
+        actions: () => [
+            {
+                id: on ? "on" : "off",
+                label: on ? "Encender" : "Apagar",
+                keys: "enter",
+                failure: on ? "No se pudo encender el foco Hue" : "No se pudo apagar el foco Hue",
+                run: () => sendHue({ cmd: "power", on }) ?? false,
+            },
+            { id: "open", label: "Abrir el foco en Configuración", keys: "ctrl+enter", run: () => useScreenPanelStore.getState().open("hue") },
+        ],
+    });
+    return hue.power ? [make(false), make(true)] : [make(true), make(false)];
 }
 
 // ---------------------------------------------------------------------------

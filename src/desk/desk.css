@@ -1,0 +1,16 @@
+/*
+ * La ventana del escritorio (DeskApp): cada parte (la barra superior, los widgets, la barra de
+ * tareas) ocupa su rectángulo y alguna pisa a otra (el sitio de los menús de la barra superior cae
+ * sobre los widgets). Lo transparente de una parte no se queda los clics de la de debajo: solo los
+ * reciben sus zonas interactivas, las mismas que Rust deja pasar (click_through.rs). En la capa base
+ * para que las utilidades de Tailwind (pointer-events-none en algo interactivo) sigan mandando.
+ */
+@layer base {
+  .desk-part {
+    pointer-events: none;
+  }
+
+  .desk-part :where([data-interactive], [data-trigger]) {
+    pointer-events: auto;
+  }
+}

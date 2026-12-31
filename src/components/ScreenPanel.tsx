@@ -24,6 +24,7 @@ import { SearchSection } from "@/components/sections/SearchSection";
 import { MovedHints, PageActionsSlot } from "@/components/sections/settings-context";
 import { StartupSection } from "@/components/sections/StartupSection";
 import { SubscriptionsSection } from "@/components/sections/SubscriptionsSection";
+import { TopBarSection } from "@/components/sections/TopBarSection";
 import { WeatherSection } from "@/components/sections/WeatherSection";
 import { focusVisible, holdFocus, trapTab } from "@/lib/focus";
 import { matchesPage, settingsGroupOf, settingsPage, SETTINGS_GROUPS } from "@/lib/settings-pages";
@@ -38,6 +39,7 @@ const PAGES: Record<ScreenSection, ComponentType> = {
     appearance: AppearanceSection,
     pills: PillsSection,
     bar: BarSection,
+    topbar: TopBarSection,
     notifications: NotificationsSection,
     cards: SubscriptionsSection,
     packages: PackagesSection,
@@ -208,7 +210,8 @@ export function SettingsDialog({ onClose, windowed = false }: { onClose: () => v
             style={windowed ? { width: "100vw", height: "100vh" } : { width: "min(960px, calc(100vw - 48px))", height: "min(860px, calc(100vh - 96px))" }}
             className={cn(
                 // Colores del tema (pill-scope hace que HeroUI también los siga)
-                "pill-scope relative flex overflow-hidden outline-none bg-(--panel-bg) text-pill-fg/80 transition-colors duration-300",
+                // frost-panel: con Vidrio Esmerilado, el fondo de pantalla desenfocado (index.css)
+                "pill-scope frost-panel relative flex overflow-hidden outline-none bg-(--panel-bg) text-pill-fg/80 transition-colors duration-300",
                 !windowed && "rounded-2xl border border-pill-fg/10 shadow-2xl shadow-black/50"
             )}
         >

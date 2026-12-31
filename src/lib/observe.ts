@@ -21,7 +21,8 @@ export const ISLAND_OBSERVER_OPTIONS: MutationObserverInit = {
     subtree: true,
     attributes: true,
     attributeOldValue: true,
-    attributeFilter: ["class", "style"],
+    // inert: los widgets tapados por una ventana dejan de recibir clics (sus zonas se quitan)
+    attributeFilter: ["class", "style", "inert"],
 };
 
 function irrelevant(r: MutationRecord) {

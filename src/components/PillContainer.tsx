@@ -74,6 +74,8 @@ function tintStyle(tint: string, highlight: boolean, isOpen: boolean): Record<st
         style.backgroundColor = mix(tint, 30, "var(--pill-bg)");
         style.borderColor = mix(tint, 45, "var(--pill-border)");
     }
+    // Vidrio esmerilado: el color va en el velo, encima del fondo desenfocado (index.css)
+    if (style.backgroundColor) style["--frost-tint"] = style.backgroundColor;
     return style;
 }
 

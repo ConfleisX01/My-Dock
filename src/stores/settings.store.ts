@@ -192,6 +192,44 @@ export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetSettings = {
     replacePills: true,
 };
 
+// Barra superior (src/topbar/ y src-tauri/src/topbar.rs; va en la ventana del escritorio): lo que se
+// ve en ella. Si está activada y si reserva su franja lo guarda Rust (dock-topbar.json)
+export interface TopBarSettings {
+    size: TopBarSize;
+    /** Los escritorios virtuales, a la izquierda */
+    workspaces: boolean;
+    /** La fecha junto a la hora */
+    date: boolean;
+    seconds: boolean;
+    /** CPU, memoria y red en vivo */
+    stats: boolean;
+    keyboard: boolean;
+    packages: boolean;
+    expenses: boolean;
+    /** El foco Hue (con él a la vista, el dock mantiene la conexión aunque su píldora esté oculta) */
+    hue: boolean;
+    /** La cámara de la entrada (si está configurada) */
+    camera: boolean;
+    /** Los iconos en segundo plano (la bandeja de Windows): los que tiene a la vista y, en su flecha, los ocultos */
+    tray: boolean;
+}
+
+export type TopBarSize = "compact" | "normal" | "large";
+
+export const DEFAULT_TOP_BAR: TopBarSettings = {
+    size: "normal",
+    workspaces: true,
+    date: true,
+    seconds: false,
+    stats: true,
+    keyboard: true,
+    packages: true,
+    expenses: true,
+    hue: true,
+    camera: true,
+    tray: true,
+};
+
 /**
  * El widget de esa píldora está en el escritorio y la sustituye: el dock no la pone en su barra (ni
  * la abre con un atajo). Solo con Tauri, que es donde existe la ventana de los widgets
@@ -202,6 +240,8 @@ export function pillOnDesktop(w: DesktopWidgetSettings, id: string): boolean {
 }
 
 interface SettingsState {
+    topBar: TopBarSettings;
+    setTopBar: (patch: Partial<TopBarSettings>) => void;
     hue: HueSettings;
     setHue: (patch: Partial<HueSettings>) => void;
     updates: UpdateSettings;
@@ -256,6 +296,8 @@ export const useSettingsStore = create<SettingsState>()(
             timer: DEFAULT_TIMER,
             hue: DEFAULT_HUE,
             setHue: (patch) => set((s) => ({ hue: { ...s.hue, ...patch } })),
+            topBar: DEFAULT_TOP_BAR,
+            setTopBar: (patch) => set((s) => ({ topBar: { ...s.topBar, ...patch } })),
             updates: DEFAULT_UPDATES,
             setUpdates: (patch) => set((s) => ({ updates: { ...s.updates, ...patch } })),
             desktopWidgets: DEFAULT_DESKTOP_WIDGETS,
@@ -316,6 +358,7 @@ export const useSettingsStore = create<SettingsState>()(
                     hue: { ...current.hue, ...p.hue },
                     updates: { ...current.updates, ...p.updates },
                     desktopWidgets: { ...current.desktopWidgets, ...p.desktopWidgets },
+                    topBar: { ...current.topBar, ...p.topBar },
                 };
             },
         }

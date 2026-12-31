@@ -28,6 +28,8 @@ export type AppBarSize = "sm" | "md" | "lg";
 export type AppBarMagnify = "off" | "soft" | "strong";
 /** Flotante (separada del borde) o notch (pegada al borde, como una pestaña que sale de él) */
 export type AppBarShape = "floating" | "notch";
+/** Dónde va el botón de Inicio de la barra de tareas: al principio o al final (como en Ubuntu) */
+export type AppBarStartAt = "start" | "end";
 
 export interface AppBarSettings {
     visible: boolean;
@@ -41,6 +43,8 @@ export interface AppBarSettings {
     battery: boolean;
     desktop: boolean;
     tray: boolean; // iconos de la bandeja dentro de la barra de tareas
+    trash: boolean; // la papelera al final de la barra de tareas, junto a Inicio (como en Ubuntu)
+    startAt: AppBarStartAt;
 }
 
 /** Ventana abierta (barra de tareas propia; ver src-tauri/src/apps.rs). Sin rutas: Rust las guarda */

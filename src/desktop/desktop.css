@@ -1,15 +1,16 @@
 /*
- * Widgets del escritorio (DesktopApp): el diseño del artefacto «Widget de paquetes del Dock», a
+ * Widgets del escritorio (DesktopWidgets): el diseño del artefacto «Widget de paquetes del Dock», a
  * tamaño real. Sin desenfoque detrás: una ventana transparente no puede desenfocar el fondo de
  * pantalla, así que el cristal es algo más oscuro (se elige en Configuración) y lleva un brillo
  * arriba. Las animaciones que se repiten (el punto que late) se paran solas: la ventana se queda
- * siempre a la vista y no debe tener nada moviéndose sin motivo.
+ * siempre a la vista y no debe tener nada moviéndose sin motivo. Ocupan su parte de la ventana del
+ * escritorio (--dw-h: su alto) y se desvanecen mientras una ventana los tapa (data-covered).
  */
 
 .dw {
   --dw-glass: 0.6;
-  width: 100vw;
-  max-height: 100vh;
+  width: 100%;
+  max-height: var(--dw-h, 100vh);
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -19,6 +20,14 @@
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
+  transition: opacity 0.22s ease;
+}
+
+/* Una ventana los pisa: como si estuvieran detrás, en el escritorio (se van más deprisa de lo que
+   vuelven) */
+.dw[data-covered] {
+  opacity: 0;
+  transition-duration: 0.12s;
 }
 
 .dw-tiles {
@@ -171,7 +180,7 @@
 
 .dw-panel {
   width: 352px;
-  max-height: calc(100vh - 256px);
+  max-height: calc(var(--dw-h, 100vh) - 256px);
   overflow-y: auto;
   /* Solo si no cabe (una pantalla escalada): se desplaza con la rueda, sin barra en el cristal */
   scrollbar-width: none;
@@ -857,6 +866,7 @@
     animation: none;
   }
 
+  .dw,
   .dw-tile,
   .dw-featured,
   .dw-row {

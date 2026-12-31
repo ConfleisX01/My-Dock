@@ -9,27 +9,39 @@ const title = (icon: TrayIconInfo) => icon.tip.split("\n")[0].trim() || "Icono d
 
 /**
  * Un icono de la bandeja. Clic, doble clic y clic derecho le llegan a su app como desde la barra
- * de Windows (src-tauri/src/tray_icons.rs).
+ * de Windows (src-tauri/src/tray_icons.rs). También en la barra superior, con su tamaño
+ * (`className`: el del botón y su forma; `iconClassName`: el del icono)
  */
-function TrayButton({ icon, tip, onClick }: { icon: TrayIconInfo; tip: string; onClick: OnTrayClick }) {
+export function TrayButton({ icon, tip, onClick, className = "size-7 rounded-lg", iconClassName = "size-[18px]" }: {
+    icon: TrayIconInfo;
+    /** Dónde sale lo que dice el icono (clases de posición); null: el rótulo de Windows, como en la barra superior */
+    tip: string | null;
+    onClick: OnTrayClick;
+    className?: string;
+    iconClassName?: string;
+}) {
     return (
         <div className="group relative flex">
-            <span className={`pointer-events-none absolute z-20 ${tip} max-w-64 whitespace-pre-line rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200`}>
-                {icon.tip.trim() || title(icon)}
-            </span>
+            {/* w-max: sin él, el hueco del icono lo estrecha a una palabra por línea */}
+            {tip !== null && (
+                <span className={`pointer-events-none absolute z-20 ${tip} w-max max-w-64 whitespace-pre-line rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200`}>
+                    {icon.tip.trim() || title(icon)}
+                </span>
+            )}
             <button
                 type="button"
                 aria-label={title(icon)}
+                title={tip === null ? icon.tip.trim() || title(icon) : undefined}
                 // El segundo clic de un doble clic va como doble clic, igual que en Windows
                 onClick={(e) => onClick(icon.key, e.detail === 2 ? "double" : "left")}
                 onContextMenu={(e) => {
                     e.preventDefault();
                     onClick(icon.key, "right");
                 }}
-                className="flex size-7 items-center justify-center rounded-lg transition-colors hover:bg-pill-fg/10"
+                className={`flex items-center justify-center transition-colors hover:bg-pill-fg/10 ${className}`}
             >
                 {icon.icon ? (
-                    <img src={icon.icon} alt="" draggable={false} className="size-[18px] object-contain" />
+                    <img src={icon.icon} alt="" draggable={false} className={`object-contain ${iconClassName}`} />
                 ) : (
                     <span className="size-2 rounded-full bg-pill-fg/40" />
                 )}

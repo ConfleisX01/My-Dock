@@ -1,11 +1,13 @@
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
-import { Bell, Check, Clock, Disc3, Monitor, Music, Paintbrush, Sparkles } from "lucide-react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import * as motion from "motion/react-client";
+import { Bell, Check, Clock, Disc3, Image as ImageIcon, Layers, Monitor, Music, Paintbrush, RefreshCw, Sparkles } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
-import { hexToHsl, hslToHex } from "@/lib/color";
-import { PRESETS, SYSTEM_PRESET_ID, glassStyle, systemTheme, type PillTheme } from "@/lib/themes";
-import { PageActions, ResetButton, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
+import { hexToHsl, hslToHex, onColor } from "@/lib/color";
+import { PRESETS, SYSTEM_PRESET_ID, frostStyle, glassStyle, systemTheme, type PillMaterial, type PillTheme } from "@/lib/themes";
+import { PageActions, ResetButton, Segmented, SettingsGroup, SettingsRow, SettingsSlider, SettingsSwitch } from "./SettingsControls";
 
 type ColorKey = "background" | "border" | "text" | "highlight" | "accent";
 type OpacityKey = "backgroundOpacity" | "borderOpacity" | "highlightOpacity";
@@ -31,14 +33,21 @@ function pillStyle(pill: PillTheme, highlight = false) {
     const base = highlight ? withAlpha(pill.highlight, pill.highlightOpacity) : pillBackground(pill);
     // Cristal: los mismos brillos, bordes de luz y sombras que en el dock (la luz, en reposo)
     const glass = pill.material === "glass" ? glassStyle(pill) : null;
+    // Esmerilado: el velo con su grano sobre lo que haya detrás, desenfocado (en el dock, el fondo de pantalla)
+    const frost = pill.material === "frost" ? frostStyle(pill) : null;
     return {
-        background: glass ? `${glass.restLight}, ${glass.gloss}, ${base}` : base,
+        background: glass
+            ? `${glass.restLight}, ${glass.gloss}, ${base}`
+            : frost
+              ? `var(--frost-noise), linear-gradient(180deg, rgb(255 255 255 / 0.1), transparent 45%), ${base}`
+              : base,
+        backdropFilter: frost ? "blur(18px) saturate(1.6)" : undefined,
         borderColor: withAlpha(pill.border, pill.borderOpacity),
         color: pill.text,
-        boxShadow: glass?.shadow,
-        textShadow: glass?.textShadow,
+        boxShadow: glass?.shadow ?? frost?.shadow,
+        textShadow: glass?.textShadow ?? frost?.textShadow,
         // Borde de luz (clase glass-rim); "none" para no heredar el del tema actual
-        "--pill-rim": glass?.rim ?? "none",
+        "--pill-rim": glass?.rim ?? frost?.rim ?? "none",
     } as CSSProperties;
 }
 
@@ -47,9 +56,6 @@ function suggestGradient(background: string) {
     const { h, s, l } = hexToHsl(background);
     return hslToHex((h + 40) % 360, Math.max(s, 0.35), Math.min(Math.max(l, 0.12), 0.88));
 }
-
-// "Escritorio" de fondo para que se aprecie la transparencia de cada tema
-const DESKTOP_BG = "bg-[radial-gradient(circle_at_20%_20%,#6366f1_0,transparent_45%),radial-gradient(circle_at_80%_70%,#ec4899_0,transparent_45%),linear-gradient(135deg,#1e293b,#0f172a)]";
 
 // Réplica a escala de la barra del dock con los colores de un tema
 function DockPreview({ pill, size = "sm" }: { pill: PillTheme; size?: "sm" | "lg" }) {
@@ -81,37 +87,61 @@ function DockPreview({ pill, size = "sm" }: { pill: PillTheme; size?: "sm" | "lg
     );
 }
 
-function ThemeCard({ name, pill, active, onPress, badge }: {
+const RING_SPRING = { type: "spring", duration: 0.45, bounce: 0.22 } as const;
+
+/**
+ * Un tema, como una píldora larga pintada con sus colores: su acento, el nombre y la marca si es
+ * el que está puesto. El anillo del elegido se desliza de una a otra.
+ */
+function ThemePill({ name, pill, active, onPress, icon, dot }: {
     name: string;
     pill: PillTheme;
     active: boolean;
     onPress: () => void;
-    badge?: ReactNode;
+    /** Delante del nombre (Windows, Personalizado) */
+    icon?: ReactNode;
+    /** Color del punto (por defecto, el acento del tema) */
+    dot?: string;
 }) {
+    const reduced = useReducedMotion();
     return (
-        <Button
-            variant="ghost"
-            onPress={onPress}
-            aria-pressed={active}
-            className={`h-auto w-full flex-col items-stretch gap-2 rounded-xl border p-2 text-left transition-colors ${
-                active ? "border-pill-fg/40 bg-pill-fg/10" : "border-pill-fg/5 bg-pill-fg/[0.03] hover:border-pill-fg/15"
-            }`}
-        >
-            <div className={`flex h-14 items-center overflow-hidden rounded-lg px-2 ${DESKTOP_BG}`}>
-                <DockPreview pill={pill} />
-            </div>
-            <div className="flex items-center justify-between gap-1 px-0.5">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-pill-fg/80">
-                    {badge}
-                    {name}
-                </span>
-                {active && (
-                    <span className="flex size-4 items-center justify-center rounded-full bg-pill-accent text-pill-on-accent">
-                        <Check className="size-3" strokeWidth={3} />
-                    </span>
-                )}
-            </div>
-        </Button>
+        <motion.div className="relative" whileHover={reduced ? undefined : { y: -1.5 }} whileTap={reduced ? undefined : { scale: 0.97 }}>
+            {active && (
+                <motion.span
+                    aria-hidden
+                    layoutId="theme-ring"
+                    transition={reduced ? { duration: 0 } : RING_SPRING}
+                    className="pointer-events-none absolute -inset-[3px] rounded-full ring-2 ring-pill-accent"
+                />
+            )}
+            <Button
+                variant="ghost"
+                onPress={onPress}
+                aria-pressed={active}
+                aria-label={`Tema ${name}`}
+                style={pillStyle(pill)}
+                className="glass-rim relative h-10 w-full min-w-0 justify-start gap-1.5 rounded-full border px-2.5 text-left text-xs font-medium transition-[filter] duration-200 hover:brightness-110"
+            >
+                <span aria-hidden className="size-2.5 shrink-0 rounded-full ring-1 ring-black/10" style={{ background: dot ?? pill.accent }} />
+                {icon}
+                <span title={name} className="min-w-0 flex-1 truncate">{name}</span>
+                <AnimatePresence initial={false}>
+                    {active && (
+                        <motion.span
+                            key="check"
+                            initial={{ scale: 0, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0, opacity: 0 }}
+                            transition={reduced ? { duration: 0 } : { type: "spring", duration: 0.35, bounce: 0.4 }}
+                            className="flex size-4 shrink-0 items-center justify-center rounded-full"
+                            style={{ background: pill.accent, color: onColor(pill.accent) }}
+                        >
+                            <Check className="size-2.5" strokeWidth={3.5} />
+                        </motion.span>
+                    )}
+                </AnimatePresence>
+            </Button>
+        </motion.div>
     );
 }
 
@@ -177,17 +207,77 @@ function GradientField() {
     );
 }
 
+const MATERIAL_HINTS: Record<PillMaterial, string> = {
+    solid: "El color del fondo, plano",
+    glass: "Cristal líquido: bordes con brillo, reflejo y una luz que sigue al puntero",
+    frost: "Vidrio esmerilado: tu fondo de pantalla desenfocado detrás de cada píldora",
+};
+
 function MaterialField() {
-    const glass = useThemeStore((s) => s.pill.material === "glass");
+    const material = useThemeStore((s) => s.pill.material);
     const setPill = useThemeStore((s) => s.setPill);
 
     return (
-        <SettingsRow label="Cristal líquido" hint="Bordes con brillo, reflejo y una luz que sigue al puntero sobre las píldoras">
-            <SettingsSwitch
-                label="Cristal líquido"
-                isSelected={glass}
-                onChange={(on) => setPill({ material: on ? "glass" : "solid" })}
+        <SettingsRow label="Material" hint={MATERIAL_HINTS[material]} icon={Layers}>
+            <Segmented<PillMaterial>
+                label="Material de las píldoras"
+                value={material}
+                onChange={(next) => {
+                    setPill({ material: next });
+                    // Al elegirlo se captura el fondo de ahora
+                    if (next === "frost") void window.dockApi?.wallpaper?.get(true);
+                }}
+                options={[
+                    { value: "solid", label: "Sólido" },
+                    { value: "glass", label: "Cristal" },
+                    { value: "frost", label: "Esmerilado" },
+                ]}
             />
+        </SettingsRow>
+    );
+}
+
+/** Vidrio esmerilado: la captura del fondo se puede repetir (p. ej. tras cambiar el fondo de pantalla) */
+function FrostCapture() {
+    const api = window.dockApi?.wallpaper;
+    const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+    if (!api) {
+        return (
+            <SettingsRow label="Fondo de pantalla" hint="Solo en la app de escritorio: aquí se ve el velo, sin el fondo detrás" icon={ImageIcon}>
+                {null}
+            </SettingsRow>
+        );
+    }
+    const capture = async () => {
+        setState("busy");
+        try {
+            const wall = await api.get(true);
+            setState(wall?.monitors.length ? "done" : "error");
+        } catch {
+            setState("error");
+        }
+    };
+    return (
+        <SettingsRow
+            label="Fondo de pantalla"
+            hint={
+                state === "error"
+                    ? "No se pudo capturar el fondo: se ve el velo sin él"
+                    : "Se captura al elegir el tema; si cambias de fondo, captúralo otra vez"
+            }
+            icon={ImageIcon}
+        >
+            <AnimatePresence>
+                {state === "done" && (
+                    <motion.span key="done" initial={{ opacity: 0, x: 6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}>
+                        <Chip size="sm" variant="soft">Listo</Chip>
+                    </motion.span>
+                )}
+            </AnimatePresence>
+            <Button size="sm" variant="secondary" isDisabled={state === "busy"} onPress={() => void capture()} className="h-7 gap-1.5 px-3 text-xs">
+                <RefreshCw className={`size-3.5 ${state === "busy" ? "animate-spin" : ""}`} />
+                Capturar otra vez
+            </Button>
         </SettingsRow>
     );
 }
@@ -196,6 +286,11 @@ export function AppearanceSection() {
     const pill = useThemeStore((s) => s.pill);
     const presetId = useThemeStore((s) => s.presetId);
     const applyPreset = useThemeStore((s) => s.applyPreset);
+    const choose = (id: string, material: PillMaterial) => {
+        applyPreset(id);
+        // Vidrio esmerilado: se captura el fondo de ahora (las ventanas lo reciben al terminar)
+        if (material === "frost") void window.dockApi?.wallpaper?.get(true);
+    };
     const setPill = useThemeStore((s) => s.setPill);
     const reset = useThemeStore((s) => s.reset);
     const custom = presetId === null;
@@ -211,50 +306,53 @@ export function AppearanceSection() {
                 <ResetButton onPress={reset} />
             </PageActions>
 
-            {/* Vista previa en vivo del tema actual */}
-            <div className={`flex h-20 items-center rounded-xl px-4 ${DESKTOP_BG}`}>
+            {/* Vista previa en vivo del tema actual, sobre el fondo de la ventana */}
+            <div className="flex h-18 items-center rounded-xl border border-pill-fg/5 bg-pill-fg/[0.03] px-4">
                 <DockPreview pill={pill} size="lg" />
             </div>
 
             <SettingsGroup title="Temas">
-                <div className="grid grid-cols-4 gap-2 p-2">
-                    {/* Solo en el dock: fuera de él (en un navegador) no hay acento del sistema que seguir */}
-                    {systemAccent && (
-                        <ThemeCard
-                            name="Windows"
-                            pill={systemTheme(systemAccent)}
-                            active={presetId === SYSTEM_PRESET_ID}
-                            onPress={() => applyPreset(SYSTEM_PRESET_ID)}
-                            badge={
-                                <>
-                                    <Monitor className="size-3 text-pill-fg/50" />
-                                    {/* El acento tal cual lo tiene Windows (el tema usa una versión legible) */}
-                                    <span
-                                        title={`Acento de Windows: ${systemAccent}`}
-                                        className="size-2 rounded-full ring-1 ring-pill-fg/20"
-                                        style={{ background: systemAccent }}
-                                    />
-                                </>
-                            }
+                {/* Cuatro columnas; con la ventana estrecha, dos (los nombres no caben) */}
+                <div className="@container p-2.5">
+                    <div className="grid grid-cols-2 gap-2.5 @xl:grid-cols-4">
+                        {/* Solo en el dock: fuera de él (en un navegador) no hay acento del sistema que seguir */}
+                        {systemAccent && (
+                            <ThemePill
+                                name="Windows"
+                                pill={systemTheme(systemAccent)}
+                                active={presetId === SYSTEM_PRESET_ID}
+                                onPress={() => applyPreset(SYSTEM_PRESET_ID)}
+                                // El acento tal cual lo tiene Windows (el tema usa una versión legible)
+                                dot={systemAccent}
+                                icon={<Monitor aria-hidden className="size-3.5 shrink-0 opacity-60" />}
+                            />
+                        )}
+                        {PRESETS.map((p) => (
+                            <ThemePill key={p.id} name={p.name} pill={p.pill} active={presetId === p.id} onPress={() => choose(p.id, p.pill.material)} />
+                        ))}
+                        <ThemePill
+                            name="Personalizado"
+                            pill={pill}
+                            active={custom}
+                            onPress={() => setPill({})} // conserva los colores actuales y los marca como propios
+                            icon={<Paintbrush aria-hidden className="size-3.5 shrink-0 opacity-60" />}
                         />
-                    )}
-                    {PRESETS.map((p) => (
-                        <ThemeCard
-                            key={p.id}
-                            name={p.name}
-                            pill={p.pill}
-                            active={presetId === p.id}
-                            onPress={() => applyPreset(p.id)}
-                        />
-                    ))}
-                    <ThemeCard
-                        name="Personalizado"
-                        pill={pill}
-                        active={custom}
-                        onPress={() => setPill({})} // conserva los colores actuales y los marca como propios
-                        badge={<Paintbrush className="size-3 text-pill-fg/50" />}
-                    />
+                    </div>
                 </div>
+                <AnimatePresence initial={false}>
+                    {pill.material === "frost" && (
+                        <motion.div
+                            key="frost"
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: "auto", opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={{ type: "spring", duration: 0.4, bounce: 0 }}
+                            className="overflow-hidden"
+                        >
+                            <FrostCapture />
+                        </motion.div>
+                    )}
+                </AnimatePresence>
             </SettingsGroup>
 
             <SettingsGroup

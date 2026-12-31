@@ -7,7 +7,7 @@
     "taskbar",
     "taskbar-*",
     "alert-*",
-    "widgets",
+    "desk",
     "settings"
   ],
   "permissions": [

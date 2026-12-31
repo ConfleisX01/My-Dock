@@ -1,9 +1,9 @@
-import { AlignCenter, ArrowDownToLine, ChevronsUp, RectangleHorizontal, BatteryMedium, Clock, Eye, EyeOff, Keyboard, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, PanelsTopLeft, Ruler, Search, ZoomIn, type LucideIcon } from "lucide-react";
+import { AlignCenter, ArrowDownToLine, ChevronsUp, RectangleHorizontal, BatteryMedium, Clock, Eye, EyeOff, Keyboard, LayoutGrid, LayoutPanelLeft, Maximize2, Monitor, PanelBottom, PanelsTopLeft, Ruler, Search, Trash2, ZoomIn, type LucideIcon } from "lucide-react";
 import { Chip } from "@heroui/react";
 import { useDockDisplay } from "@/hooks/useDockDisplay";
 import { useTaskbar } from "@/hooks/useTaskbar";
 import { useAppsStore } from "@/stores/apps.store";
-import type { AppBarMagnify, AppBarSettings, AppBarShape, AppBarSize } from "@/types/apps";
+import type { AppBarMagnify, AppBarSettings, AppBarShape, AppBarSize, AppBarStartAt } from "@/types/apps";
 import type { TaskbarAlign, TaskbarDodge, TaskbarEdge } from "@/types/taskbar";
 import { AddFileButton, PinnedAppsGroups } from "./AppsSection";
 import { DisplayMap } from "./DisplaySection";
@@ -79,22 +79,35 @@ function LookGroup() {
     );
 }
 
-type ItemKey = "search" | "tray" | "clock" | "battery" | "desktop";
+type ItemKey = "search" | "tray" | "clock" | "battery" | "trash" | "desktop";
 
 const ITEMS: { key: ItemKey; label: string; hint: string; icon: LucideIcon }[] = [
-    { key: "search", label: "Buscar", hint: "Junto al botón de Inicio; abre el buscador del dock", icon: Search },
-    { key: "tray", label: "Iconos de la bandeja", hint: "Los de las apps, en la barra; los ocultos de Windows, en la flecha", icon: ChevronsUp },
-    { key: "clock", label: "Reloj y fecha", hint: "Clic: el calendario y las notificaciones de Windows", icon: Clock },
-    { key: "battery", label: "Batería", hint: "Solo si el equipo tiene. Clic: el ahorro de batería", icon: BatteryMedium },
+    { key: "search", label: "Buscar", hint: "Junto a Inicio: abre el buscador del dock (bajo la barra superior, lo hace Actividades)", icon: Search },
+    { key: "tray", label: "Iconos de la bandeja", hint: "Los de las apps, en la barra; los ocultos de Windows, en la flecha. Bajo la barra superior van en ella", icon: ChevronsUp },
+    { key: "clock", label: "Reloj y fecha", hint: "Clic: el calendario y las notificaciones de Windows. No sale bajo la barra superior", icon: Clock },
+    { key: "battery", label: "Batería", hint: "Solo si el equipo tiene. Clic: el ahorro de batería. Bajo la barra superior va en sus ajustes rápidos", icon: BatteryMedium },
+    { key: "trash", label: "Papelera", hint: "Al final, junto a Inicio, como en Ubuntu. Clic: abrirla; clic derecho: vaciarla", icon: Trash2 },
     { key: "desktop", label: "Mostrar escritorio", hint: "Una franja fina al final de la barra", icon: Monitor },
 ];
 
 /** Qué lleva la barra de tareas además de las apps (se guarda con el resto de la barra de apps) */
-function ItemsGroup({ isDisabled }: { isDisabled: boolean }) {
+function ItemsGroup({ isDisabled, vertical }: { isDisabled: boolean; vertical: boolean }) {
     const settings = useAppsStore((s) => s.settings);
     const setSettings = useAppsStore((s) => s.setSettings);
     return (
         <SettingsGroup title="Elementos de la barra">
+            <SettingsRow label="Botón de Inicio" hint="Al final queda junto a la papelera, como «Mostrar aplicaciones» en Ubuntu" icon={LayoutGrid} isDisabled={isDisabled}>
+                <Segmented<AppBarStartAt>
+                    label="Dónde va el botón de Inicio"
+                    value={settings.startAt}
+                    isDisabled={isDisabled}
+                    onChange={(startAt) => setSettings({ startAt })}
+                    options={[
+                        { value: "start", label: vertical ? "Arriba" : "Izquierda" },
+                        { value: "end", label: vertical ? "Abajo" : "Derecha" },
+                    ]}
+                />
+            </SettingsRow>
             {ITEMS.map(({ key, label, hint, icon }) => (
                 <SettingsRow key={key} label={label} hint={hint} icon={icon} isDisabled={isDisabled}>
                     <SettingsSwitch
@@ -217,7 +230,7 @@ export function BarSection() {
                         </div>
                     )}
 
-                    <ItemsGroup isDisabled={off} />
+                    <ItemsGroup isDisabled={off} vertical={vertical} />
 
                     <SettingsGroup title="Ventanas y barra de Windows">
                         <SettingsRow

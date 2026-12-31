@@ -38,7 +38,8 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 use crate::{alert, paths};
 
 const DOCK: &str = "dock";
-const LOGIN: &str = "ml-login";
+/// La ventana para entrar a tu cuenta: una normal, con marco (también tapa los widgets, desk.rs)
+pub(crate) const LOGIN: &str = "ml-login";
 const MAP_PREFIX: &str = "ml-map-";
 /// La ventana (invisible) que lee tu lista de compras
 const LIST_PREFIX: &str = "ml-list-";

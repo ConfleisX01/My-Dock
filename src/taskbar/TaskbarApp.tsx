@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IslandBoundary } from "@/components/IslandBoundary";
 import { useOpenWindows } from "@/hooks/useOpenWindows";
 import { useStoreSync } from "@/hooks/useStoreSync";
+import { useBattery, useRecycleBin, useTrayIcons } from "@/hooks/useSystemFeeds";
 import { useSystemAccent } from "@/hooks/useSystemAccent";
 import { useTaskbar } from "@/hooks/useTaskbar";
+import { useTopBar } from "@/hooks/useTopBar";
 import { useThemeVars } from "@/hooks/useThemeVars";
 import { emitPointer } from "@/lib/pointer-out";
 import { currentLabel } from "@/lib/tauri-bridge";
@@ -14,7 +16,7 @@ import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
 import { AppBar, type TaskbarSystem } from "@/widgets/taskbar/AppBar";
 import { barThickness } from "@/widgets/taskbar/bar-size";
-import type { BatteryState, DropTarget, TrayClick, TrayIconInfo } from "@/types/taskbar";
+import type { DropTarget } from "@/types/taskbar";
 import type { OpenWindow } from "@/types/apps";
 
 // Lo que la barra lee y cambia en el dock: apps fijadas y su aspecto, tema, avisos y No molestar
@@ -23,101 +25,20 @@ const SYNCED = [useAppsStore, useSettingsStore, useThemeStore, useDndStore, useN
 const openPanel = (section?: string) => window.dockApi?.taskbar?.openPanel(section);
 const taskbar = () => window.dockApi?.taskbar;
 
-const BATTERY_POLL_MS = 30_000;
-
-// Esta ventana: la barra principal ("taskbar") o la de otro monitor
+// Esta ventana: la del escritorio ("desk": la barra principal, en el monitor principal), la barra
+// principal en su ventana ("taskbar", en otro monitor) o la de otro monitor
 const LABEL = currentLabel();
+const MAIN = LABEL === "taskbar" || LABEL === "desk";
 // Win+1…9 los atiende solo la principal (si no, cada barra abriría la app)
-const onNumber = LABEL === "taskbar" ? (cb: (index: number, shift: boolean) => void) => taskbar()?.onNumber(cb) ?? (() => {}) : undefined;
+const onNumber = MAIN ? (cb: (index: number, shift: boolean) => void) => taskbar()?.onNumber(cb) ?? (() => {}) : undefined;
+// Las de los demás monitores llevan el suyo en la etiqueta ("taskbar-<id>")
+const OWN_MONITOR = LABEL.startsWith("taskbar-") ? Number(LABEL.slice("taskbar-".length)) : null;
 
 // Arrastrar una fijada: se ve al momento aquí y el dock (el que guarda) la cambia de verdad
 const reorderPins = (ids: string[]) => {
     useAppsStore.getState().reorder(ids);
     taskbar()?.reorderPins(ids);
 };
-
-const TRAY_POLL_MS = 2000;
-// Sin iconos que leer (Windows 11 no tiene esas barras): se sigue mirando, pero de tarde en tarde
-const TRAY_EMPTY_POLL_MS = 30_000;
-const TRAY_AFTER_CLICK_MS = 600; // un clic suele cambiar el icono o su texto
-
-/**
- * Llama a `read` ahora y luego cada `every()` ms (se vuelve a preguntar tras cada lectura). Con la
- * ventana escondida (la barra apartada hasta cerrarse) se para y al volver lee al momento.
- */
-function usePolling(on: boolean, read: (alive: () => boolean) => Promise<unknown> | void, every: () => number, deps: readonly unknown[]) {
-    useEffect(() => {
-        if (!on) return;
-        let alive = true;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        // Una sola lectura a la vez: si la ventana se esconde y vuelve a verse mientras una sigue en
-        // curso, sin esto quedaban dos cadenas de lecturas (y se leía el doble de veces)
-        let reading = false;
-        let again = false;
-        const tick = async () => {
-            clearTimeout(timer);
-            if (!alive || document.hidden) return;
-            if (reading) {
-                again = true; // al terminar la de ahora se vuelve a leer al momento
-                return;
-            }
-            reading = true;
-            try {
-                await read(() => alive);
-            } finally {
-                reading = false;
-            }
-            if (!alive || document.hidden) return;
-            if (again) {
-                again = false;
-                void tick();
-                return;
-            }
-            timer = setTimeout(tick, every());
-        };
-        const onVisibility = () => {
-            if (!document.hidden) void tick();
-            else clearTimeout(timer);
-        };
-        document.addEventListener("visibilitychange", onVisibility);
-        void tick();
-        return () => {
-            alive = false;
-            clearTimeout(timer);
-            document.removeEventListener("visibilitychange", onVisibility);
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [on, ...deps]);
-}
-
-// Sin cambios, la misma lista: la barra no se vuelve a pintar cada 2 s
-const sameIcons = (a: TrayIconInfo[] | null, b: TrayIconInfo[]) =>
-    (a ?? []).length === b.length &&
-    (a ?? []).every((x, i) => x.key === b[i].key && x.tip === b[i].tip && x.icon === b[i].icon && x.hidden === b[i].hidden);
-
-/** Iconos de la bandeja de Windows, cada 2 s (null: no se pueden leer, p. ej. en Windows 11) */
-function useTrayIcons(on: boolean) {
-    const [icons, setIcons] = useState<TrayIconInfo[] | null>(null);
-    const [nudge, setNudge] = useState(0);
-    const empty = useRef(false);
-    usePolling(
-        on,
-        (alive) =>
-            taskbar()
-                ?.trayIcons()
-                .then((list) => {
-                    empty.current = list.length === 0;
-                    if (alive()) setIcons((prev) => (sameIcons(prev, list) ? prev : list.length ? list : null));
-                }, () => {}),
-        () => (empty.current ? TRAY_EMPTY_POLL_MS : TRAY_POLL_MS),
-        [nudge]
-    );
-    const click = useCallback((key: string, c: TrayClick) => {
-        void taskbar()?.trayClick(key, c);
-        setTimeout(() => setNudge((n) => n + 1), TRAY_AFTER_CLICK_MS);
-    }, []);
-    return { icons: on ? icons : null, click };
-}
 
 const SPRING_MS = 600; // un arrastre quieto sobre una app abierta trae su ventana
 
@@ -192,35 +113,24 @@ function useFileDrop(windows: OpenWindow[]) {
     return over;
 }
 
-/** Carga de la batería, cada 30 s (null mientras no se sepa) */
-function useBattery(on: boolean) {
-    const [battery, setBattery] = useState<BatteryState | null>(null);
-    usePolling(
-        on,
-        (alive) =>
-            taskbar()
-                ?.battery()
-                .then((b) => alive() && setBattery((prev) => (prev && prev.present === b.present && prev.percent === b.percent && prev.charging === b.charging ? prev : b)), () => {}),
-        () => BATTERY_POLL_MS,
-        []
-    );
-    return on ? battery : null;
-}
-
 /**
- * Ventana de la barra de tareas propia (src-tauri/src/taskbar.rs): la barra de apps del dock
- * pegada al borde elegido de su monitor. Transparente salvo la barra, como el dock.
+ * La barra de tareas propia (src-tauri/src/taskbar.rs): la barra de apps del dock pegada al borde
+ * elegido de su monitor. Ocupa lo que le den: su ventana (TaskbarApp) o su parte de la del
+ * escritorio (src/desk/DeskApp.tsx). Transparente salvo la barra, como el dock.
  */
-export function TaskbarApp() {
-    useThemeVars();
-    useSystemAccent();
-    useStoreSync(SYNCED);
+export function Taskbar() {
     const { state } = useTaskbar();
+    const { state: topBar } = useTopBar();
     const windows = useOpenWindows();
-    const { visible, size, autoHide, battery: showBattery, tray: showTray, shape } = useAppsStore((s) => s.settings);
+    const { visible, size, autoHide, battery: showBattery, tray: showTray, trash: showTrash, shape } = useAppsStore((s) => s.settings);
     const dropOver = useFileDrop(windows);
-    const battery = useBattery(visible && showBattery);
-    const tray = useTrayIcons(visible && showTray);
+    // La barra superior en el mismo monitor: la barra no repite su reloj ni Actividades, y la
+    // bandeja, la batería y la configuración pasan arriba (allí se leen; aquí ya no)
+    const monitor = MAIN ? (state?.currentId ?? null) : OWN_MONITOR;
+    const topBarHere = monitor !== null && topBar?.currentId === monitor;
+    const battery = useBattery(visible && showBattery && !topBarHere);
+    const tray = useTrayIcons(visible && showTray && !topBarHere);
+    const recycleBin = useRecycleBin(visible && showTrash);
 
     const system = useMemo<TaskbarSystem>(
         () => ({
@@ -230,12 +140,15 @@ export function TaskbarApp() {
             onTray: () => taskbar()?.peek("tray"),
             onClock: () => taskbar()?.peek("clock"),
             onBattery: () => window.dockApi?.openSettings("battery"),
+            onRecycleBin: (what) => void window.dockApi?.search?.system(what === "open" ? "recycle-bin" : "empty-bin"),
             battery,
+            recycleBin,
             trayIcons: tray.icons,
             onTrayClick: tray.click,
             onNumber,
+            topBarHere,
         }),
-        [battery, tray.icons, tray.click]
+        [battery, recycleBin, tray.icons, tray.click, topBarHere]
     );
 
     // Rust avisa de que el puntero entró en la barra o salió: lo escuchan la barra, sus menús y las vistas previas
@@ -250,10 +163,22 @@ export function TaskbarApp() {
     const covered = state.covered.includes(LABEL);
 
     return (
-        <div className="flex h-screen w-screen">
+        <div className="flex size-full">
             <IslandBoundary name="taskbar">
                 <AppBar edge={state.settings.edge} align={state.settings.align} className="size-full" openPanel={openPanel} windows={windows} system={system} onReorder={reorderPins} covered={covered} dropOver={dropOver} />
             </IslandBoundary>
+        </div>
+    );
+}
+
+/** La ventana de una barra de tareas: la de otro monitor (o la principal, si no va en el principal) */
+export function TaskbarApp() {
+    useThemeVars();
+    useSystemAccent();
+    useStoreSync(SYNCED);
+    return (
+        <div className="h-screen w-screen">
+            <Taskbar />
         </div>
     );
 }

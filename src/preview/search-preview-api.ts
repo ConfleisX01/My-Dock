@@ -2,6 +2,7 @@
 // juegos inventados. Se importa lo primero, antes que los stores. Ninguna acción hace nada de
 // verdad: abrir, apagar o copiar solo responden que sí.
 import { fold } from "@/lib/text";
+import { fakeWallpaperApi } from "./fake-wallpaper";
 import type { InstalledApp, OpenWindow, PinnedApp } from "@/types/apps";
 import type { Game } from "@/types/games";
 import type { FileHit, ProgramHit, SearchDrive, SearchPatch, SearchState } from "@/types/search";
@@ -147,6 +148,10 @@ const api = {
     webSearch: () => {},
     openLink: () => Promise.resolve(true),
     taskbar: { pinFiles: (files: string[]) => Promise.resolve(files.length) },
+    // El foco Hue (las acciones rápidas): siempre responde que sí
+    hue: { command: () => later(true, 150) },
+    // El fondo de pantalla del tema Vidrio Esmerilado (src/preview/fake-wallpaper.ts)
+    wallpaper: fakeWallpaperApi,
     listWindows: () => later(WINDOWS, 60),
     onWindows: () => () => {},
     windowAction: () => Promise.resolve({ ok: true, result: "focused" }),

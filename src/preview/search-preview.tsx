@@ -5,24 +5,31 @@
 // hace nada de verdad. `?theme=light` (u otro tema: glass, neon, sunset...) para verlo con ese tema,
 // junto a unas píldoras y una barra de ejemplo con el mismo; `?desk=busy` pone una ventana con texto
 // detrás (para ver si se lee con un tema transparente); `?settings`, la página Configuración ›
-// Buscador. Desde la consola: __type("texto") escribe y __key("Tab") pulsa.
+// Buscador; `?appearance`, Configuración › Apariencia (los temas); `?hue`, el foco Hue conectado y
+// encendido (las acciones rápidas). Con `?theme=frost`, el fondo es un paisaje inventado
+// (fake-wallpaper.ts). Desde la consola: __type("texto") escribe y __key("Tab") pulsa.
 import "./search-preview-api";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider } from "react-aria-components";
 import { MotionConfig } from "motion/react";
 import { SearchPanel } from "@/components/search/SearchPanel";
+import { AppearanceSection } from "@/components/sections/AppearanceSection";
 import { SearchSection } from "@/components/sections/SearchSection";
 import { useThemeVars } from "@/hooks/useThemeVars";
 import { useAppsStore } from "@/stores/apps.store";
+import { useHueStore } from "@/stores/hue.store";
 import { usePaletteStore } from "@/stores/palette.store";
 import { useThemeStore } from "@/stores/theme.store";
+import { WALLPAPER_STYLE } from "./fake-wallpaper";
 import { PINNED, RECENT } from "./search-preview-api";
 import "@/index.css";
 
 const params = new URLSearchParams(location.search);
 const theme = params.get("theme");
 const settings = params.has("settings");
+const appearance = params.has("appearance");
+const hue = params.has("hue");
 const busy = params.get("desk") === "busy";
 
 // Un escritorio cualquiera detrás (la ventana del dock es transparente)
@@ -70,20 +77,28 @@ function Preview() {
         if (theme) useThemeStore.getState().applyPreset(theme);
         useAppsStore.setState({ pinned: PINNED });
         usePaletteStore.setState({ recent: RECENT });
-        if (!settings) usePaletteStore.getState().open();
+        if (hue) {
+            useHueStore.setState({
+                status: "connected",
+                state: {
+                    address: null, name: "Lámpara de escritorio", power: true, brightness: 80, mode: "temperature", kelvin: 3000, xy: null,
+                    color: "#ffd9a8", effect: null, animation: null, timerEndsAt: null, supportsEffects: false,
+                },
+            });
+        }
+        if (!settings && !appearance) usePaletteStore.getState().open();
     }, []);
 
-    if (settings) {
+    if (settings || appearance) {
         return (
-            <main className="pill-scope min-h-screen bg-(--panel-bg) p-7 text-pill-fg/80">
-                <div className="mx-auto max-w-170">
-                    <SearchSection />
-                </div>
+            // frost-panel: con Vidrio Esmerilado, como la ventana de Configuración
+            <main className="pill-scope frost-panel relative min-h-screen bg-(--panel-bg) p-7 text-pill-fg/80" style={theme === "frost" ? WALLPAPER_STYLE : undefined}>
+                <div className="mx-auto max-w-[730px]">{appearance ? <AppearanceSection /> : <SearchSection />}</div>
             </main>
         );
     }
     return (
-        <main className="relative h-screen w-screen overflow-hidden font-sans" style={{ background: DESKTOP }}>
+        <main className="relative h-screen w-screen overflow-hidden font-sans" style={theme === "frost" ? WALLPAPER_STYLE : { background: DESKTOP }}>
             {busy && <BusyWindow />}
             <DockSample />
             {!isOpen && (

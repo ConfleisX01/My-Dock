@@ -25,6 +25,10 @@ const POLL: Duration = Duration::from_millis(16);
 /// pointerleave) y algo abierto al pasar el puntero (la barra de tareas con ocultación
 /// automática, un menú) se quedaría abierto
 const POINTER: &str = "click-through:pointer";
+/// Aviso de un clic fuera de las zonas interactivas (`{ label }`), para las ventanas que lo piden
+/// (la del escritorio, por la barra superior): no se activan al hacerles clic, así que su página no
+/// se entera de que se pulsó en otro sitio y sus menús se quedarían abiertos
+const OUTSIDE: &str = "click-through:outside";
 
 /// Rectángulo en píxeles CSS relativos a la ventana (getBoundingClientRect)
 #[derive(Deserialize, Clone, Copy, Debug)]
@@ -85,6 +89,17 @@ fn cursor_in_window(hwnd: HWND) -> Option<(f64, f64)> {
 /// arrastra desde fuera), la ventana deja de ignorar el ratón para poder recibirlo (la barra de
 /// tareas). Al dock no: un archivo soltado encima de una isla seguiría su camino hacia abajo
 pub fn start<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>, accept_drags: bool) {
+    run(window, regions, accept_drags, false);
+}
+
+/// La ventana del escritorio (desk.rs): como `start` con los arrastres de la barra de tareas, y
+/// además avisa a la página de cada clic fuera de sus zonas (OUTSIDE), para que la barra superior
+/// cierre sus menús
+pub fn start_desk<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>) {
+    run(window, regions, true, true);
+}
+
+fn run<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>, accept_drags: bool, outside_clicks: bool) {
     let Ok(hwnd) = window.hwnd() else {
         eprintln!("[click-through] sin HWND: el dock no dejará pasar los clics");
         return;
@@ -99,15 +114,23 @@ pub fn start<R: Runtime>(window: WebviewWindow<R>, regions: Arc<HitRegions>, acc
         // Arrastre que vino de fuera (un archivo): sigue a las zonas en los dos sentidos, para que
         // al salir de la barra se pueda soltar en lo que hay debajo
         let mut outside_drag = false;
+        let mut was_down = false;
 
         loop {
             std::thread::sleep(POLL);
             if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
                 break;
             }
+            // Un botón que se acaba de pulsar con el puntero fuera de las zonas (en otra ventana, en
+            // otro monitor): lo de la página que esté abierto tiene que cerrarse
+            let down = button_down();
+            if outside_clicks && down && !was_down && ignoring == Some(true) {
+                let _ = window.emit_to(label.as_str(), OUTSIDE, serde_json::json!({ "label": label }));
+            }
+            was_down = down;
             // Como useClickThrough: no se cambia de estado a mitad de un arrastre, salvo para dejar
             // entrar uno que viene de fuera
-            if ignoring.is_some() && button_down() {
+            if ignoring.is_some() && down {
                 if accept_drags && (outside_drag || ignoring == Some(true)) {
                     if let Some((x, y)) = cursor_in_window(hwnd) {
                         let ignore = !regions.hit(&label, x, y);

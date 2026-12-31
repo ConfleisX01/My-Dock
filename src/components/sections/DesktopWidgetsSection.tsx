@@ -17,14 +17,14 @@ export function DesktopWidgetsSection() {
             </PageActions>
 
             <p className="px-1 text-xs leading-relaxed text-pill-fg/60">
-                Dos cuadros arriba, en una esquina de tu monitor principal: tus paquetes y tus finanzas. Están sobre el fondo de pantalla y debajo
-                de tus ventanas, como parte del escritorio; con un clic en uno sale su detalle. Las tarjetas del centro y los avisos siguen
-                saliendo igual: los widgets solo los complementan.
+                Dos cuadros arriba, en una esquina de tu monitor principal: tus paquetes y tus finanzas. Son parte del escritorio: se esconden
+                mientras una ventana los tapa y vuelven al apartarla (también con Win+D); con un clic en uno sale su detalle. Las tarjetas del
+                centro y los avisos siguen saliendo igual: los widgets solo los complementan.
             </p>
             {!available && <p className="px-1 text-xs text-amber-500">Solo en la app de escritorio: aquí se guardan los ajustes, pero no hay escritorio donde ponerlos.</p>}
 
             <SettingsGroup title="En el escritorio">
-                <SettingsRow label="Mostrar los widgets" hint="En el monitor principal; con Win+D quedan encima del escritorio" icon={Monitor}>
+                <SettingsRow label="Mostrar los widgets" hint="En el monitor principal; se esconden si una ventana los tapa" icon={Monitor}>
                     <SettingsSwitch label="Mostrar los widgets del escritorio" isSelected={widgets.enabled} onChange={(enabled) => set({ enabled })} />
                 </SettingsRow>
                 <SettingsRow label="Esquina" hint="Arriba, a un lado del área de trabajo" icon={LayoutPanelTop} isDisabled={off}>

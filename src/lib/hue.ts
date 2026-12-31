@@ -1,8 +1,11 @@
 import { useHueStore } from "@/stores/hue.store";
 import type { HueCommand, HueState } from "@/types/hue";
 
-/** Envía un comando a la luz, con cambio inmediato en la UI cuando se sabe el resultado. */
-export function sendHue(command: HueCommand) {
+/**
+ * Envía un comando a la luz, con cambio inmediato en la UI cuando se sabe el resultado. Devuelve
+ * si el servicio lo aceptó (undefined fuera de la app de escritorio).
+ */
+export function sendHue(command: HueCommand): Promise<boolean> | undefined {
     const { patch, state } = useHueStore.getState();
     const optimistic: Partial<HueState> | null =
         command.cmd === "power" ? { power: command.on }
@@ -14,7 +17,7 @@ export function sendHue(command: HueCommand) {
         : command.cmd === "timer_cancel" ? { timerEndsAt: null }
         : null;
     if (optimistic) patch(optimistic);
-    void window.dockApi?.hue?.command(command);
+    return window.dockApi?.hue?.command(command);
 }
 
 const clamp = (n: number) => Math.min(255, Math.max(0, n));

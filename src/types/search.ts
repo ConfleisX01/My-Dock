@@ -73,7 +73,7 @@ export interface SearchPatch {
 export type FileOpen = "open" | "reveal" | "openwith" | "admin";
 
 /** Comandos de Windows o una página de su Configuración */
-export type SystemAction = "lock" | "sleep" | "restart" | "shutdown" | "empty-bin" | "start-menu" | `ms-settings:${string}`;
+export type SystemAction = "lock" | "sleep" | "restart" | "shutdown" | "signout" | "empty-bin" | "recycle-bin" | "start-menu" | `ms-settings:${string}`;
 
 /** Dónde está el programa de una app instalada (las de la Store no tienen) */
 export interface AppInfo {

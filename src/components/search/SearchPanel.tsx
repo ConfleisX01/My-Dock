@@ -11,7 +11,8 @@ import { calendarCommands, clipCommands, clockCommands, dockActions, productivit
 import { arrange, nextTab, optionId, TABS, type SearchTab } from "@/lib/search/arrange";
 import { cancelPendingIcons } from "@/lib/search/icons";
 import {
-    appResults, dockResult, fileFromPath, fileResults, gameResults, knownApps, programFromPath, programResults, specialResults, webResults,
+    appResults, dockResult, fileFromPath, fileResults, gameResults, knownApps, programFromPath, programResults, quickResults, specialResults,
+    webResults,
     windowResults,
     windowsResults,
     type ActionKeys,
@@ -21,6 +22,7 @@ import {
 import { shortcutKeys } from "@/lib/shortcuts";
 import { fold } from "@/lib/text";
 import { useAppsStore } from "@/stores/apps.store";
+import { useHueStore } from "@/stores/hue.store";
 import { usePaletteStore } from "@/stores/palette.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
@@ -115,7 +117,7 @@ function notifyFailure(result: SearchResult, action: ResultAction) {
         variant: "warning",
         title: "Buscador",
         source: "Buscador",
-        message: `No se pudo ${action.label.toLowerCase()} «${result.title}»`,
+        message: action.failure ?? `No se pudo ${action.label.toLowerCase()} «${result.title}»`,
         receivedAt: Date.now(),
         origin: "local",
     });
@@ -230,9 +232,18 @@ function Search({ onClose }: { onClose: () => void }) {
 
     const special = useMemo(() => specialResults(query), [query]);
     const web = useMemo(() => webResults(query), [query]);
+    // Acciones rápidas: el foco Hue, al momento (se conecta o cambia mientras el buscador está abierto)
+    const hueStatus = useHueStore((s) => s.status);
+    const huePower = useHueStore((s) => s.state?.power ?? null);
+    const hueBrightness = useHueStore((s) => s.state?.brightness ?? null);
+    const hueName = useHueStore((s) => s.state?.name ?? null);
+    const quick = useMemo(
+        () => (window.dockApi?.hue ? quickResults({ status: hueStatus, power: huePower, brightness: hueBrightness, name: hueName }) : []),
+        [hueStatus, huePower, hueBrightness, hueName]
+    );
     const arranged = useMemo(
-        () => arrange({ query, tab, local, files: indexed.files, programs: indexed.programs, special, web, recent, suggested: SUGGESTED, resolve }),
-        [query, tab, local, indexed, special, web, recent, resolve]
+        () => arrange({ query, tab, local, files: indexed.files, programs: indexed.programs, special, web, recent, suggested: SUGGESTED, resolve, quick }),
+        [query, tab, local, indexed, special, web, recent, resolve, quick]
     );
 
     // Apps fijadas en el Dock, como en el inicio de Windows (sin texto, en Todo y Apps)
@@ -352,7 +363,7 @@ function Search({ onClose }: { onClose: () => void }) {
         >
             {/* Encima, la superficie del tema, la de las píldoras y los menús de la barra: su color,
                 degradado, borde y cristal */}
-            <div className="pill-surface relative flex size-full flex-col overflow-hidden rounded-[18px] border border-(--pill-border) shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]">
+            <div className="pill-surface frost-panel relative flex size-full flex-col overflow-hidden rounded-[18px] border border-(--pill-border) shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]">
                 <div className="flex h-14.5 shrink-0 items-center gap-3 border-b border-pill-fg/8 pl-4.5 pr-4">
                     <SearchField aria-label="Buscar" value={query} onChange={setQuery} onKeyDown={onKeyDown} fullWidth className="min-w-0 flex-1">
                         <SearchField.Group className="h-14 gap-0 overflow-visible rounded-none border-0 bg-transparent shadow-none hover:bg-transparent focus-within:ring-0 data-[focus-within=true]:ring-0">

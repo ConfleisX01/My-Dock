@@ -97,6 +97,61 @@ body {
   pointer-events: none;
 }
 
+/* ---------------------------------------------------------------------------
+   Vidrio esmerilado (material "frost"; ver frostStyle en lib/themes.ts).
+   La ventana es transparente y backdrop-filter no ve el escritorio, así que cada superficie pinta
+   su trozo del fondo de pantalla que capturó Rust: una imagen por monitor, fija a la ventana y
+   colocada donde está ese monitor (--frost-image/-size/-pos, de useFrostBackdrop). Encima, una
+   capa por debajo del contenido lo desenfoca con backdrop-filter, lo satura un poco, le pone
+   grano y el velo del tema. Sin captura (o en un navegador) queda el velo sobre lo de detrás.
+   Mientras una superficie se anima con transform, el fondo se desliza con ella (fixed pasa a
+   comportarse como scroll); al terminar vuelve a su sitio.
+   --------------------------------------------------------------------------- */
+:root {
+  --frost-noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+:root[data-material="frost"] .pill-surface,
+:root[data-material="frost"] .pill-highlight,
+:root[data-material="frost"] .frost-panel {
+  isolation: isolate;
+  background-color: rgb(18 20 28 / 0.35);
+  background-image: var(--frost-image, none) !important;
+  background-size: var(--frost-size, auto) !important;
+  background-position: var(--frost-pos, 0 0) !important;
+  background-repeat: no-repeat !important;
+  background-attachment: fixed !important;
+}
+
+:root[data-material="frost"] .pill-surface::after,
+:root[data-material="frost"] .pill-highlight::after,
+:root[data-material="frost"] .frost-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--frost-blur, 26px)) saturate(1.6);
+  backdrop-filter: blur(var(--frost-blur, 26px)) saturate(1.6);
+  background: var(--frost-noise), linear-gradient(180deg, rgb(255 255 255 / 0.07), transparent 42%), var(--frost-tint, var(--pill-bg));
+}
+
+:root[data-material="frost"] .pill-highlight::after {
+  background: var(--frost-noise), linear-gradient(180deg, rgb(255 255 255 / 0.1), transparent 42%), var(--frost-tint, var(--pill-highlight));
+}
+
+/* Paneles y la ventana de Configuración: más texto, el velo más tupido. Sin captura, el fondo
+   opaco de los paneles (la ventana de Configuración no es transparente) */
+:root[data-material="frost"] .frost-panel {
+  background-color: var(--panel-bg);
+}
+
+:root[data-material="frost"] .frost-panel::after {
+  --frost-blur: 34px;
+  background: var(--frost-noise), linear-gradient(180deg, rgb(255 255 255 / 0.06), transparent 30%), var(--frost-tint, var(--frost-panel-tint));
+}
+
 /* Dentro de una píldora (o de algo que abre en un portal), los componentes de HeroUI toman
    el color de texto del tema en vez del suyo: calendario, campos de texto, textos atenuados */
 .pill-scope {

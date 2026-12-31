@@ -31,19 +31,23 @@ const isTauri = "__TAURI_INTERNALS__" in window;
 const DOCK_OWNED_KEYS = new Set(["my-dock:cloud", "my-dock:app-inbox", "my-dock:game-mode"]);
 
 /**
- * Qué ventana es esta: el dock, la barra de tareas (src-tauri/src/taskbar.rs), la tarjeta del
- * centro de la pantalla (src-tauri/src/alert.rs) o los widgets del escritorio
- * (src-tauri/src/desktop_widgets.rs). Todas cargan la misma página; main.tsx monta una cosa u otra.
+ * Qué ventana es esta: el dock, la del escritorio (src-tauri/src/desk.rs: la barra superior, los
+ * widgets y la barra de tareas principal), una barra de tareas en su ventana
+ * (src-tauri/src/taskbar.rs), la tarjeta del centro de la pantalla (src-tauri/src/alert.rs) o la
+ * Configuración. Todas cargan la misma página; main.tsx monta una cosa u otra.
  */
-export function currentView(): "dock" | "taskbar" | "alert" | "widgets" | "settings" {
+export function currentView(): "dock" | "desk" | "taskbar" | "alert" | "settings" {
     const label = currentLabel();
     if (label.startsWith("alert-")) return "alert";
-    if (label === "widgets") return "widgets";
+    if (label === "desk") return "desk";
     if (label === "settings") return "settings";
     return label === "taskbar" || label.startsWith("taskbar-") ? "taskbar" : "dock";
 }
 
-/** Etiqueta de esta ventana: "dock", "taskbar" (la barra principal), "taskbar-<monitor>", "alert-<n>", "widgets" o "settings" */
+/**
+ * Etiqueta de esta ventana: "dock", "desk" (la del escritorio), "taskbar" (la barra principal
+ * en su ventana, si no va en el monitor principal), "taskbar-<monitor>", "alert-<n>" o "settings"
+ */
 export function currentLabel(): string {
     if (!isTauri) return "dock";
     const internals = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__;
@@ -80,6 +84,8 @@ function reportHitRegions() {
 
     const report = () => {
         const rects = Array.from(document.querySelectorAll(HIT_SELECTOR))
+            // Lo inerte no recibe clics (los widgets mientras una ventana los tapa)
+            .filter((el) => !el.closest("[inert]"))
             .map((el) => el.getBoundingClientRect())
             .filter((r) => r.width > 0 && r.height > 0)
             .map((r) => ({
@@ -375,6 +381,12 @@ function install() {
         launchGame: (id) => invoke("games_launch", { id: String(id) }),
         // Modo juego (src-tauri/src/game_mode.rs). Sin `current`: el estado inicial lo pide
         // useGameMode, que lo distingue de un evento (una partida que termina)
+        // La ventana del escritorio (src-tauri/src/desk.rs)
+        desk: {
+            onLayout: (callback) => subscribe("desk:layout", callback, () => invoke("desk_layout")),
+            onWindows: (callback) => subscribe("desk:windows", callback, () => invoke("desk_windows")),
+        },
+
         // Barra de tareas propia (src-tauri/src/taskbar.rs)
         taskbar: {
             get: () => invoke("taskbar_get"),
@@ -388,6 +400,8 @@ function install() {
             thumbnails: (slots) => invoke("thumbnails_set", { slots }),
             trayIcons: () => invoke("tray_icons_list"),
             trayClick: (key, click) => invoke("tray_icons_click", { key, click }),
+            recycleBinFull: () => invoke("recycle_bin_full"),
+            recycleBinIcons: () => invoke("recycle_bin_icons"),
             openFiles: (target, files) => invoke("apps_open_files", { target, files }),
             pinFiles: (files) => invoke("apps_pin_files", { files }),
             onFileDrag: (callback) => {
@@ -417,6 +431,57 @@ function install() {
             onOpenPanel: (callback) => subscribe("dock:open-panel", callback),
         },
 
+        // Barra superior (src-tauri/src/topbar.rs)
+        topbar: {
+            get: () => invoke("topbar_get"),
+            set: (patch) => invoke("topbar_set", { patch }),
+            reserve: (thickness) => void invoke("topbar_reserve", { thickness }),
+            onChange: (callback) => subscribe("dock:topbar", callback),
+            onStatus: (callback) => subscribe("topbar:status", callback, () => invoke("topbar_status")),
+            action: (action, index) => invoke("topbar_action", { action, index: index ?? null }),
+            // Rust manda el aviso a esta ventana, pero listen lo recibe de cualquiera: se filtra
+            onOutside: (callback) => subscribe("click-through:outside", (p: { label: string }) => p.label === currentLabel() && callback()),
+            // Directo de ventana a ventana: no pasa por Rust
+            request: (request) => void emitTo("dock", "dock:topbar-request", request),
+            onRequest: (callback) => subscribe("dock:topbar-request", callback),
+        },
+        // Ajustes rápidos de Windows (src-tauri/src/quick.rs): Rust comprueba cada id
+        quick: {
+            setKeyboard: (id) => invoke("quick_keyboard_set", { id: String(id) }),
+            radios: () => invoke("quick_radios"),
+            setRadio: (kind, on) => invoke("quick_radio_set", { kind, on: Boolean(on) }),
+            audio: () => invoke("quick_audio"),
+            setDefaultDevice: (id) => invoke("quick_audio_default", { id: String(id) }),
+            setMicrophone: ({ level, muted }) => invoke("quick_mic", { level: level ?? null, muted: muted ?? null }),
+            darkMode: () => invoke("quick_dark_get"),
+            setDarkMode: (dark) => invoke("quick_dark_set", { on: Boolean(dark) }),
+        },
+        // El fondo de pantalla para el tema Vidrio Esmerilado (src-tauri/src/wallpaper.rs)
+        wallpaper: {
+            get: (fresh) => invoke("wallpaper_get", { fresh: Boolean(fresh) }),
+            release: () => void invoke("wallpaper_release"),
+            onChange: (callback) => subscribe("dock:wallpaper", callback),
+            // Dónde está esta ventana en la pantalla (píxeles físicos y su escala): ahora y al moverla
+            onPlacement: (callback) => {
+                const win = getCurrentWindow();
+                let alive = true;
+                let turn = 0;
+                const read = () => {
+                    const mine = ++turn;
+                    void Promise.all([win.innerPosition(), win.scaleFactor()]).then(
+                        ([at, scale]) => alive && mine === turn && callback({ x: at.x, y: at.y, scale }),
+                        () => undefined
+                    );
+                };
+                read();
+                const offs = [win.onMoved(read), win.onResized(read), win.onScaleChanged(read)];
+                return () => {
+                    alive = false;
+                    for (const off of offs) void off.then((unlisten) => unlisten(), () => undefined);
+                };
+            },
+        },
+
         // La ventana de Configuración (src-tauri/src/settings_window.rs) y el enlace con el dock
         settings: {
             open: (section) => invoke("settings_open", { section: section ?? null }),
@@ -441,7 +506,8 @@ function install() {
             },
         },
 
-        // Widgets del escritorio (src-tauri/src/desktop_widgets.rs): su ventana la crea el dock
+        // Widgets del escritorio (src-tauri/src/desktop_widgets.rs): los enciende el dock y van en la
+        // ventana del escritorio
         desktopWidgets: {
             set: (enabled, corner) => invoke("widgets_set", { enabled: Boolean(enabled), corner: corner === "left" ? "left" : "right" }),
         },

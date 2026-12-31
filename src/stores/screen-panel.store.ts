@@ -4,7 +4,7 @@ import { currentView } from "@/lib/tauri-bridge";
 // Páginas de Configuración (el menú y sus grupos están en lib/settings-pages.ts)
 const SECTIONS = [
     "startup", "display", "keyboard", "search",
-    "appearance", "pills", "bar",
+    "appearance", "pills", "bar", "topbar",
     "notifications", "cards", "packages", "expenses", "focus", "activities",
     "desktop", "weather", "calendar", "clipboard", "hue",
     "phone", "cloud",

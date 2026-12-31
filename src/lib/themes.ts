@@ -10,12 +10,13 @@ export interface PillTheme {
     highlightOpacity: number;
     accent: string; // color de acento: botón principal, contadores, selección, foco
     gradient: string | null; // segundo color del fondo (degradado en diagonal); null = color sólido
-    // Acabado de la superficie: "solid" (color plano) o "glass" (cristal líquido: bordes con brillo,
-    // reflejo arriba, luz interior y una luz que sigue al puntero; ver glassStyle)
+    // Acabado de la superficie: "solid" (color plano), "glass" (cristal líquido: bordes con brillo,
+    // reflejo arriba, luz interior y una luz que sigue al puntero; ver glassStyle) o "frost" (vidrio
+    // esmerilado: el fondo de pantalla desenfocado detrás de cada superficie; ver frostStyle)
     material: PillMaterial;
 }
 
-export type PillMaterial = "solid" | "glass";
+export type PillMaterial = "solid" | "glass" | "frost";
 
 export interface ThemePreset {
     id: string;
@@ -49,6 +50,20 @@ export const PRESETS: ThemePreset[] = [
             accent: "#7dd3fc",
             gradient: null,
             material: "glass",
+        },
+    },
+    {
+        id: "frost",
+        name: "Vidrio Esmerilado",
+        pill: {
+            // El color es solo el velo: lo de detrás es el fondo de pantalla desenfocado (frostStyle)
+            background: "#14171f", backgroundOpacity: 40,
+            border: "#ffffff", borderOpacity: 22,
+            text: "#ffffff",
+            highlight: "#ffffff", highlightOpacity: 20,
+            accent: "#9fd3ff",
+            gradient: null,
+            material: "frost",
         },
     },
     {
@@ -231,5 +246,28 @@ export function glassStyle(pill: PillTheme) {
             "0 8px 24px -10px rgb(0 0 0 / 0.45)",
         ].join(", "),
         textShadow: lightText ? "0 1px 2px rgb(0 0 0 / 0.4)" : `0 1px 1px ${white(0.45)}`,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Vidrio esmerilado
+// ---------------------------------------------------------------------------
+
+/**
+ * Material "frost". Como con el cristal, la página no ve lo que hay detrás de la ventana: Rust
+ * captura el fondo de pantalla (src-tauri/src/wallpaper.rs) y cada superficie lo pinta en su sitio
+ * de la pantalla, y encima una capa con backdrop-filter lo desenfoca y lo tiñe con el fondo del
+ * tema (ver useFrostBackdrop e index.css). Aquí, lo que lo acompaña: un borde de luz suave, una
+ * línea de brillo arriba, la sombra y el velo más tupido de los paneles, para que se lean.
+ */
+export function frostStyle(pill: PillTheme) {
+    const lightText = luminance(pill.text) > 0.4;
+    const white = (a: number) => `rgb(255 255 255 / ${a})`;
+    return {
+        rim: `linear-gradient(160deg, ${white(0.5)} 0%, ${white(0.12)} 30%, ${white(0.04)} 60%, ${white(0.22)} 100%)`,
+        shadow: [`inset 0 1px 0 ${white(0.16)}`, "0 10px 30px -12px rgb(0 0 0 / 0.5)"].join(", "),
+        textShadow: lightText ? "0 1px 2px rgb(0 0 0 / 0.35)" : `0 1px 1px ${white(0.5)}`,
+        // Paneles y Configuración: más texto, el velo más tupido
+        panelTint: `color-mix(in srgb, ${pill.background} ${Math.min(100, pill.backgroundOpacity + 28)}%, transparent)`,
     };
 }

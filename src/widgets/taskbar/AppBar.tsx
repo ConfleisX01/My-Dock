@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
 import * as motion from "motion/react-client";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Minus, Pin, Plus, Search, Settings, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FolderOpen, LayoutGrid, Minus, Pin, Search, Settings, Trash2, X, type LucideIcon } from "lucide-react";
 import { Button } from "@heroui/react";
 import { useAccent } from "@/components/notification/accent";
 import { belongsToApp } from "@/lib/app-badges";
@@ -15,8 +15,9 @@ import { useAppsStore } from "@/stores/apps.store";
 import { useScreenPanelStore } from "@/stores/screen-panel.store";
 import { useWidgetsStore } from "@/stores/widgets.store";
 import { useRunningApps } from "@/hooks/useRunningApps";
+import type { RecycleBinState } from "@/hooks/useSystemFeeds";
 import type { AppBarMagnify, OpenWindow, PinnedApp, RunningInfo, WindowAction } from "@/types/apps";
-import { SIZES } from "./bar-size";
+import { barRadius, SIZES } from "./bar-size";
 import { DesktopStrip, TaskbarBattery, TaskbarClock } from "./SystemItems";
 import { justDragged, useReorder } from "./useReorder";
 import { usePreview } from "./usePreview";
@@ -49,16 +50,14 @@ interface Shoulder {
 const EDGES = {
     bottom: {
         vertical: false,
-        wrap: "flex-row items-end pb-3",
+        wrap: "flex-row items-end pb-2",
         bar: "flex-row items-end",
         slot: "items-end justify-center",
         tip: "-top-8",
-        indicator: "-bottom-1.5 h-1 flex-row",
-        activeLine: "h-1",
-        activeOn: "w-4",
-        activeOff: "w-0",
-        lift: "hover:-translate-y-1.5 hover:scale-110",
-        separator: "mx-1 self-stretch border-l",
+        // Los puntos de las abiertas: dentro de su hueco, junto al borde de la pantalla
+        indicator: "bottom-0.5 h-1 flex-row",
+        separator: "mx-0.5 w-px self-center",
+        separatorAxis: "height" as "width" | "height",
         handle: "h-5 w-44 items-end justify-center pb-0.5",
         handleBar: "h-1.5 w-24",
         enter: { y: 24 },
@@ -82,16 +81,13 @@ const EDGES = {
     },
     top: {
         vertical: false,
-        wrap: "flex-row items-start pt-3",
+        wrap: "flex-row items-start pt-2",
         bar: "flex-row items-start",
         slot: "items-start justify-center",
         tip: "top-full mt-2",
-        indicator: "-top-1.5 h-1 flex-row",
-        activeLine: "h-1",
-        activeOn: "w-4",
-        activeOff: "w-0",
-        lift: "hover:translate-y-1.5 hover:scale-110",
-        separator: "mx-1 self-stretch border-l",
+        indicator: "top-0.5 h-1 flex-row",
+        separator: "mx-0.5 w-px self-center",
+        separatorAxis: "height" as "width" | "height",
         handle: "h-5 w-44 items-start justify-center pt-0.5",
         handleBar: "h-1.5 w-24",
         enter: { y: -24 },
@@ -111,16 +107,13 @@ const EDGES = {
     },
     left: {
         vertical: true,
-        wrap: "flex-col items-start pl-3",
+        wrap: "flex-col items-start pl-2",
         bar: "flex-col items-start",
         slot: "items-center justify-start",
         tip: "left-full top-1/2 ml-3 -translate-y-1/2",
-        indicator: "-left-1.5 top-1/2 w-1 -translate-y-1/2 flex-col",
-        activeLine: "w-1",
-        activeOn: "h-4",
-        activeOff: "h-0",
-        lift: "hover:translate-x-1.5 hover:scale-110",
-        separator: "my-1 self-stretch border-t",
+        indicator: "left-0.5 top-1/2 w-1 -translate-y-1/2 flex-col",
+        separator: "my-0.5 h-px self-center",
+        separatorAxis: "width" as "width" | "height",
         handle: "h-44 w-5 items-center justify-start pl-0.5",
         handleBar: "h-24 w-1.5",
         enter: { x: -24 },
@@ -140,16 +133,13 @@ const EDGES = {
     },
     right: {
         vertical: true,
-        wrap: "flex-col items-end pr-3",
+        wrap: "flex-col items-end pr-2",
         bar: "flex-col items-end",
         slot: "items-center justify-end",
         tip: "right-full top-1/2 mr-3 -translate-y-1/2",
-        indicator: "-right-1.5 top-1/2 w-1 -translate-y-1/2 flex-col",
-        activeLine: "w-1",
-        activeOn: "h-4",
-        activeOff: "h-0",
-        lift: "hover:-translate-x-1.5 hover:scale-110",
-        separator: "my-1 self-stretch border-t",
+        indicator: "right-0.5 top-1/2 w-1 -translate-y-1/2 flex-col",
+        separator: "my-0.5 h-px self-center",
+        separatorAxis: "width" as "width" | "height",
         handle: "h-44 w-5 items-center justify-end pr-0.5",
         handleBar: "h-24 w-1.5",
         enter: { x: 24 },
@@ -334,9 +324,7 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
                         (notifications.length ? `, ${notifications.length} ${notifications.length === 1 ? "notificación" : "notificaciones"}` : "")
                     }
                     onPress={() => void activate()}
-                    className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${dropping ? DROP_RING : ""} ${
-                        scale > 1 ? "" : `transition-transform duration-200 ease-out ${layout.lift}`
-                    }`}
+                    className={`size-full min-w-0 rounded-[18%] p-0 transition-colors ${running?.active ? FOCUSED : "hover:bg-pill-fg/10"} ${dropping ? DROP_RING : ""}`}
                 >
                     <motion.span
                         key={`${launches}-${failed}`}
@@ -351,9 +339,9 @@ function AppIcon({ app, size, mouseX, scale }: { app: PinnedApp; size: number; m
                         transition={{ duration: 0.6, ease: "easeOut" }}
                     >
                         {icon ? (
-                            <img src={icon} alt="" draggable={false} className="size-[78%] object-contain drop-shadow-md" />
+                            <img src={icon} alt="" draggable={false} className="size-[72%] object-contain drop-shadow-sm" />
                         ) : (
-                            <span className="flex size-[78%] items-center justify-center rounded-[28%] bg-pill-fg/15 text-sm font-semibold text-pill-fg">
+                            <span className="flex size-[72%] items-center justify-center rounded-[22%] bg-pill-fg/15 text-sm font-semibold text-pill-fg">
                                 {app.name.slice(0, 1).toUpperCase()}
                             </span>
                         )}
@@ -429,6 +417,8 @@ const MENU_CLOSE_MS = 400;
 
 /** Icono sobre el que se soltarían los archivos que se arrastran */
 const DROP_RING = "scale-110 bg-pill-fg/15 ring-2 ring-pill-accent"; // margen para pasar del icono al menú sin que se cierre
+/** La app en primer plano: su hueco resaltado, como en el dock de Ubuntu */
+const FOCUSED = "bg-pill-fg/18 hover:bg-pill-fg/24";
 
 interface MenuItem {
     key: string;
@@ -618,15 +608,13 @@ function OpenAppIcon({ group, size, mouseX, scale }: { group: OpenGroup; size: n
                     }
                     aria-haspopup={single ? undefined : "menu"}
                     onPress={press}
-                    className={`size-full min-w-0 rounded-[28%] p-0 hover:bg-pill-fg/10 ${dropping ? DROP_RING : ""} ${
-                        scale > 1 ? "" : `transition-transform duration-200 ease-out ${layout.lift}`
-                    }`}
+                    className={`size-full min-w-0 rounded-[18%] p-0 transition-colors ${active ? FOCUSED : "hover:bg-pill-fg/10"} ${dropping ? DROP_RING : ""}`}
                 >
                     <span className="flex size-full items-center justify-center">
                         {icon ? (
-                            <img src={icon} alt="" draggable={false} className="size-[70%] object-contain drop-shadow-md" />
+                            <img src={icon} alt="" draggable={false} className="size-[72%] object-contain drop-shadow-sm" />
                         ) : (
-                            <span className="flex size-[70%] items-center justify-center rounded-[28%] bg-pill-fg/15 text-sm font-semibold text-pill-fg">
+                            <span className="flex size-[72%] items-center justify-center rounded-[22%] bg-pill-fg/15 text-sm font-semibold text-pill-fg">
                                 {group.name.slice(0, 1).toUpperCase()}
                             </span>
                         )}
@@ -664,7 +652,7 @@ function SystemButton({ label, size, mouseX, scale, onPress, children }: {
                     isIconOnly
                     aria-label={label}
                     onPress={onPress}
-                    className="size-full min-w-0 rounded-[28%] text-(--pill-fg) opacity-80 hover:bg-pill-fg/10 hover:opacity-100"
+                    className="size-full min-w-0 rounded-[18%] text-(--pill-fg) opacity-80 transition hover:bg-pill-fg/10 hover:opacity-100"
                 >
                     {children}
                 </Button>
@@ -674,22 +662,26 @@ function SystemButton({ label, size, mouseX, scale, onPress, children }: {
 }
 
 /**
- * Debajo del icono, como en la barra de tareas: un punto por ventana abierta (hasta 3) y, si
- * tiene la ventana activa, una raya más larga con el color de acento.
+ * Debajo del icono y dentro de su hueco, como en el dock de Ubuntu: un punto con el color de acento
+ * por ventana abierta (hasta 4). La que está en primer plano lleva además el hueco resaltado.
  */
 function RunningIndicator({ running }: { running?: RunningInfo }) {
     const { layout } = useContext(Bar);
-    const dots = running && !running.active ? Math.min(running.windows, 3) : 0;
+    const dots = Math.min(running?.windows ?? 0, 4);
     return (
-        <span aria-hidden className={`pointer-events-none absolute flex items-center gap-0.5 ${layout.indicator}`}>
-            <span
-                className={`${layout.activeLine} rounded-full bg-pill-accent transition-all duration-300 ${
-                    running?.active ? `${layout.activeOn} opacity-100` : `${layout.activeOff} opacity-0`
-                }`}
-            />
-            {Array.from({ length: dots }, (_, i) => (
-                <span key={i} className="size-1 rounded-full bg-pill-fg/55" />
-            ))}
+        <span aria-hidden className={`pointer-events-none absolute flex items-center gap-[3px] ${layout.indicator}`}>
+            <AnimatePresence initial={false}>
+                {Array.from({ length: dots }, (_, i) => (
+                    <motion.span
+                        key={i}
+                        initial={{ scale: 0, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0, opacity: 0 }}
+                        transition={{ type: "spring", duration: 0.3, bounce: 0.3 }}
+                        className="size-1 rounded-full bg-pill-accent"
+                    />
+                ))}
+            </AnimatePresence>
         </span>
     );
 }
@@ -714,8 +706,17 @@ export interface TaskbarSystem {
     /** Iconos de la bandeja de Windows (null: no se pueden leer; la flecha hace asomar la de Windows) */
     trayIcons: TrayIconInfo[] | null;
     onTrayClick: (key: string, click: TrayClick) => void;
+    /** La papelera, al final (null: no se enseña) */
+    recycleBin: RecycleBinState | null;
+    onRecycleBin: (what: "open" | "empty") => void;
     /** Win+1…9 (solo la barra principal): posición desde 0 y si iba con Mayús */
     onNumber?: (callback: (index: number, shift: boolean) => void) => () => void;
+    /**
+     * La barra superior está en este monitor: ya tiene el reloj, Actividades (el buscador), la
+     * bandeja, la batería y la configuración, así que aquí solo van las apps, la papelera e Inicio,
+     * como en el dock de Ubuntu
+     */
+    topBarHere?: boolean;
 }
 
 const reorderPinned = (ids: string[]) => useAppsStore.getState().reorder(ids);
@@ -740,6 +741,8 @@ function TrayArea({ system, size, mouseX, scale }: { system: TaskbarSystem; size
     );
 
     const icons = show && system.trayIcons?.length ? system.trayIcons : null;
+    // En la flecha: los ocultos de Windows (bajo la barra superior la bandeja va arriba, no aquí)
+    const tucked = (i: TrayIconInfo) => i.hidden;
     const along = POPOVER_ALONG[layout.vertical ? "vertical" : "horizontal"][align];
     const click = (key: string, c: TrayClick) => {
         setOpen(false);
@@ -769,7 +772,7 @@ function TrayArea({ system, size, mouseX, scale }: { system: TaskbarSystem; size
                     {open && icons && (
                         <TrayOverflow
                             key="tray"
-                            icons={icons.filter((i) => i.hidden)}
+                            icons={icons.filter(tucked)}
                             position={`${layout.popover} ${along}`}
                             style={layout.away(12 + lift)}
                             onClick={click}
@@ -781,8 +784,83 @@ function TrayArea({ system, size, mouseX, scale }: { system: TaskbarSystem; size
                     )}
                 </AnimatePresence>
             </div>
-            {icons && <TrayInline icons={icons.filter((i) => !i.hidden)} vertical={layout.vertical} tip={layout.tip} onClick={click} />}
+            {icons && <TrayInline icons={icons.filter((i) => !tucked(i))} vertical={layout.vertical} tip={layout.tip} onClick={click} />}
         </>
+    );
+}
+
+/**
+ * La papelera, al final como en el dock de Ubuntu, con el icono de Windows (vacía o llena). Clic:
+ * abrirla; clic derecho: abrirla o vaciarla (lo confirma Windows)
+ */
+function RecycleBinButton({ bin, size, mouseX, scale, glyph, onAction }: {
+    bin: RecycleBinState;
+    size: number;
+    mouseX: MotionValue<number>;
+    scale: number;
+    glyph: CSSProperties;
+    onAction: (what: "open" | "empty") => void;
+}) {
+    const { layout, lift } = useContext(Bar);
+    const [menu, setMenu] = useState(false);
+    const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => () => clearTimeout(closeTimer.current), []);
+    // Fuera de la barra sin pointerleave: el menú se cierra igual
+    useEffect(
+        () =>
+            onPointerOut(() => {
+                clearTimeout(closeTimer.current);
+                closeTimer.current = setTimeout(() => setMenu(false), MENU_CLOSE_MS);
+            }),
+        []
+    );
+
+    const label = bin.full === null ? "Papelera" : bin.full ? "Papelera: tiene archivos" : "Papelera: vacía";
+    const act = (what: "open" | "empty") => {
+        setMenu(false);
+        onAction(what);
+    };
+    const items: MenuItem[] = [
+        { key: "open", label: "Abrir la papelera", icon: <FolderOpen className="size-3.5" />, onPress: () => act("open") },
+        // Vacía no hay nada que vaciar
+        ...(bin.full === false ? [] : [{ key: "empty", label: "Vaciar la papelera…", icon: <Trash2 className="size-3.5" />, danger: true, onPress: () => act("empty") }]),
+    ];
+
+    return (
+        <div
+            className="group relative flex flex-col items-center"
+            onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu((m) => !m);
+            }}
+            onPointerEnter={() => clearTimeout(closeTimer.current)}
+            onPointerLeave={() => {
+                clearTimeout(closeTimer.current);
+                closeTimer.current = setTimeout(() => setMenu(false), MENU_CLOSE_MS);
+            }}
+        >
+            {!menu && (
+                <span style={layout.tipAway(lift)} className={`pointer-events-none absolute z-20 ${layout.tip} whitespace-nowrap rounded-lg border border-(--pill-border) pill-surface px-2 py-0.5 text-[11px] text-(--pill-fg) opacity-0 backdrop-blur-xl transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200`}>
+                    {label}
+                </span>
+            )}
+            <IconSlot size={size} mouseX={mouseX} scale={scale}>
+                <Button
+                    variant="ghost"
+                    isIconOnly
+                    aria-label={label}
+                    onPress={() => act("open")}
+                    className="size-full min-w-0 rounded-[18%] p-0 transition-colors hover:bg-pill-fg/10"
+                >
+                    {bin.icon ? (
+                        <img src={bin.icon} alt="" draggable={false} className="size-[72%] object-contain drop-shadow-sm" />
+                    ) : (
+                        <Trash2 style={glyph} className="text-(--pill-fg) opacity-80" />
+                    )}
+                </Button>
+            </IconSlot>
+            <AnimatePresence>{menu && <BarMenu key="bin" title="Papelera" items={items} />}</AnimatePresence>
+        </div>
     );
 }
 
@@ -804,7 +882,9 @@ function Draggable({ id, reorder, children }: { id: string; reorder: ReturnType<
 /**
  * Barra de apps fijadas: acceso directo a las aplicaciones de uso diario. Se gestiona en
  * Configuración › Barra de apps (o con clic derecho). Vive en la parte inferior del monitor del dock o,
- * como barra de tareas, en su propia ventana en el borde que se elija (`edge` y `align`).
+ * como barra de tareas, en su propia ventana en el borde que se elija (`edge` y `align`). Con la
+ * forma del dock de Ubuntu: huecos que llenan la barra, puntos de las abiertas dentro de ellos, una
+ * raya fina entre las fijadas y las demás y, al final, la papelera y Mostrar aplicaciones (Inicio).
  */
 export function AppBar({ edge = "bottom", align = "center", className = "w-full", openPanel = openInDock, windows, system, onReorder = reorderPinned, covered = false, dropOver = null }: {
     edge?: TaskbarEdge;
@@ -824,7 +904,7 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
 }) {
     const layout = EDGES[edge];
     const pinned = useAppsStore((s) => s.pinned);
-    const { visible, size, autoHide, magnify, search, clock, battery: showBattery, desktop, shape } = useAppsStore((s) => s.settings);
+    const { visible, size, autoHide, magnify, search, clock, battery: showBattery, desktop, shape, startAt } = useAppsStore((s) => s.settings);
     const notch = shape === "notch";
     useRunningApps(visible);
     const reducedMotion = useReducedMotion();
@@ -927,8 +1007,30 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
         hideTimer.current = setTimeout(() => setRevealed(false), HIDE_DELAY_MS);
     };
 
-    const separator = <span aria-hidden className={`${layout.separator} border-pill-fg/10`} />;
+    // Una raya fina de casi todo el alto entre las fijadas y las demás, como en el dock de Ubuntu
+    const separator = (
+        <span aria-hidden className={`${layout.separator} shrink-0 rounded-full bg-pill-fg/20`} style={{ [layout.separatorAxis]: Math.round(px * 0.75) }} />
+    );
+    // Los iconos de dibujo (Inicio, Buscar, Configuración, la papelera sin el suyo), grandes como los de las apps
+    const glyph = { width: Math.round(px * 0.52), height: Math.round(px * 0.52) };
+    // La barra superior en este monitor: lo que no son apps va arriba
+    const upTop = !!system?.topBarHere;
     const battery = system?.battery?.present && showBattery ? system.battery : null;
+    // Bajo la barra superior, su reloj y Actividades sustituyen a los de la barra
+    const showSearch = search && !system?.topBarHere;
+    const showClock = clock && !system?.topBarHere;
+    // Inicio al final (a la derecha o abajo), como «Mostrar aplicaciones» en Ubuntu
+    const startLast = startAt !== "start";
+    const startButton = system && (
+        <SystemButton label="Inicio" size={px} mouseX={mouseX} scale={scale} onPress={system.onStart}>
+            <LayoutGrid style={glyph} />
+        </SystemButton>
+    );
+    const searchButton = system && showSearch && (
+        <SystemButton label="Buscar" size={px} mouseX={mouseX} scale={scale} onPress={system.onSearch}>
+            <Search style={glyph} />
+        </SystemButton>
+    );
 
     return (
         <Bar.Provider value={context}>
@@ -963,9 +1065,15 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                             setHovering(false);
                             scheduleHide();
                         }}
-                        className={`pill-scope pointer-events-auto relative flex ${layout.bar} gap-1.5 ${notch ? layout.notchBar : "rounded-[24px] border"} text-(--pill-fg) border-(--pill-border) pill-surface p-2 shadow-2xl shadow-black/40 backdrop-blur-xl ${
+                        // Casi sin relleno, como el dock de Ubuntu; en notch, algo más a lo largo para que
+                        // el hueco resaltado de los extremos no se salga de sus esquinas redondas (el
+                        // grosor no cambia: barThickness)
+                        className={`pill-scope pointer-events-auto relative flex ${layout.bar} gap-1 ${notch ? layout.notchBar : "border"} text-(--pill-fg) border-(--pill-border) pill-surface ${
+                            notch ? (layout.vertical ? "px-0.5 py-2" : "px-2 py-0.5") : "p-0.5"
+                        } shadow-2xl shadow-black/40 backdrop-blur-xl ${
                             dropOver === "bar" ? "ring-2 ring-pill-accent" : ""
                         }`}
+                        style={notch ? undefined : { borderRadius: barRadius(size) }}
                     >
                         {hovering && lift > 0 && (
                             <span aria-hidden data-interactive className={`pointer-events-none absolute ${layout.zone}`} style={{ [layout.zoneAxis]: lift }} />
@@ -984,21 +1092,22 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                                     }}
                                 />
                             ))}
-                        {system && (
+                        {system && !startLast && (
                             <>
-                                <SystemButton label="Inicio" size={px} mouseX={mouseX} scale={scale} onPress={system.onStart}>
-                                    <LayoutGrid className="size-5" />
-                                </SystemButton>
-                                {search && (
-                                    <SystemButton label="Buscar" size={px} mouseX={mouseX} scale={scale} onPress={system.onSearch}>
-                                        <Search className="size-5" />
-                                    </SystemButton>
-                                )}
+                                {startButton}
+                                {searchButton}
                                 {separator}
                             </>
                         )}
                         {pinned.length === 0 && open.length === 0 && (
-                            <span className="px-3 text-xs text-(--pill-fg) opacity-60">Añade tus apps a la barra</span>
+                            // Sin botón de añadir: el aviso lleva a Configuración › Barra de apps
+                            <button
+                                type="button"
+                                onClick={() => openPanel("bar")}
+                                className="self-center rounded-lg px-3 py-1.5 text-xs text-(--pill-fg) opacity-60 transition hover:bg-pill-fg/10 hover:opacity-100"
+                            >
+                                Añade tus apps a la barra
+                            </button>
                         )}
                         {pinnedDrag.order.map((id) => {
                             const app = byId.get(id);
@@ -1008,6 +1117,7 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                                 </Draggable>
                             ) : null;
                         })}
+                        {pinned.length > 0 && open.length > 0 && separator}
                         {openDrag.order.map((key) => {
                             const group = byGroup.get(key);
                             return group ? (
@@ -1017,37 +1127,39 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                             ) : null;
                         })}
 
-                        {pinned.length + open.length > 0 && separator}
-                        {/* Configuración aquí y no arriba: deja más sitio a las píldoras (ver SettingsWidget) */}
-                        <IconSlot size={px} mouseX={mouseX} scale={scale}>
-                            <Button
-                                variant="ghost"
-                                isIconOnly
-                                aria-label="Configuración"
-                                onPress={() => openPanel()}
-                                className="size-full min-w-0 rounded-[28%] text-(--pill-fg) opacity-60 hover:bg-pill-fg/10 hover:opacity-100"
-                            >
-                                <Settings className="size-5" />
-                            </Button>
-                        </IconSlot>
-                        <IconSlot size={px} mouseX={mouseX} scale={scale}>
-                            <Button
-                                variant="ghost"
-                                isIconOnly
-                                aria-label="Añadir o gestionar apps"
-                                onPress={() => openPanel("bar")}
-                                className="size-full min-w-0 rounded-[28%] text-(--pill-fg) opacity-60 hover:bg-pill-fg/10 hover:opacity-100"
-                            >
-                                <Plus className="size-5" />
-                            </Button>
-                        </IconSlot>
+                        {/* Configuración: en el dock y donde no hay barra superior (bajo ella va en sus
+                            ajustes rápidos). Las apps se añaden en Configuración › Barra de apps */}
+                        {!upTop && (
+                            <>
+                                {pinned.length + open.length > 0 && separator}
+                                <SystemButton label="Configuración" size={px} mouseX={mouseX} scale={scale} onPress={() => openPanel()}>
+                                    <Settings style={glyph} />
+                                </SystemButton>
+                            </>
+                        )}
 
                         {system && (
                             <>
-                                {separator}
-                                <TrayArea system={system} size={px} mouseX={mouseX} scale={scale} />
-                                {battery && <TaskbarBattery vertical={layout.vertical} tip={layout.tip} size={px} battery={battery} onPress={system.onBattery} />}
-                                {clock && <TaskbarClock vertical={layout.vertical} tip={layout.tip} size={px} onPress={system.onClock} />}
+                                {/* La bandeja, la batería y el reloj: bajo la barra superior van arriba */}
+                                {!upTop && (
+                                    <>
+                                        {separator}
+                                        <TrayArea system={system} size={px} mouseX={mouseX} scale={scale} />
+                                        {battery && <TaskbarBattery vertical={layout.vertical} tip={layout.tip} size={px} battery={battery} onPress={system.onBattery} />}
+                                        {showClock && <TaskbarClock vertical={layout.vertical} tip={layout.tip} size={px} onPress={system.onClock} />}
+                                        {(system.recycleBin || startLast) && separator}
+                                    </>
+                                )}
+                                {/* Al final, como en el dock de Ubuntu: la papelera y Mostrar aplicaciones */}
+                                {system.recycleBin && (
+                                    <RecycleBinButton bin={system.recycleBin} size={px} mouseX={mouseX} scale={scale} glyph={glyph} onAction={system.onRecycleBin} />
+                                )}
+                                {startLast && (
+                                    <>
+                                        {searchButton}
+                                        {startButton}
+                                    </>
+                                )}
                                 {desktop && <DesktopStrip vertical={layout.vertical} tip={layout.tip} onPress={system.onDesktop} />}
                             </>
                         )}

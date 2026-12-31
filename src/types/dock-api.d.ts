@@ -18,6 +18,8 @@ import type { UpdaterState } from "@/types/updater";
 import type { GameModeConfig, GameModeState } from "@/types/game-mode";
 import type { AppInfo, FileOpen, SearchHits, SearchPatch, SearchState, SystemAction } from "@/types/search";
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
+import type { AudioDevices, RadioKind, RadiosState, TopBarAction, TopBarNativeSettings, TopBarRequest, TopBarState, TopBarStatus, WallpaperState, WindowPlacement } from "@/types/topbar";
+import type { DeskLayout, DeskRect } from "@/types/desk";
 
 /** API del dock: la implementa src/lib/tauri-bridge.ts. */
 declare global {
@@ -242,7 +244,17 @@ declare global {
             setLoginItem: (openAtLogin: boolean) => Promise<DockLoginItem>;
             getGames: () => Promise<Game[]>;
             launchGame: (id: string) => Promise<void>; // id con la tienda delante ("steam:730")
-            /** Barra de tareas propia en su ventana (solo Tauri) */
+            /**
+             * La ventana del escritorio (solo Tauri): la barra superior, los widgets y la barra de
+             * tareas principal, de lado a lado del monitor principal
+             */
+            desk?: {
+                /** Dónde va cada parte: ahora y cada vez que cambia (null mientras no se sepa) */
+                onLayout: (callback: (layout: DeskLayout | null) => void) => () => void;
+                /** Las ventanas que se ven en su monitor (para esconder los widgets que pisan): ahora y al cambiar */
+                onWindows: (callback: (windows: DeskRect[]) => void) => () => void;
+            };
+            /** Barra de tareas propia, en su ventana o en la del escritorio (solo Tauri) */
             taskbar?: {
                 get: () => Promise<TaskbarState>;
                 set: (patch: Partial<TaskbarSettings>) => Promise<TaskbarState>;
@@ -262,6 +274,10 @@ declare global {
                 trayIcons: () => Promise<TrayIconInfo[]>;
                 /** Clic en un icono de la bandeja; false si ya no está */
                 trayClick: (key: string, click: TrayClick) => Promise<boolean>;
+                /** La papelera (al final de la barra): si tiene algo */
+                recycleBinFull: () => Promise<boolean>;
+                /** Los iconos de Windows de la papelera, vacía y llena (null: no los dio) */
+                recycleBinIcons: () => Promise<{ empty: string | null; full: string | null }>;
                 /** Archivos soltados sobre un icono: se abren con esa app */
                 openFiles: (target: DropTarget, files: string[]) => Promise<boolean>;
                 /** Programas o accesos directos soltados en la barra: se fijan; devuelve cuántos */
@@ -279,6 +295,48 @@ declare global {
                 /** En el dock: la barra pidió abrir la configuración */
                 onOpenPanel: (callback: (section: string | null) => void) => () => void;
             };
+            /** Barra superior, arriba del monitor principal en la ventana del escritorio (solo Tauri) */
+            topbar?: {
+                get: () => Promise<TopBarState>;
+                set: (patch: Partial<TopBarNativeSettings>) => Promise<TopBarState>;
+                /** Alto de la barra en píxeles CSS, para reservarlo (0 = nada) */
+                reserve: (thickness: number) => void;
+                onChange: (callback: (state: TopBarState) => void) => () => void;
+                /** El teclado, los escritorios y la red: ahora y cada vez que cambian */
+                onStatus: (callback: (status: TopBarStatus) => void) => () => void;
+                /** Actividades (el buscador del dock), la vista de tareas o ir a un escritorio (desde 0) */
+                action: (action: TopBarAction, index?: number) => Promise<boolean>;
+                /** Un clic fuera de lo que tiene abierto (la ventana no se activa: la página no se entera) */
+                onOutside: (callback: () => void) => () => void;
+                /** Desde la barra: lo que tiene que hacer el dock (descartar avisos, el tema oscuro) */
+                request: (request: TopBarRequest) => void;
+                /** En el dock: lo que pide la barra */
+                onRequest: (callback: (request: TopBarRequest) => void) => () => void;
+            };
+            /** Ajustes rápidos de Windows (src-tauri/src/quick.rs; solo Tauri) */
+            quick?: {
+                /** Otro idioma del teclado para la ventana activa */
+                setKeyboard: (id: string) => Promise<boolean>;
+                radios: () => Promise<RadiosState>;
+                setRadio: (kind: RadioKind, on: boolean) => Promise<boolean>;
+                audio: () => Promise<AudioDevices>;
+                /** Otra salida o entrada predeterminada */
+                setDefaultDevice: (id: string) => Promise<boolean>;
+                setMicrophone: (patch: { level?: number; muted?: boolean }) => Promise<boolean>;
+                darkMode: () => Promise<boolean>;
+                setDarkMode: (dark: boolean) => Promise<boolean>;
+            };
+            /** El fondo de pantalla, para el tema Vidrio Esmerilado (src-tauri/src/wallpaper.rs; solo Tauri) */
+            wallpaper?: {
+                /** El de cada monitor; `fresh` lo vuelve a capturar (al elegir el tema) */
+                get: (fresh?: boolean) => Promise<WallpaperState | null>;
+                /** Con otro tema ya no hace falta */
+                release: () => void;
+                /** Uno nuevo (para todas las ventanas) */
+                onChange: (callback: (state: WallpaperState) => void) => () => void;
+                /** Dónde está esta ventana (píxeles físicos y su escala): ahora y cada vez que se mueve */
+                onPlacement: (callback: (placement: WindowPlacement) => void) => () => void;
+            };
             /** La ventana de Configuración (solo Tauri) y los mensajes entre ella y el dock */
             settings?: {
                 /** La abre en esa página (o la trae al frente) */
@@ -295,7 +353,7 @@ declare global {
                 /** Si está maximizada: ahora y cada vez que cambia de tamaño */
                 onMaximized: (callback: (maximized: boolean) => void) => () => void;
             };
-            /** Widgets del escritorio en el monitor principal (solo Tauri): crea, mueve o cierra su ventana */
+            /** Widgets del escritorio en el monitor principal (solo Tauri): en la ventana del escritorio, en esa esquina o en ninguna */
             desktopWidgets?: {
                 set: (enabled: boolean, corner: "right" | "left") => Promise<void>;
             };

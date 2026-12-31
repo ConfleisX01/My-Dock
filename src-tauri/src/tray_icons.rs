@@ -87,6 +87,8 @@ pub struct TrayIcon {
     pub icon: Option<String>,
     /// En la zona de iconos ocultos de Windows (la flecha), no a la vista
     pub hidden: bool,
+    /// Del propio Explorador (el volumen, la red, la batería…): la barra superior ya los tiene
+    pub system: bool,
     #[serde(skip)]
     pub version: u32,
 }
@@ -95,6 +97,7 @@ pub struct TrayIcon {
 struct Remote {
     process: HANDLE,
     buffer: *mut c_void,
+    pid: u32,
 }
 
 const BUFFER: usize = 1024;
@@ -112,7 +115,7 @@ impl Remote {
             let _ = unsafe { CloseHandle(process) };
             return None;
         }
-        Some(Self { process, buffer })
+        Some(Self { process, buffer, pid })
     }
 
     fn read<T: Copy + Default>(&self, at: usize) -> Option<T> {
@@ -188,6 +191,8 @@ fn read_all(icons: &IconCache) -> Vec<TrayIcon> {
             if data.hwnd == 0 || !unsafe { IsWindow(Some(HWND(data.hwnd as *mut _))) }.as_bool() {
                 continue;
             }
+            let mut owner = 0u32;
+            unsafe { GetWindowThreadProcessId(HWND(data.hwnd as *mut _), Some(&mut owner)) };
             let tip = match send(toolbar, TB_GETBUTTONTEXTW, button.command as usize, remote.buffer as isize) {
                 Some(len) if len > 0 && len != usize::MAX => remote.read_text(remote.buffer as usize, (len).min(MAX_TIP)),
                 _ => String::new(),
@@ -202,6 +207,7 @@ fn read_all(icons: &IconCache) -> Vec<TrayIcon> {
                 // entonces, el icono de su programa
                 icon: icons.get(data.hicon).or_else(|| icons.of_program(HWND(data.hwnd as *mut _))),
                 hidden,
+                system: owner != 0 && owner == remote.pid,
                 version: if data.version <= 4 { data.version } else { 0 },
             });
         }
@@ -315,7 +321,7 @@ fn to_rgba(mut bgra: Vec<u8>) -> Vec<u8> {
 }
 
 /// HICON (de otro proceso: son objetos del sistema) -> PNG como data URL
-fn icon_png(hicon: HICON) -> Option<String> {
+pub(crate) fn icon_png(hicon: HICON) -> Option<String> {
     let mut info = ICONINFO::default();
     unsafe { GetIconInfo(hicon, &mut info) }.ok()?;
     let free = |bitmap: HBITMAP| {

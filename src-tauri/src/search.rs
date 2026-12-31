@@ -763,8 +763,8 @@ fn run_hidden(program: &str, args: &[&str]) -> bool {
     Command::new(program).args(args).creation_flags(CREATE_NO_WINDOW).spawn().is_ok()
 }
 
-/// Comandos de Windows (lista cerrada). Reiniciar y apagar los confirma antes la UI; vaciar la
-/// papelera lo confirma Windows
+/// Comandos de Windows (lista cerrada). Reiniciar, apagar y cerrar la sesión los confirma antes la
+/// UI; vaciar la papelera lo confirma Windows. Abrir la papelera es la de la barra de tareas
 pub fn system(action: &str) -> bool {
     match action {
         "lock" => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.is_ok(),
@@ -778,12 +778,14 @@ pub fn system(action: &str) -> bool {
         }
         "restart" => run_hidden("shutdown.exe", &["/r", "/t", "0"]),
         "shutdown" => run_hidden("shutdown.exe", &["/s", "/t", "0"]),
+        "signout" => run_hidden("shutdown.exe", &["/l"]),
         "empty-bin" => {
             in_shell_thread(|| {
                 let _ = unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), 0) };
             });
             true
         }
+        "recycle-bin" => Command::new("explorer.exe").arg("shell:RecycleBinFolder").spawn().is_ok(),
         "start-menu" => {
             // Con Ctrl+Esc simulado (el gancho de la tecla Windows lo deja pasar). Después de que
             // el buscador se cierre y devuelva el foco: el menú Inicio se cierra si lo pierde

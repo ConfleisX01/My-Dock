@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { BatteryCharging, BatteryFull, BatteryLow, BatteryMedium } from "lucide-react";
+import { batteryLabel } from "@/hooks/useSystemFeeds";
 import type { BatteryState } from "@/types/taskbar";
 
 /** Lo que comparten los elementos de sistema: orientación, clase del rótulo y alto de la barra */
@@ -72,11 +73,17 @@ export function TaskbarClock({ vertical, tip, size, onPress }: ItemProps & { onP
     );
 }
 
+/** El icono de la batería según la carga: en rojo si queda poca y no está cargando */
+export function BatteryIcon({ battery, className }: { battery: BatteryState; className: string }) {
+    const percent = battery.percent ?? null;
+    const Icon = battery.charging ? BatteryCharging : percent === null ? BatteryFull : percent < 20 ? BatteryLow : percent < 60 ? BatteryMedium : BatteryFull;
+    return <Icon className={`${className} ${percent !== null && percent < 20 && !battery.charging ? "text-red-400" : ""}`} />;
+}
+
 /** Batería (solo si el equipo tiene): icono según la carga y el porcentaje */
 export function TaskbarBattery({ vertical, tip, size, battery, onPress }: ItemProps & { battery: BatteryState; onPress: () => void }) {
     const percent = battery.percent ?? null;
-    const Icon = battery.charging ? BatteryCharging : percent === null ? BatteryFull : percent < 20 ? BatteryLow : percent < 60 ? BatteryMedium : BatteryFull;
-    const label = `Batería${percent === null ? "" : ` al ${percent} %`}${battery.charging ? ", cargando" : ""}`;
+    const label = batteryLabel(battery);
     return (
         <div className="group relative flex flex-col items-center">
             <Tip tip={tip}>{label}</Tip>
@@ -87,7 +94,7 @@ export function TaskbarBattery({ vertical, tip, size, battery, onPress }: ItemPr
                 className={`${ITEM} gap-1 ${vertical ? "flex-col py-1.5" : "px-2"}`}
                 style={vertical ? { width: size } : { height: size }}
             >
-                <Icon className={`size-5 ${percent !== null && percent < 20 && !battery.charging ? "text-red-400" : ""}`} />
+                <BatteryIcon battery={battery} className="size-5" />
                 {percent !== null && <span className="text-[11px]">{percent}%</span>}
             </button>
         </div>

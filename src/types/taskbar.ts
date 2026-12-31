@@ -29,6 +29,7 @@ export interface TrayIconInfo {
     tip: string; // lo que dice al pasar el puntero (puede tener varias líneas)
     icon: string | null; // PNG como data URL
     hidden: boolean; // en los iconos ocultos de Windows (la flecha)
+    system?: boolean; // del propio Explorador: el volumen, la red, la batería…
 }
 
 export type TrayClick = "left" | "right" | "double";

@@ -16,6 +16,8 @@ export const DEFAULT_APP_BAR: AppBarSettings = {
     clock: true,
     battery: true,
     desktop: true,
+    trash: true,
+    startAt: "end",
 };
 
 interface AppsState {

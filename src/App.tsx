@@ -17,6 +17,7 @@ import { useCloudSync } from "@/hooks/useCloudSync";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
 import { usePrivacy } from "@/hooks/usePrivacy";
 import { useHue } from "@/hooks/useHue";
+import { useTopBarRequests } from "@/hooks/useTopBarRequests";
 import { useUpdater } from "@/hooks/useUpdater";
 import { useGameMode } from "@/hooks/useGameMode";
 import { useTimer } from "@/hooks/useTimer";
@@ -129,6 +130,7 @@ function App() {
   useCalendar();
   usePrivacy();
   useHue();
+  useTopBarRequests();
   useUpdater();
   useGameMode();
   useClipboardHistory();

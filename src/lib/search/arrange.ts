@@ -43,6 +43,11 @@ export interface ArrangeInput {
     suggested: Partial<Record<SearchTab, string[]>>;
     /** Lo usado hace poco que ya no está en `local` (archivos, programas) */
     resolve?: (id: string) => SearchResult | undefined;
+    /**
+     * Acciones rápidas (encender y apagar el foco Hue): sin texto, lo primero en Todo y Dock; con
+     * texto, en su grupo justo después del mejor resultado
+     */
+    quick?: SearchResult[];
 }
 
 const GROUP_TITLE: Record<Exclude<ResultKind, "calc">, string> = {
@@ -53,6 +58,8 @@ const GROUP_TITLE: Record<Exclude<ResultKind, "calc">, string> = {
     dock: "Dock",
     web: "Web",
 };
+
+const QUICK_TITLE = "Acciones rápidas";
 
 const PER_GROUP = 4; // en «Todo»
 const PER_TAB = 60;
@@ -158,6 +165,8 @@ export function scoreResult(r: SearchResult, q: string): number {
 function kindWeight(r: SearchResult): number {
     if (r.id.startsWith("program:")) return 20; // fuera del menú Inicio
     if (r.id.startsWith("game:")) return 26;
+    // «apagar» es antes el foco que el equipo (apagar el equipo pide confirmarlo)
+    if (r.id.startsWith("quick:")) return 18;
     switch (r.kind) {
         case "window":
             return 32; // ya abierta: lo más probable es querer volver a ella
@@ -202,7 +211,9 @@ function arrangeEmpty(input: ArrangeInput): Arranged {
         .map(find)
         .filter((r): r is SearchResult => !!r && inTab(r, tab))
         .slice(0, MAX_RECENT);
-    const groups: ResultGroup[] = [{ id: "recent", title: "Usado hace poco", items: used }];
+    const groups: ResultGroup[] = [];
+    if ((tab === "all" || tab === "dock") && input.quick?.length) groups.push({ id: "quick", title: QUICK_TITLE, items: input.quick });
+    groups.push({ id: "recent", title: "Usado hace poco", items: used });
 
     if (tab === "app") {
         groups.push({ id: "window", title: GROUP_TITLE.window, items: local.filter((r) => r.kind === "window") });
@@ -238,6 +249,11 @@ export function arrange(input: ArrangeInput): Arranged {
     const apps = [...matched.filter((m) => m.r.kind === "app"), ...programs].sort((a, b) => b.rank - a.rank);
 
     const of = (kind: ResultKind) => (kind === "app" ? apps : matched.filter((m) => m.r.kind === kind));
+    const quick = (input.quick ?? [])
+        .map((r) => ({ r, score: scoreResult(r, q) }))
+        .filter((m) => m.score > 0)
+        .map((m) => ({ ...m, rank: m.score + kindWeight(m.r) + recentBoost(recent, m.r.id) }))
+        .sort((a, b) => b.rank - a.rank);
     // Los archivos vienen ordenados del índice (reciente y poco profundo primero); lo usado sube
     const files = input.files
         .map((r, i) => ({ r, score: r.score ?? 50, i, boost: recentBoost(recent, r.id) }))
@@ -248,7 +264,7 @@ export function arrange(input: ArrangeInput): Arranged {
         app: apps.length + of("window").length,
         file: files.length,
         sys: of("sys").length,
-        dock: of("dock").length,
+        dock: of("dock").length + quick.length,
         web: input.web.length,
     };
     counts.all = counts.app + counts.file + counts.sys + counts.dock + counts.web + input.special.length;
@@ -260,6 +276,15 @@ export function arrange(input: ArrangeInput): Arranged {
             [
                 { id: "window", title: GROUP_TITLE.window, items: items("window") },
                 { id: "app", title: GROUP_TITLE.app, items: items("app") },
+            ],
+            counts
+        );
+    }
+    if (tab === "dock") {
+        return finish(
+            [
+                { id: "quick", title: QUICK_TITLE, items: quick.map((m) => m.r) },
+                { id: "dock", title: GROUP_TITLE.dock, items: of("dock").slice(0, PER_TAB).map((m) => m.r) },
             ],
             counts
         );
@@ -278,11 +303,12 @@ export function arrange(input: ArrangeInput): Arranged {
         // Lo de aquí y los programas están desde la primera tecla; los archivos llegan un
         // momento después. Para que el mejor resultado no cambie bajo el dedo, solo gana un
         // archivo si nada de lo demás casa bien
-        const top = [...apps, ...matched.filter((m) => m.r.kind !== "app")].sort((a, b) => b.rank - a.rank)[0];
+        const top = [...apps, ...matched.filter((m) => m.r.kind !== "app"), ...quick].sort((a, b) => b.rank - a.rank)[0];
         const file = files[0];
         best = top && (top.score >= 70 || !file || top.score >= file.score) ? top.r : file?.r;
         if (best) groups.push({ id: "best", title: "Mejor resultado", items: [best] });
     }
+    groups.push({ id: "quick", title: QUICK_TITLE, items: quick.map((m) => m.r).filter((r) => r !== best) });
     for (const kind of ["window", "app", "file", "sys", "dock"] as const) {
         const list = kind === "file" ? files : of(kind);
         const items = list

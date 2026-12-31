@@ -14,8 +14,9 @@
 //! .ics (calendar.rs), la búsqueda web de la paleta, los atajos globales (shortcuts.rs) y el
 //! monitor del dock (display.rs), la capa de la ventana (window_layer.rs), el lanzador de juegos
 //! (games.rs), la luz Hue (hue.rs), la tarjeta del centro de la pantalla para los movimientos
-//! del banco y los cobros de las suscripciones (alert.rs) y los widgets del escritorio
-//! (desktop_widgets.rs). Toda la API del dock que usa la UI está portada
+//! del banco y los cobros de las suscripciones (alert.rs) y la ventana del escritorio (desk.rs),
+//! con la barra superior (topbar.rs), los widgets (desktop_widgets.rs) y la barra de tareas
+//! principal (taskbar.rs). Toda la API del dock que usa la UI está portada
 //! (src/lib/tauri-bridge.ts).
 
 mod accent;
@@ -26,6 +27,7 @@ mod camera;
 mod click_through;
 mod clipboard;
 mod deck;
+mod desk;
 mod desktop_widgets;
 mod display;
 mod expenses;
@@ -42,6 +44,7 @@ mod notifications;
 mod open_with;
 mod paths;
 mod priority;
+mod quick;
 mod remote;
 mod search;
 mod search_index;
@@ -54,9 +57,12 @@ mod single_instance;
 mod store;
 mod taskbar;
 mod thumbnails;
+mod topbar;
+mod recycle_bin;
 mod tray_icons;
 mod tray;
 mod updater;
+mod wallpaper;
 mod win_keys;
 mod window_layer;
 
@@ -65,6 +71,7 @@ use apps::Apps;
 use click_through::{HitRegions, Rect};
 use clipboard::Clipboard;
 use deck::Deck;
+use desk::Desk;
 use desktop_widgets::DesktopWidgets;
 use display::Display;
 use games::Games;
@@ -84,7 +91,9 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use store::Store;
 use taskbar::Taskbar;
+use topbar::TopBar;
 use updater::Updater;
+use wallpaper::Wallpaper;
 use window_layer::WindowLayer;
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
@@ -100,12 +109,25 @@ const DOCK: &str = "dock";
 #[derive(Default)]
 struct PreviousForeground(Mutex<Option<isize>>);
 
-/// Las ventanas con la UI del dock: el dock, la barra de tareas, las tarjetas del centro, los
-/// widgets del escritorio y la Configuración. Las de Mercado Libre (mercadolibre.rs) cargan páginas de fuera y no
+/// Las ventanas con la UI del dock: el dock, la del escritorio (la barra superior, los widgets y
+/// la barra de tareas principal), las barras de tareas de los demás monitores, las tarjetas del
+/// centro y la Configuración. Las de Mercado Libre (mercadolibre.rs) cargan páginas de fuera y no
 /// pueden leer los ajustes, las imágenes compartidas ni las portadas (los protocolos propios se
 /// registran para todas las ventanas de la app)
 fn own_view(label: &str) -> bool {
-    label == DOCK || label == desktop_widgets::LABEL || label == settings_window::LABEL || taskbar::is_bar(label) || alert::is_alert(label)
+    label == DOCK
+        || label == desk::LABEL
+        || label == settings_window::LABEL
+        || taskbar::is_bar(label)
+        || alert::is_alert(label)
+}
+
+/// A todas las ventanas del dock (no a las de Mercado Libre)
+fn emit_own<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
+    let _ = app.emit_filter(event, payload, |target| match target {
+        EventTarget::WebviewWindow { label } | EventTarget::Webview { label } | EventTarget::Window { label } => own_view(label),
+        _ => false,
+    });
 }
 
 /// Lo que enseña también la ventana de Configuración (los monitores, el teléfono, el buscador):
@@ -181,9 +203,10 @@ fn helper_path(app: &AppHandle) -> Option<PathBuf> {
     }
 }
 
+/// El monitor del sistema ("stats N") lo piden el dock y la barra superior por separado
 #[tauri::command]
-fn media_command(media: State<Arc<Media>>, command: String) {
-    media.send(&command);
+fn media_command(window: WebviewWindow, media: State<Arc<Media>>, command: String) {
+    media.send_from(window.label(), &command);
 }
 
 #[tauri::command]
@@ -245,6 +268,9 @@ fn shutdown_services(app: &AppHandle) {
     // Antes que el helper: avisa a su guardián de que ya se ha devuelto
     if let Some(taskbar) = app.try_state::<Arc<Taskbar>>() {
         taskbar.shutdown();
+    }
+    if let Some(topbar) = app.try_state::<Arc<TopBar>>() {
+        topbar.shutdown();
     }
     if let Some(search) = app.try_state::<Arc<Search>>() {
         search.shutdown();
@@ -670,7 +696,7 @@ fn use_window_list(app: &AppHandle, label: &str, on: bool) {
 /// solo toca su propio candado
 #[tauri::command]
 fn thumbnails_set(window: WebviewWindow, thumbnails: State<thumbnails::Thumbnails>, slots: Vec<thumbnails::Slot>) -> Vec<String> {
-    if !taskbar::is_bar(window.label()) {
+    if !taskbar::is_bar(window.label()) && window.label() != desk::LABEL {
         return Vec::new();
     }
     thumbnails.set(&window, &slots)
@@ -701,6 +727,18 @@ async fn tray_icons_list(app: AppHandle) -> Vec<tray_icons::TrayIcon> {
 #[tauri::command]
 async fn tray_icons_click(app: AppHandle, key: String, click: String) -> bool {
     app.state::<Arc<tray_icons::TrayIcons>>().click(&key, &click)
+}
+
+/// La papelera de la barra de tareas: si tiene algo (asíncrono: lo pregunta al Shell en otro hilo)
+#[tauri::command]
+async fn recycle_bin_full() -> bool {
+    recycle_bin::full()
+}
+
+/// Los iconos de Windows de la papelera: { empty, full }
+#[tauri::command]
+async fn recycle_bin_icons() -> Value {
+    recycle_bin::icons()
 }
 
 /// Barra de tareas propia: lista de ventanas abiertas ("apps:windows") mientras está activa
@@ -1027,6 +1065,148 @@ fn system_battery() -> Value {
     taskbar::battery()
 }
 
+// --- Ventana del escritorio (desk.rs) ------------------------------------------------------------
+
+/// Dónde va cada parte en la ventana (luego llega con "desk:layout"). Asíncronos: el hilo
+/// principal nunca espera al candado de la ventana del escritorio
+#[tauri::command]
+async fn desk_layout(app: AppHandle) -> Value {
+    app.state::<Arc<Desk>>().layout()
+}
+
+/// Las ventanas que se ven en su monitor, para esconder los widgets que pisan (luego llegan con
+/// "desk:windows")
+#[tauri::command]
+async fn desk_windows(app: AppHandle) -> Value {
+    app.state::<Arc<Desk>>().windows()
+}
+
+// --- Barra superior (topbar.rs), ajustes rápidos (quick.rs) y fondo (wallpaper.rs) ----------------
+
+/// Fuera del hilo principal y de los de async (COM y WinRT esperan)
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, fallback: T) -> T {
+    tauri::async_runtime::spawn_blocking(work).await.unwrap_or(fallback)
+}
+
+#[tauri::command]
+async fn topbar_get(app: AppHandle) -> Value {
+    app.state::<Arc<TopBar>>().state()
+}
+
+/// Asíncrono: el hilo principal nunca espera al candado de la barra
+#[tauri::command]
+async fn topbar_set(app: AppHandle, patch: Value) -> Value {
+    app.state::<Arc<TopBar>>().update(&patch)
+}
+
+/// Alto de la barra en píxeles CSS (lo que se reserva para que no la tapen las ventanas)
+#[tauri::command]
+async fn topbar_reserve(app: AppHandle, thickness: f64) {
+    app.state::<Arc<TopBar>>().set_reserve(thickness);
+}
+
+/// El teclado, los escritorios y la red ahora (luego llegan con "topbar:status")
+#[tauri::command]
+async fn topbar_status(app: AppHandle) -> Value {
+    let topbar = Arc::clone(&app.state::<Arc<TopBar>>());
+    blocking(move || topbar.status(), Value::Null).await
+}
+
+/// Botones de la barra: search (el buscador del dock), overview (la vista de tareas), desktop (ir
+/// al escritorio `index`, desde 0) y desktop-new
+#[tauri::command]
+async fn topbar_action(app: AppHandle, action: String, index: Option<usize>) -> bool {
+    match action.as_str() {
+        "search" => {
+            on_shortcut(&app, "palette");
+            true
+        }
+        "overview" => {
+            quick::overview();
+            true
+        }
+        "desktop" => index.is_some_and(quick::switch_desktop),
+        "desktop-new" => {
+            quick::new_desktop();
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Otro idioma del teclado (uno de los instalados) para la ventana activa
+#[tauri::command]
+async fn quick_keyboard_set(id: String) -> bool {
+    quick::set_keyboard(&id)
+}
+
+#[tauri::command]
+async fn quick_radios() -> Value {
+    blocking(quick::radios, json!({ "wifi": null, "bluetooth": null })).await
+}
+
+/// Enciende o apaga el Wi-Fi o el Bluetooth (kind: wifi | bluetooth)
+#[tauri::command]
+async fn quick_radio_set(kind: String, on: bool) -> bool {
+    blocking(move || quick::set_radio(&kind, on), false).await
+}
+
+/// Salidas y entradas de audio, con la predeterminada, y el micrófono
+#[tauri::command]
+async fn quick_audio() -> Value {
+    blocking(quick::audio, json!({ "output": [], "input": [], "mic": null })).await
+}
+
+/// Otra salida o entrada predeterminada (una de las de quick_audio)
+#[tauri::command]
+async fn quick_audio_default(id: String) -> bool {
+    blocking(move || quick::set_default_device(&id), false).await
+}
+
+/// Nivel (0-100) o silencio del micrófono
+#[tauri::command]
+async fn quick_mic(level: Option<f64>, muted: Option<bool>) -> bool {
+    blocking(move || quick::set_microphone(level, muted), false).await
+}
+
+/// ¿Windows está en modo oscuro?
+#[tauri::command]
+async fn quick_dark_get() -> bool {
+    quick::dark_mode()
+}
+
+#[tauri::command]
+async fn quick_dark_set(on: bool) -> bool {
+    blocking(move || quick::set_dark_mode(on), false).await
+}
+
+/// El fondo de pantalla de cada monitor para el tema Vidrio Esmerilado. `fresh`: volver a dibujarlo
+/// (al elegir el tema)
+#[tauri::command]
+async fn wallpaper_get(app: AppHandle, fresh: bool) -> Value {
+    let wallpaper = Arc::clone(&app.state::<Arc<Wallpaper>>());
+    blocking(move || wallpaper.get(fresh), Value::Null).await
+}
+
+/// Con otro tema ya no hace falta
+#[tauri::command]
+fn wallpaper_release(wallpaper: State<Arc<Wallpaper>>) {
+    wallpaper.release();
+}
+
+fn wallpaper_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
+    let image = path.trim_start_matches('/').parse::<u32>().ok().and_then(|id| app.try_state::<Arc<Wallpaper>>()?.image(id));
+    match image {
+        Some(jpeg) => Response::builder()
+            .header(header::CONTENT_TYPE, "image/jpeg")
+            .header(header::CACHE_CONTROL, "no-store")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(jpeg.as_ref().clone())
+            .unwrap(),
+        None => Response::builder().status(404).body(Vec::new()).unwrap(),
+    }
+}
+
 /// Apps fijadas en la barra de Windows, para importarlas (sus accesos directos)
 #[tauri::command]
 async fn apps_windows_pins(app: AppHandle) -> Value {
@@ -1059,7 +1239,7 @@ fn settings_close(app: AppHandle) {
 }
 
 /// Los widgets del escritorio (desktop_widgets.rs): encendidos en una esquina ("right" o "left")
-/// o apagados. Asíncrono: puede crear o cerrar su ventana, y eso no se hace desde el hilo principal
+/// o apagados. Asíncrono: el hilo principal nunca espera a sus candados
 #[tauri::command]
 async fn widgets_set(app: AppHandle, enabled: bool, corner: String) {
     let corner = enabled.then(|| desktop_widgets::Corner::parse(&corner));
@@ -1303,6 +1483,13 @@ pub fn run() {
             let path = request.uri().path().to_string();
             std::thread::spawn(move || responder.respond(share_preview_response(&app, &path)));
         })
+        // El fondo de pantalla para el tema Vidrio Esmerilado (wallpaper.rs)
+        .register_uri_scheme_protocol(wallpaper::SCHEME, |ctx, request| {
+            if !own_view(ctx.webview_label()) {
+                return forbidden();
+            }
+            wallpaper_response(ctx.app_handle(), request.uri().path())
+        })
         // La UI lee los ajustes con un XHR síncrono a http://dockstore.localhost/ antes de arrancar
         .register_uri_scheme_protocol("dockstore", |ctx, _request| {
             if !own_view(ctx.webview_label()) {
@@ -1382,6 +1569,8 @@ pub fn run() {
             apps_open_files,
             apps_pin_files,
             tray_icons_click,
+            recycle_bin_full,
+            recycle_bin_icons,
             apps_window,
             apps_pin_window,
             clipboard_list,
@@ -1418,6 +1607,23 @@ pub fn run() {
             taskbar_press,
             taskbar_peek,
             system_battery,
+            desk_layout,
+            desk_windows,
+            topbar_get,
+            topbar_set,
+            topbar_reserve,
+            topbar_status,
+            topbar_action,
+            quick_keyboard_set,
+            quick_radios,
+            quick_radio_set,
+            quick_audio,
+            quick_audio_default,
+            quick_mic,
+            quick_dark_get,
+            quick_dark_set,
+            wallpaper_get,
+            wallpaper_release,
             apps_windows_pins,
             dock_open_panel,
             settings_open,
@@ -1452,18 +1658,27 @@ pub fn run() {
             let clipboard = clipboard::start(app.handle().clone(), &helper);
             let layer = window_layer::start(&helper, window_layer::Mode::Islands);
             let games = games::start(Arc::clone(&apps));
+            // La ventana del escritorio: la barra superior, los widgets y la barra de tareas
+            // principal dicen ahí dónde va cada uno
+            let desk = desk::start(app.handle().clone(), &helper);
             let handle = app.handle().clone();
-            let taskbar = taskbar::start(app.handle().clone(), &helper, &app_data, move |state| {
+            let taskbar = taskbar::start(app.handle().clone(), &helper, Arc::clone(&desk), &app_data, move |state| {
                 let _ = handle.emit("dock:taskbar", state);
+            });
+            // La barra de tareas esconde lo que repite la superior si están en el mismo monitor
+            let handle = app.handle().clone();
+            let topbar = topbar::start(app.handle().clone(), Arc::clone(&desk), &app_data, move |state| {
+                emit_own(&handle, "dock:topbar", state);
             });
             let handle = app.handle().clone();
             let game_mode = game_mode::start(&helper, Arc::clone(&games), move |state| {
                 let _ = handle.emit_to(DOCK, "dock:game-mode", state);
             });
-            // Su ventana la crea el dock al cargar sus ajustes (widgets_set)
-            let desktop_widgets = desktop_widgets::start(app.handle().clone(), &helper);
+            // Los enciende el dock al cargar sus ajustes (widgets_set)
+            let desktop_widgets = desktop_widgets::start(Arc::clone(&desk));
             helper.start();
             app.manage(desktop_widgets);
+            app.manage(Arc::clone(&desk));
             app.manage(helper);
             app.manage(media);
             app.manage(notifications);
@@ -1472,12 +1687,20 @@ pub fn run() {
             app.manage(apps);
             app.manage(clipboard);
             app.manage(accent::start(app.handle().clone()));
+            let handle = app.handle().clone();
+            app.manage(Wallpaper::new(move |state| emit_own(&handle, "dock:wallpaper", state)));
 
             let handle = app.handle().clone();
             let scenes = paths::data_file(&app_data, "hue-scenes.json");
             // También la usa el teléfono, a través del servidor de remote.rs (GET y POST /hue)
+            // Al dock y a la barra superior (su botón de la luz)
             let hue = Hue::new(hue::python_candidates(), hue_script(app.handle()), scenes, move |event, payload| {
-                let _ = handle.emit_to(DOCK, event, payload);
+                let _ = handle.emit_filter(event, payload, |target| match target {
+                    EventTarget::WebviewWindow { label } | EventTarget::Webview { label } | EventTarget::Window { label } => {
+                        label == DOCK || label == desk::LABEL
+                    }
+                    _ => false,
+                });
             });
             app.manage(Arc::clone(&hue));
             single_instance::watch_takeover(app.handle().clone());
@@ -1555,9 +1778,13 @@ pub fn run() {
             });
 
             click_through::start(window, app.state::<Arc<HitRegions>>().inner().clone(), false);
-            // Después del dock: si está activada, crea su ventana y oculta la barra de Windows
+            // Después del dock: crea la ventana del escritorio cuando tenga algo que enseñar y, si
+            // está activada, la barra de tareas (y oculta la de Windows)
+            desk.attach();
             taskbar.attach();
             app.manage(taskbar);
+            topbar.attach();
+            app.manage(topbar);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -1568,6 +1795,9 @@ pub fn run() {
                 if let Some(apps) = app.try_state::<Arc<Apps>>() {
                     apps.forget_watch(label);
                 }
+                if let Some(media) = app.try_state::<Arc<Media>>() {
+                    media.forget(label);
+                }
                 if mercadolibre::is_ours(label) {
                     mercadolibre::forget(app, label);
                 }
@@ -1577,15 +1807,13 @@ pub fn run() {
                         regions.forget(label);
                     }
                 }
-                if label == desktop_widgets::LABEL {
-                    if let Some(widgets) = app.try_state::<Arc<DesktopWidgets>>() {
-                        widgets.closed();
-                    }
-                    if let Some(regions) = app.try_state::<Arc<HitRegions>>() {
-                        regions.forget(label);
+                if label == desk::LABEL {
+                    if let Some(desk) = app.try_state::<Arc<Desk>>() {
+                        desk.closed();
                     }
                 }
-                if taskbar::is_bar(label) {
+                // La del escritorio también lleva una barra de tareas
+                if taskbar::is_bar(label) || label == desk::LABEL {
                     use_window_list(app, label, false);
                     if let Some(thumbnails) = app.try_state::<thumbnails::Thumbnails>() {
                         thumbnails.forget(label);
