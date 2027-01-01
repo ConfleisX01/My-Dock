@@ -20,7 +20,7 @@ import type { AppInfo, FileOpen, SearchHits, SearchPatch, SearchState, SystemAct
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
 import type { AudioDevices, RadioKind, RadiosState, TopBarAction, TopBarNativeSettings, TopBarRequest, TopBarState, TopBarStatus, WallpaperState, WindowPlacement } from "@/types/topbar";
 import type { DeskLayout, DeskRect } from "@/types/desk";
-import type { AiAlert, AiAlertAction, AiApiInfo, AiNotification, BusyProgram, SaverConfig, SaverInfo, SaverState } from "@/types/ai";
+import type { AiAlert, AiAlertAction, AiApiInfo, AiNotification, AiScriptMode, AiScriptState, BusyProgram, SaverConfig, SaverInfo, SaverState } from "@/types/ai";
 
 /** API del dock: la implementa src/lib/tauri-bridge.ts. */
 declare global {
@@ -342,6 +342,23 @@ declare global {
                 onNotification: (callback: (notification: AiNotification) => void) => () => void;
                 /** En el dock: si se enseñó (la respuesta de la petición) */
                 notifyResult: (request: number, result: { shown: boolean; reason?: string }) => void;
+            };
+            /** El script de la IA local (src-tauri/src/ai_script.rs; solo Tauri): el botón de la barra superior */
+            aiScript?: {
+                /** La primera vez busca Python */
+                get: () => Promise<AiScriptState>;
+                /** Lo ejecuta con ese modo (si ya corre, nada) */
+                run: (mode: AiScriptMode) => Promise<AiScriptState>;
+                stop: () => Promise<AiScriptState>;
+                set: (patch: { timeoutMinutes?: number; mode?: AiScriptMode; python?: null; redetect?: boolean }) => Promise<AiScriptState>;
+                /** El diálogo de archivos: el script (.py) o su python.exe */
+                pick: (what: "script" | "python") => Promise<AiScriptState>;
+                /** El de ejemplo, con las instrucciones de la IA, en %APPDATA%\My Dock\ia */
+                create: () => Promise<AiScriptState>;
+                /** Mostrarlo en su carpeta o abrirlo en el Bloc de notas */
+                open: (how: "reveal" | "edit") => Promise<boolean>;
+                /** Cada cambio (lo que escribe, lo que contestó, la configuración), desde cualquier ventana */
+                onChange: (callback: (state: AiScriptState) => void) => () => void;
             };
             /** Los programas que más trabajan ahora (src-tauri/src/processes.rs) */
             processes?: {

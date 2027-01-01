@@ -5,7 +5,7 @@ import type { NetworkState } from "@/types/topbar";
 export const TOPBAR_HEIGHTS: Record<TopBarSize, number> = { compact: 28, normal: 32, large: 38 };
 
 /** Lo que abre cada botón de la barra (uno a la vez) */
-export type TopBarPanel = "clock" | "quick" | "keyboard" | "packages" | "expenses" | "hue" | "camera" | "privacy" | "stats" | "tray";
+export type TopBarPanel = "clock" | "quick" | "keyboard" | "packages" | "expenses" | "hue" | "camera" | "privacy" | "stats" | "tray" | "ai";
 
 /** Monitor del sistema: cada cuánto mide mientras se ve en la barra (y con su menú abierto) */
 export const STATS_MS = 2000;

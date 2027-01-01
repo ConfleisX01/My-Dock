@@ -1,8 +1,9 @@
-import { useState, type ReactNode, type WheelEvent } from "react";
+import { useRef, useState, type ReactNode, type WheelEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Camera, Cctv, ChevronDown, Cpu, Lightbulb, MemoryStick, Mic, Package, Plus, Power, Settings, Wallet } from "lucide-react";
+import { Camera, Cctv, ChevronDown, Cpu, Lightbulb, LoaderCircle, MemoryStick, Mic, Package, Plus, Power, Settings, Sparkles, Wallet } from "lucide-react";
 import { VolumeIcon } from "@/components/media/Volume";
 import { batteryLabel } from "@/hooks/useSystemFeeds";
+import { MODE_LABEL, aiReady } from "@/lib/ai-script";
 import type { FinanceView } from "@/lib/desktop-widgets";
 import type { TrackedPackage } from "@/lib/packages";
 import { barDate, barTime, nextDesktop, percent, type TopBarPanel } from "@/lib/topbar";
@@ -11,6 +12,7 @@ import { useMediaStore } from "@/stores/media.store";
 import { usePrivacyStore } from "@/stores/privacy.store";
 import type { TopBarSettings } from "@/stores/settings.store";
 import { useSystemStore } from "@/stores/system.store";
+import type { AiScriptState } from "@/types/ai";
 import type { BatteryState, TrayClick, TrayIconInfo } from "@/types/taskbar";
 import type { DesktopsState, TopBarStatus } from "@/types/topbar";
 import { BatteryIcon } from "@/widgets/taskbar/SystemItems";
@@ -38,6 +40,16 @@ interface BarProps {
     onTrayClick: (key: string, click: TrayClick) => void;
     /** La batería (null mientras no se sepa): solo si el equipo tiene */
     battery: BatteryState | null;
+    /** El botón de la IA local (null: oculto) */
+    ai: AiBarState | null;
+}
+
+export interface AiBarState {
+    state: AiScriptState | null;
+    /** Terminó sin que vieras su menú: el punto (ámbar si salió mal) */
+    fresh: "ok" | "error" | null;
+    /** La mitad de la izquierda: preguntar ya (y abrir el menú para verlo) */
+    onAsk: (anchor: HTMLElement) => void;
 }
 
 /**
@@ -46,7 +58,7 @@ interface BarProps {
  * sistema (con la configuración del dock). Entra deslizándose desde arriba; lo que aparece o se va
  * lo hace encogiéndose, y el resalte del botón abierto se desliza de uno a otro
  */
-export function Bar({ height, settings, status, open, onToggle, now, packages, finance, cameraReady, notifications, tray, onTrayClick, battery }: BarProps) {
+export function Bar({ height, settings, status, open, onToggle, now, packages, finance, cameraReady, notifications, tray, onTrayClick, battery, ai }: BarProps) {
     const reduce = useReducedMotion();
     const volume = useMediaStore((s) => s.volume);
     const hueStatus = useHueStore((s) => s.status);
@@ -133,6 +145,7 @@ export function Bar({ height, settings, status, open, onToggle, now, packages, f
                         ), "px-1.5")}
                     {showKeyboard &&
                         button("keyboard", `Teclado: ${current?.language ?? current?.short ?? ""}`, <span className="font-semibold">{current?.short ?? "??"}</span>)}
+                    {ai && <AiButton key="ai" ai={ai} open={open === "ai"} onToggle={onToggle} />}
                     {settings.tray && <TraySection key="tray" icons={tray} inline={settings.trayInline} open={open === "tray"} onToggle={onToggle} onClick={onTrayClick} />}
                 </AnimatePresence>
                 {/* El grupo del sistema, en una sola píldora partida en dos: la configuración del dock
@@ -218,10 +231,57 @@ function PlainButton({ label, onPress, className = "px-3", children }: { label: 
 }
 
 /**
- * Los iconos en segundo plano (la bandeja de Windows): aquí, los que Windows tiene a la vista; en
- * la flecha, los ocultos y los del Explorador (la red y el volumen ya están en los ajustes
- * rápidos). Si no se pueden leer, la flecha hace asomar la bandeja de Windows
+ * La IA local, en una píldora partida en dos: la chispa le pregunta ya con el último modo (y abre
+ * el menú para ver cómo va) y la flecha abre el menú sin preguntar. Mientras piensa, gira; lo que
+ * terminó sin que miraras el menú deja un punto
  */
+function AiButton({ ai, open, onToggle }: { ai: AiBarState; open: boolean; onToggle: (panel: TopBarPanel, anchor: HTMLElement) => void }) {
+    const group = useRef<HTMLDivElement>(null);
+    const { state } = ai;
+    const run = state?.run;
+    const running = !!run?.running;
+    const label = run?.running
+        ? `La IA local está pensando (${MODE_LABEL[run.mode]}): ver cómo va`
+        : state && aiReady(state)
+          ? `IA local: preguntar ahora (${MODE_LABEL[state.mode]})`
+          : "IA local: configurarla";
+    return (
+        <motion.div ref={group} layout="position" {...ITEM} role="group" aria-label="IA local" className="flex shrink-0 items-center">
+            <button
+                type="button"
+                aria-label={label}
+                title={label}
+                onClick={() => group.current && ai.onAsk(group.current)}
+                className="flex h-[calc(var(--bar-h)-8px)] shrink-0 items-center rounded-l-full pl-2.5 pr-1 transition-colors duration-150 hover:bg-pill-fg/10"
+            >
+                <span className="relative flex">
+                    {running ? <LoaderCircle className="size-4 animate-spin text-pill-accent" /> : <Sparkles className="size-4" />}
+                    <AnimatePresence>
+                        {ai.fresh && !running && (
+                            <motion.span
+                                key="dot"
+                                {...ITEM}
+                                aria-hidden
+                                className={`absolute -right-1 -top-0.5 size-1.5 rounded-full ${ai.fresh === "error" ? "bg-amber-400" : "bg-pill-accent"}`}
+                            />
+                        )}
+                    </AnimatePresence>
+                </span>
+            </button>
+            <BarButton
+                panel="ai"
+                open={open}
+                onToggle={(panel, anchor) => onToggle(panel, group.current ?? anchor)}
+                label={ai.fresh ? "La IA local respondió: ver la respuesta" : "El menú de la IA local"}
+                className="pl-1 pr-2"
+                shape="rounded-r-full"
+            >
+                <ChevronDown className={`size-4 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+            </BarButton>
+        </motion.div>
+    );
+}
+
 /**
  * Los iconos en segundo plano: un botón que despliega la lista de todos (con su nombre y sus
  * opciones: ModulePanels, TrayPanel), con los primeros en pequeño. Con `inline`, además, los que

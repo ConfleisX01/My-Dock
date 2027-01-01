@@ -236,7 +236,7 @@ export function QuickPanel({ network, onClose }: { network: NetworkState | null;
     );
 }
 
-function RoundButton({ label, onPress, active = false, disabled = false, children }: { label: string; onPress: () => void; active?: boolean; disabled?: boolean; children: ReactNode }) {
+export function RoundButton({ label, onPress, active = false, disabled = false, children }: { label: string; onPress: () => void; active?: boolean; disabled?: boolean; children: ReactNode }) {
     return (
         <button
             type="button"
@@ -294,7 +294,7 @@ function DeviceList({ title, list, onChoose }: { title: string; list: AudioDevic
 }
 
 /** Lo que se despliega dentro del menú (la lista de salidas, el menú de apagar): crece y se encoge */
-function Expand({ open, children }: { open: boolean; children: ReactNode }) {
+export function Expand({ open, children }: { open: boolean; children: ReactNode }) {
     return (
         <AnimatePresence initial={false}>
             {open && (

@@ -21,7 +21,10 @@
 //!
 //! Lo único que se puede escribir es un aviso (`/api/notify`): el dock decide si sale (Configuración
 //! › Avisos de IA: encendidos, prioridad, horas de silencio, cuántos por hora) y la respuesta lo
-//! dice. Sale como las tarjetas del banco y de los paquetes, en el monitor del dock.
+//! dice. Sale como las tarjetas del banco y de los paquetes, en el monitor del dock. Los que llegan
+//! mientras el dock ejecuta el script de la IA (ai_script.rs: lo pidió el usuario con el botón de
+//! la barra superior) van con `requested` y salen sin los filtros; lo que contestó la IA se le
+//! pasa al script para que la barra lo enseñe.
 
 use crate::paths;
 use crate::processes::Processes;
@@ -30,7 +33,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -197,7 +200,8 @@ fn save_config(file: &Path, config: &Config) {
 
 // --- La API ----------------------------------------------------------------------------------------
 
-/// Qué hacer con un aviso aceptado: mandarlo al dock (con su número, para la respuesta)
+/// Qué hacer con un aviso aceptado: mandarlo al dock (con su número, para la respuesta). Y, con
+/// uno que pidió el usuario, lo que hizo el dock con él
 type OnNotify = Arc<dyn Fn(Value) + Send + Sync>;
 
 pub struct AiApi {
@@ -210,6 +214,9 @@ pub struct AiApi {
     /// Err con el motivo si no pudo escuchar (el puerto ocupado)
     listening: Mutex<Option<Result<(), String>>>,
     on_notify: OnNotify,
+    /// El dock está ejecutando el script de la IA (ai_script.rs): lo que llegue, lo pidió el usuario
+    requested: Arc<AtomicBool>,
+    on_result: OnNotify,
     /// Los avisos que esperan la respuesta del dock
     pending: Mutex<HashMap<u64, Sender<Value>>>,
     next_id: AtomicU64,
@@ -220,7 +227,13 @@ pub struct AiApi {
     last_request: Mutex<Option<i64>>,
 }
 
-pub fn start(app_data: &Path, processes: Arc<Processes>, on_notify: impl Fn(Value) + Send + Sync + 'static) -> Arc<AiApi> {
+pub fn start(
+    app_data: &Path,
+    processes: Arc<Processes>,
+    requested: Arc<AtomicBool>,
+    on_notify: impl Fn(Value) + Send + Sync + 'static,
+    on_result: impl Fn(Value) + Send + Sync + 'static,
+) -> Arc<AiApi> {
     let file = paths::data_file(app_data, FILE);
     let config = load_config(&file);
     let api = Arc::new(AiApi {
@@ -231,6 +244,8 @@ pub fn start(app_data: &Path, processes: Arc<Processes>, on_notify: impl Fn(Valu
         server: Mutex::new(None),
         listening: Mutex::new(None),
         on_notify: Arc::new(on_notify),
+        requested,
+        on_result: Arc::new(on_result),
         pending: Mutex::new(HashMap::new()),
         next_id: AtomicU64::new(1),
         requests: Mutex::new(VecDeque::new()),
@@ -465,11 +480,18 @@ impl AiApi {
         notification["id"] = json!(format!("ai-{}-{id}", now_ms()));
         notification["request"] = json!(id);
         notification["receivedAt"] = json!(now_ms());
+        let requested = self.requested.load(Ordering::SeqCst);
+        if requested {
+            notification["requested"] = json!(true);
+        }
         let (tx, rx) = mpsc::channel();
         self.pending.lock().unwrap().insert(id, tx);
         (self.on_notify)(notification.clone());
         let result = rx.recv_timeout(NOTIFY_WAIT);
         self.pending.lock().unwrap().remove(&id);
+        if requested {
+            (self.on_result)(answered(&notification, result.as_ref().ok()));
+        }
         match result {
             Ok(result) => {
                 let mut body = Map::new();
@@ -487,6 +509,26 @@ impl AiApi {
             Err(_) => respond_json(req, 202, json!({ "ok": true, "id": notification["id"], "shown": null, "reason": "El dock no respondió a tiempo" })),
         }
     }
+}
+
+/// Lo que contestó la IA y lo que hizo el dock (para la barra: ai_script.rs). Sin respuesta del
+/// dock, `shown` es null
+fn answered(notification: &Value, result: Option<&Value>) -> Value {
+    let mut out = json!({
+        "title": notification["title"],
+        "message": notification["message"],
+        "category": notification["category"],
+        "priority": notification["priority"],
+        "at": notification["receivedAt"],
+        "shown": result.map_or(Value::Null, |r| r["shown"].clone()),
+        "reason": result.map_or_else(|| json!("El dock no respondió a tiempo"), |r| r["reason"].clone()),
+    });
+    for key in ["model", "confidence", "action"] {
+        if !notification[key].is_null() {
+            out[key] = notification[key].clone();
+        }
+    }
+    out
 }
 
 fn sections(state: &Value) -> Vec<String> {
@@ -567,6 +609,22 @@ mod tests {
         assert_eq!(long["category"], "otro");
         assert_eq!(long["priority"], "normal");
         assert_eq!(long["title"].as_str().unwrap().chars().count(), 90);
+    }
+
+    #[test]
+    fn what_the_user_asked_for() {
+        let n = normalize_notification(&json!({ "title": "Tu día", "message": "Revisión a las 9:00", "category": "agenda", "model": "qwen3.5:9b", "confidence": 0.9 })).unwrap();
+        let mut n = n;
+        n["receivedAt"] = json!(1_798_734_725_000_i64);
+        let shown = answered(&n, Some(&json!({ "shown": true })));
+        assert_eq!(shown["shown"], true);
+        assert_eq!(shown["model"], "qwen3.5:9b");
+        assert_eq!(shown["at"], 1_798_734_725_000_i64);
+        assert!(shown.get("action").is_none());
+        // Sin respuesta del dock
+        let late = answered(&n, None);
+        assert!(late["shown"].is_null());
+        assert_eq!(late["reason"], "El dock no respondió a tiempo");
     }
 
     #[test]

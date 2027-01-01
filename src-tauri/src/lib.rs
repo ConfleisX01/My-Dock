@@ -61,6 +61,7 @@ mod thumbnails;
 mod topbar;
 mod recycle_bin;
 mod ai_api;
+mod ai_script;
 mod screensaver;
 mod tray_icons;
 mod tray;
@@ -294,6 +295,10 @@ fn shutdown_services(app: &AppHandle) {
     if let Some(saver) = app.try_state::<Arc<screensaver::Screensaver>>() {
         saver.shutdown();
     }
+    // El script de la IA, si corría: que no se quede solo
+    if let Some(script) = app.try_state::<Arc<ai_script::AiScript>>() {
+        script.shutdown();
+    }
     if let Some(helper) = app.try_state::<Arc<Helper>>() {
         helper.stop();
     }
@@ -352,6 +357,89 @@ async fn ai_api_preview(app: AppHandle) -> Value {
 fn ai_notify_result(window: WebviewWindow, api: State<Arc<ai_api::AiApi>>, request: u64, result: Value) {
     if window.label() == DOCK {
         api.notify_result(request, result);
+    }
+}
+
+// El script de la IA local (ai_script.rs): lo ejecuta el botón de la barra superior. Qué script y
+// qué Python, solo desde el diálogo de archivos o «Crear el de ejemplo» (nunca una ruta de la UI)
+
+fn ai_script_module(app: &AppHandle) -> Arc<ai_script::AiScript> {
+    Arc::clone(&app.state::<Arc<ai_script::AiScript>>())
+}
+
+/// { script, python, pythonError, timeoutMinutes, mode, modes, example, run }. La primera vez
+/// busca Python (lo ejecuta): en otro hilo
+#[tauri::command]
+async fn ai_script_get(app: AppHandle) -> Value {
+    let script = ai_script_module(&app);
+    blocking(move || script.state_detected(), Value::Null).await
+}
+
+/// Lo ejecuta con ese modo (el de la barra); si ya corre, nada. Solo las ventanas del dock
+#[tauri::command]
+async fn ai_script_run(app: AppHandle, window: WebviewWindow, mode: String) -> Value {
+    let script = ai_script_module(&app);
+    if !own_view(window.label()) {
+        return script.state();
+    }
+    blocking(move || script.run(&mode), Value::Null).await
+}
+
+#[tauri::command]
+fn ai_script_stop(script: State<Arc<ai_script::AiScript>>) -> Value {
+    script.stop()
+}
+
+/// { timeoutMinutes?, mode?, python: null (buscarlo solo)?, redetect? }
+#[tauri::command]
+async fn ai_script_set(app: AppHandle, patch: Value) -> Value {
+    let script = ai_script_module(&app);
+    blocking(move || script.update(&patch), Value::Null).await
+}
+
+/// El diálogo de archivos: `what` "script" (un .py) o "python" (su python.exe)
+#[tauri::command]
+async fn ai_script_pick(app: AppHandle, window: WebviewWindow, what: String) -> Value {
+    let script = ai_script_module(&app);
+    let python = what == "python";
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let dialog = app.dialog().file().set_parent(&window);
+    let dialog = if python {
+        dialog.set_title("El Python que ejecuta tu script").add_filter("Python", &["exe"])
+    } else {
+        let start = script.script_path().and_then(|p| p.parent().map(Path::to_path_buf));
+        let dialog = dialog.set_title("Tu script de la IA local").add_filter("Python", &["py", "pyw"]);
+        match start {
+            Some(dir) => dialog.set_directory(dir),
+            None => dialog,
+        }
+    };
+    dialog.pick_file(move |file| {
+        let _ = tx.send(file);
+    });
+    let Some(Ok(path)) = rx.await.ok().flatten().map(|file| file.into_path()) else { return script.state() };
+    blocking(move || if python { script.set_python(Some(path)) } else { script.set_script(path) }, Value::Null).await
+}
+
+/// El de ejemplo (con las instrucciones de la IA) en %APPDATA%\My Dock\ia, y lo elige
+#[tauri::command]
+async fn ai_script_create(app: AppHandle) -> Value {
+    let script = ai_script_module(&app);
+    blocking(move || script.create_example(), Value::Null).await
+}
+
+/// «Mostrar en la carpeta» o «Editar» (en el Bloc de notas: abrir un .py con su programa lo
+/// ejecutaría)
+#[tauri::command]
+fn ai_script_open(script: State<Arc<ai_script::AiScript>>, how: String) -> bool {
+    let Some(path) = script.script_path() else { return false };
+    match how.as_str() {
+        "reveal" => tauri_plugin_opener::reveal_item_in_dir(&path).is_ok(),
+        "edit" => {
+            let notepad = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32").join("notepad.exe");
+            Command::new(notepad).arg(&path).spawn().is_ok()
+        }
+        _ => false,
     }
 }
 
@@ -1797,6 +1885,13 @@ pub fn run() {
             ai_api_publish,
             ai_api_preview,
             ai_notify_result,
+            ai_script_get,
+            ai_script_run,
+            ai_script_stop,
+            ai_script_set,
+            ai_script_pick,
+            ai_script_create,
+            ai_script_open,
             processes_top,
             saver_get,
             saver_set,
@@ -1883,12 +1978,27 @@ pub fn run() {
             let deck = Deck::new(&app_data, deck::System::new(app.handle().clone(), deck_dock));
             let handle = app.handle().clone();
             app.manage(remote::start(&app_data, Arc::clone(&share), Arc::clone(&deck), hue, move |n| notifications::push(&handle, &n)));
-            // La IA local: lee el estado y manda avisos, que decide el dock (useAiNotifications)
+            // La IA local: lee el estado y manda avisos, que decide el dock (useAiNotifications).
+            // Su script lo ejecuta el botón de la barra superior: lo que mande mientras corre lo
+            // pidió el usuario (`requested`) y lo que contestó vuelve al script para enseñarlo
             let processes = Arc::new(processes::Processes::default());
-            let ai = app.handle().clone();
-            app.manage(ai_api::start(&app_data, Arc::clone(&processes), move |n| {
-                let _ = ai.emit_to(DOCK, "dock:ai-notification", n);
-            }));
+            let requested = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (ai, answered) = (app.handle().clone(), app.handle().clone());
+            app.manage(ai_api::start(
+                &app_data,
+                Arc::clone(&processes),
+                Arc::clone(&requested),
+                move |n| {
+                    let _ = ai.emit_to(DOCK, "dock:ai-notification", n);
+                },
+                move |notice| {
+                    if let Some(script) = answered.try_state::<Arc<ai_script::AiScript>>() {
+                        script.record(notice);
+                    }
+                },
+            ));
+            let script_changed = app.handle().clone();
+            app.manage(ai_script::AiScript::new(&app_data, requested, move |state| emit_own(&script_changed, "ai-script:state", state)));
             app.manage(processes);
             app.manage(screensaver::start(app.handle().clone(), &app_data));
             app.manage(share);

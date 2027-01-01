@@ -1,9 +1,12 @@
 import { useEffect } from "react";
+import { openPlace } from "@/lib/ai-notifications";
 import { luminance } from "@/lib/color";
 import { runFromDesk, showSearchFailure } from "@/lib/search/remote";
 import { PRESETS } from "@/lib/themes";
 import { useNotificationStore } from "@/stores/notification.store";
+import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
+import { AI_PLACES, type AiPlace } from "@/types/ai";
 import type { TopBarRequest } from "@/types/topbar";
 
 const LIGHT = "light";
@@ -47,6 +50,8 @@ export function useTopBarRequests() {
                 else if (request.type === "theme-dark") followDarkMode(Boolean(request.dark));
                 else if (request.type === "search-run") void runFromDesk(String(request.id), String(request.action), String(request.query ?? ""));
                 else if (request.type === "search-failed") showSearchFailure(String(request.message));
+                else if (request.type === "ai-notices") useSettingsStore.getState().setAiNotifications({ enabled: Boolean(request.enabled) });
+                else if (request.type === "ai-open" && AI_PLACES.includes(request.open as AiPlace)) openPlace(request.open);
             }),
         []
     );

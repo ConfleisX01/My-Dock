@@ -4,7 +4,8 @@
 // arriba, los widgets a la derecha y la barra de tareas abajo, como en el monitor principal; el
 // teclado, la red, la música, el foco, las ventanas y los avisos son de ejemplo
 // (topbar-preview-api.ts). `?theme=frost` (u otro tema) para verla con ese tema; `?panel=quick` (o
-// clock, hue, keyboard, stats, tray) la abre con ese menú; `?binmenu`, el menú de la papelera;
+// clock, hue, keyboard, stats, tray, ai) la abre con ese menú (el de la IA, con `&aion` para la API
+// encendida y `&ai=` setup, nopython, running o error); `?binmenu`, el menú de la papelera;
 // `?covered`, con una ventana encima de los widgets (se esconden); `?settings`, la página
 // Configuración › Barra superior (`?settings=bar`: la de la barra de apps; `=screensaver`,
 // `=ai-api` y `=ai-notifications`, las nuevas); `?notopbar`, sin la barra superior; `?search`, con
@@ -59,6 +60,7 @@ const LABELS: Record<string, string> = {
     keyboard: "Teclado",
     stats: "Monitor del sistema",
     tray: "Iconos en segundo plano",
+    ai: "El menú de la IA local",
 };
 
 function Preview() {
@@ -161,7 +163,7 @@ function SettingsPage() {
 /** La tarjeta de un aviso de la IA, en el centro (como en la ventana de las tarjetas) */
 function AiCardPage({ category }: { category: string }) {
     const example = AI_EXAMPLES.find((e) => e.category === category) ?? AI_EXAMPLES[0];
-    const notification = { ...testNotification({ ...example, model: "llama3.2" }), test: params.has("test") };
+    const notification = { ...testNotification({ ...example, model: "qwen3.5:9b" }), test: params.has("test") };
     return (
         <main className="flex h-screen w-screen items-center justify-center font-sans" style={WALLPAPER_STYLE}>
             <AnimatePresence>

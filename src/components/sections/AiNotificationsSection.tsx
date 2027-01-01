@@ -20,7 +20,7 @@ Content-Type: application/json
   "message": "Llevas $2,450 y quedan 9 días.",
   "category": "finanzas",
   "priority": "normal",
-  "model": "llama3.2",
+  "model": "qwen3.5:9b",
   "confidence": 0.82,
   "ttlMinutes": 30,
   "action": { "label": "Ver mis gastos", "open": "expenses" }

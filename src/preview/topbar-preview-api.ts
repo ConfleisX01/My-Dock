@@ -4,14 +4,15 @@
 // (fake-icons.ts). Se importa lo primero, antes que los stores. Nada de lo que se pulsa hace nada de
 // verdad. `?notopbar`: sin la barra superior (la barra de tareas lleva entonces su bandeja, su
 // reloj y la configuración); `?emptybin`: con la papelera vacía. También el salvapantallas, los
-// programas que trabajan y la API de la IA local (para ?saver y las páginas de Configuración).
+// programas que trabajan y la API de la IA local (para ?saver y las páginas de Configuración), y el
+// script de la IA (`?ai=`: abajo).
 import type { DockMediaState, MediaVolume } from "@/types/media";
 import type { HueSnapshot } from "@/types/hue";
 import type { RunningInfo } from "@/types/apps";
 import type { DeskLayout, DeskRect } from "@/types/desk";
 import type { TaskbarState } from "@/types/taskbar";
 import type { AudioDevices, RadiosState, TopBarStatus } from "@/types/topbar";
-import type { AiApiInfo, BusyProgram, SaverState } from "@/types/ai";
+import type { AiApiInfo, AiScriptLine, AiScriptMode, AiScriptNotice, AiScriptRun, AiScriptState, BusyProgram, SaverState } from "@/types/ai";
 import { FAKE_BIN_ICONS, FAKE_RUNNING, FAKE_TRAY, FAKE_WINDOWS } from "./fake-icons";
 import { fakeWallpaperApi } from "./fake-wallpaper";
 
@@ -117,6 +118,92 @@ const AI_INFO: AiApiInfo = {
     publishedAt: Date.now() - 20_000,
     served: 14,
     lastRequestAt: Date.now() - 3 * 60_000,
+};
+
+// El script de la IA local (el botón de la barra superior): `?ai=` setup (sin script), nopython,
+// running (pensando), error o answer (la respuesta, lo normal). Preguntar lo simula en unos segundos
+const AI_CASE = PARAMS.get("ai") ?? "answer";
+const AI_NOTICE: AiScriptNotice = {
+    title: "Música+ te cobra pasado mañana $129",
+    message: "Antes eran $99. Si ya no la usas tanto, cancélala hoy para que no se renueve.",
+    category: "finanzas",
+    priority: "normal",
+    model: "qwen3.5:9b",
+    confidence: 0.92,
+    action: { label: "Ver mis gastos", open: "expenses" },
+    shown: true,
+    reason: null,
+    at: Date.now() - 2 * 60_000,
+};
+const AI_OUTPUT: AiScriptLine[] = [
+    { text: "Leyendo el dock…", error: false },
+    { text: "Ollama listo: qwen3.5:9b", error: false },
+    { text: "Pensando con qwen3.5:9b (Dinero)…", error: false },
+    { text: "Por qué: Música+ cobra en 2 días $129 y antes eran $99.", error: false },
+    { text: "Mandé el aviso: salió en la tarjeta", error: false },
+];
+
+function fakeAiRun(): AiScriptRun | null {
+    const now = Date.now();
+    const base = { id: 3, mode: "finanzas" as const, exitCode: 0, error: null };
+    if (AI_CASE === "running") return { ...base, running: true, startedAt: now - 12_000, finishedAt: null, outcome: null, exitCode: null, output: AI_OUTPUT.slice(0, 3), notices: [] };
+    if (AI_CASE === "error") {
+        return {
+            ...base, running: false, startedAt: now - 64_000, finishedAt: now - 60_000, outcome: "error", exitCode: 1, error: "Ollama no contesta en http://127.0.0.1:11434: ábrelo o revisa OLLAMA",
+            output: [AI_OUTPUT[0], { text: "Ollama no contesta en http://127.0.0.1:11434: ábrelo o revisa OLLAMA", error: true }], notices: [],
+        };
+    }
+    if (AI_CASE === "answer") return { ...base, running: false, startedAt: now - 2 * 60_000 - 21_000, finishedAt: now - 2 * 60_000, outcome: "ok", output: AI_OUTPUT, notices: [AI_NOTICE] };
+    return null;
+}
+
+const AI_EXAMPLE_PATH = "C:\\Users\\Ana\\AppData\\Roaming\\My Dock\\ia\\sugerencia.py";
+let aiState: AiScriptState = {
+    script: AI_CASE === "setup" ? null : { path: AI_EXAMPLE_PATH, name: "sugerencia.py", exists: true, example: true },
+    python: AI_CASE === "nopython" ? null : { path: "C:\\Users\\Ana\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe", version: "3.14.2", chosen: false },
+    pythonError: AI_CASE === "nopython" ? "No encontré Python 3: instálalo desde python.org o elige tu python.exe en Configuración › IA local" : null,
+    timeoutMinutes: 5,
+    mode: "finanzas",
+    example: { path: AI_EXAMPLE_PATH, exists: AI_CASE !== "setup" },
+    run: fakeAiRun(),
+};
+const aiListeners = new Set<(state: AiScriptState) => void>();
+const setAi = (next: AiScriptState) => {
+    aiState = next;
+    aiListeners.forEach((listener) => listener(next));
+    return later(next);
+};
+let aiTimers: ReturnType<typeof setTimeout>[] = [];
+
+const fakeAiScript = {
+    get: () => later(aiState, 300),
+    run: (mode: AiScriptMode) => {
+        if (aiState.run?.running) return later(aiState);
+        const id = (aiState.run?.id ?? 0) + 1;
+        const startedAt = Date.now();
+        const run: AiScriptRun = { id, running: true, mode, startedAt, finishedAt: null, outcome: null, exitCode: null, error: null, output: [], notices: [] };
+        const step = (ms: number, change: (r: AiScriptRun) => AiScriptRun) =>
+            aiTimers.push(setTimeout(() => aiState.run?.id === id && void setAi({ ...aiState, run: change(aiState.run) }), ms));
+        AI_OUTPUT.slice(0, 3).forEach((line, i) => step(400 + i * 900, (r) => ({ ...r, output: [...r.output, line] })));
+        step(4200, (r) => ({ ...r, output: [...r.output, ...AI_OUTPUT.slice(3)], notices: [{ ...AI_NOTICE, at: Date.now() }] }));
+        step(4600, (r) => ({ ...r, running: false, finishedAt: Date.now(), outcome: "ok", exitCode: 0 }));
+        return setAi({ ...aiState, mode, run });
+    },
+    stop: () => {
+        aiTimers.forEach(clearTimeout);
+        aiTimers = [];
+        const run = aiState.run;
+        return setAi(run?.running ? { ...aiState, run: { ...run, running: false, finishedAt: Date.now(), outcome: "stopped", error: "Lo detuviste" } } : aiState);
+    },
+    set: (patch: { timeoutMinutes?: number; mode?: AiScriptMode }) =>
+        setAi({ ...aiState, timeoutMinutes: patch.timeoutMinutes ?? aiState.timeoutMinutes, mode: patch.mode ?? aiState.mode }),
+    pick: () => later(aiState),
+    create: () => setAi({ ...aiState, script: { path: AI_EXAMPLE_PATH, name: "sugerencia.py", exists: true, example: true }, example: { path: AI_EXAMPLE_PATH, exists: true } }),
+    open: () => later(true),
+    onChange: (callback: (state: AiScriptState) => void) => {
+        aiListeners.add(callback);
+        return () => void aiListeners.delete(callback);
+    },
 };
 
 // Los ajustes, en memoria: cada carga empieza con los de siempre
@@ -252,6 +339,7 @@ const api = {
         onState: off,
     },
     processes: { top: () => later(BUSY) },
+    aiScript: fakeAiScript,
     aiApi: {
         info: () => later(AI_INFO),
         setEnabled: (enabled: boolean) => later({ ...AI_INFO, enabled, listening: enabled }),

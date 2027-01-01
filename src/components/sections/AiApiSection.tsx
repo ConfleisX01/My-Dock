@@ -3,9 +3,11 @@ import {
     Activity, Bell, Braces, CalendarDays, CloudSun, Cpu, Eye, EyeOff, KeyRound, LoaderCircle, Moon, Music2, Package, PlugZap, RefreshCw, Settings2, ShieldCheck, Type, Wallet,
 } from "lucide-react";
 import { Button, Chip } from "@heroui/react";
+import { useAiScript } from "@/hooks/useAiScript";
 import { dock } from "@/lib/settings-link";
 import { DEFAULT_AI_SHARE, useSettingsStore, type AiShareSettings } from "@/stores/settings.store";
 import type { AiApiInfo } from "@/types/ai";
+import { AiScheduleGroup, AiScriptSettings } from "./AiScriptSettings";
 import { CopyButton, CopyField } from "./PhoneConnection";
 import { GoTo, PageActions, ResetButton, SettingsGroup, SettingsRow, SettingsSwitch } from "./SettingsControls";
 
@@ -24,28 +26,6 @@ const SHARE: { key: ShareKey; label: string; hint: string; icon: typeof Bell; ne
     { key: "system", label: "El equipo", hint: "CPU, memoria, batería y los programas que más trabajan", icon: Cpu },
     { key: "settings", label: "Ajustes del dock", hint: "El tema, la barra superior, el temporizador… (nada privado)", icon: Settings2 },
 ];
-
-const OLLAMA_EXAMPLE = `import json, urllib.request
-
-DOCK = "http://127.0.0.1:47210/api"
-TOKEN = "TU_TOKEN"  # el de arriba
-MODEL = "llama3.2"
-
-def dock(path, body=None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(DOCK + path, data=data, headers={
-        "Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
-    return urllib.request.urlopen(req).read().decode()
-
-summary = dock("/summary")
-prompt = ("Eres mi asistente. Con este estado de mi PC dame UNA sugerencia útil, "
-          "en JSON con title, message, category (finanzas, paquetes, hogar, descanso, "
-          "agenda, clima, sistema u otro) y priority (baja, normal o alta).\\n\\n" + summary)
-req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=json.dumps(
-    {"model": MODEL, "prompt": prompt, "format": "json", "stream": False}).encode())
-idea = json.loads(json.loads(urllib.request.urlopen(req).read())["response"])
-idea["model"] = MODEL
-print(dock("/notify", idea))  # {"ok": true, "shown": true, ...}`;
 
 const ENDPOINTS: [string, string][] = [
     ["GET /api/health", "Si está encendida (sin token)"],
@@ -78,6 +58,7 @@ export function AiApiSection() {
     const [showToken, setShowToken] = useState(false);
     const [confirmToken, setConfirmToken] = useState(false);
     const [preview, setPreview] = useState<{ json: string; summary: string } | null>(null);
+    const script = useAiScript(!!window.dockApi?.aiScript);
 
     useEffect(() => {
         if (!api) return;
@@ -182,6 +163,13 @@ export function AiApiSection() {
                 </SettingsGroup>
             )}
 
+            {api && (
+                <>
+                    <AiScriptSettings state={script.state} apply={script.apply} apiListening={info?.listening ?? false} />
+                    <AiScheduleGroup state={script.state} />
+                </>
+            )}
+
             <SettingsGroup title="Qué comparte">
                 {SHARE.map(({ key, label, hint, icon, needs }) => {
                     const disabled = needs !== undefined && !share[needs];
@@ -221,18 +209,15 @@ export function AiApiSection() {
                 )}
             </SettingsGroup>
 
-            <SettingsGroup title="Con Ollama" action={<GoTo section="ai-notifications">Avisos de IA</GoTo>}>
+            <SettingsGroup title="Para tu propio script" action={<GoTo section="ai-notifications">Avisos de IA</GoTo>}>
                 <div className="flex flex-col gap-2 p-3">
                     <p className="text-[11px] leading-relaxed text-pill-fg/55">
-                        Con <b className="text-pill-fg/80">Ollama</b> en esta PC, este programa de Python lee el resumen del dock, le pide una sugerencia al
-                        modelo y se la manda al dock como aviso. Ponlo en el Programador de tareas de Windows para que lo haga cada hora.
+                        Cualquier programa de esta PC puede leer el dock y mandarte avisos. El token está en{" "}
+                        <code className="font-mono text-[10.5px] text-pill-fg/75">%APPDATA%\My Dock\ai-api.json</code> (el de ejemplo lo lee de ahí). Cuando
+                        lo lanza el botón de la barra, tu script recibe <code className="font-mono text-[10.5px] text-pill-fg/75">MYDOCK_MANUAL=1</code> y{" "}
+                        <code className="font-mono text-[10.5px] text-pill-fg/75">MYDOCK_MODO</code> (sugerencia, resumen, finanzas, agenda, paquetes, equipo o
+                        descanso); lo que escribe se ve en su menú y sus avisos salen sin filtros, porque los pediste.
                     </p>
-                    <div className="relative">
-                        <pre className="max-h-72 overflow-auto rounded-lg bg-pill-fg/5 p-2.5 pr-10 font-mono text-[10.5px] leading-relaxed text-pill-fg/70">{OLLAMA_EXAMPLE}</pre>
-                        <span className="absolute right-1.5 top-1.5">
-                            <CopyButton text={OLLAMA_EXAMPLE} label="Copiar el ejemplo" />
-                        </span>
-                    </div>
                     <div className="mt-1 flex flex-col gap-1">
                         {ENDPOINTS.map(([route, what]) => (
                             <p key={route} className="flex gap-2 text-[11px]">

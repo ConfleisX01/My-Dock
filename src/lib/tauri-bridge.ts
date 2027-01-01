@@ -480,6 +480,17 @@ function install() {
             onNotification: (callback) => subscribe("dock:ai-notification", callback),
             notifyResult: (request, result) => void invoke("ai_notify_result", { request, result }),
         },
+        // El script de la IA (src-tauri/src/ai_script.rs): las rutas solo las elige el diálogo de Rust
+        aiScript: {
+            get: () => invoke("ai_script_get"),
+            run: (mode) => invoke("ai_script_run", { mode: String(mode) }),
+            stop: () => invoke("ai_script_stop"),
+            set: (patch) => invoke("ai_script_set", { patch }),
+            pick: (what) => invoke("ai_script_pick", { what: what === "python" ? "python" : "script" }),
+            create: () => invoke("ai_script_create"),
+            open: (how) => invoke("ai_script_open", { how: how === "edit" ? "edit" : "reveal" }),
+            onChange: (callback) => subscribe("ai-script:state", callback),
+        },
         processes: {
             top: (limit, minCpu) => invoke("processes_top", { limit: limit ?? null, minCpu: minCpu ?? null }),
         },

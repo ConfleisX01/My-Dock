@@ -1,4 +1,4 @@
-import { CalendarDays, Cctv, Cpu, Grid2x2, Keyboard, Layers, Lightbulb, Maximize2, Package, PanelBottom, PanelTop, Ruler, Shapes, Timer, Wallet, type LucideIcon } from "lucide-react";
+import { CalendarDays, Cctv, Cpu, Grid2x2, Keyboard, Layers, Lightbulb, Maximize2, Package, PanelBottom, PanelTop, Ruler, Shapes, Sparkles, Timer, Wallet, type LucideIcon } from "lucide-react";
 import { Chip } from "@heroui/react";
 import { useTopBar } from "@/hooks/useTopBar";
 import { DEFAULT_TOP_BAR, useSettingsStore, type TopBarSettings, type TopBarSize } from "@/stores/settings.store";
@@ -31,6 +31,7 @@ const RIGHT: ShowItem[] = [
     { key: "expenses", label: "Gastos", hint: "Lo gastado del mes; clic: el resumen", icon: Wallet },
     { key: "hue", label: "Foco Hue", hint: "Encenderlo y su brillo; el dock mantiene la conexión aunque su píldora esté oculta", icon: Lightbulb },
     { key: "camera", label: "Cámara de la entrada", hint: "Si está configurada en Paquetes; clic: la imagen en vivo", icon: Cctv },
+    { key: "ai", label: "IA local", hint: "Un botón que ejecuta tu script de la IA (Configuración › IA local) y un menú con su respuesta", icon: Sparkles },
     {
         key: "tray",
         label: "Iconos en segundo plano",

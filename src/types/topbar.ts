@@ -1,3 +1,5 @@
+import type { AiPlace } from "./ai";
+
 // Barra superior (src-tauri/src/topbar.rs), ajustes rápidos (quick.rs) y fondo de pantalla (wallpaper.rs)
 
 /** Lo que guarda Rust (dock-topbar.json). Va siempre en el monitor principal */
@@ -112,4 +114,8 @@ export type TopBarRequest =
     /** Un resultado del buscador que lleva el dock (`id`, la acción y el texto buscado) */
     | { type: "search-run"; id: string; action: string; query: string }
     /** Algo del buscador salió mal: el aviso, en la isla */
-    | { type: "search-failed"; message: string };
+    | { type: "search-failed"; message: string }
+    /** El menú de la IA local: encender o apagar sus tarjetas (Configuración › Avisos de IA) */
+    | { type: "ai-notices"; enabled: boolean }
+    /** El botón de la respuesta de la IA: lo que dijo que abrieras (una píldora del dock) */
+    | { type: "ai-open"; open: AiPlace };

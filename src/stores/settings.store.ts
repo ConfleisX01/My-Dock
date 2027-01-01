@@ -215,6 +215,8 @@ export interface TopBarSettings {
     tray: boolean;
     /** Además, los que Windows tiene a la vista, sueltos en la barra (como en la de Windows) */
     trayInline: boolean;
+    /** El botón de la IA local: ejecuta tu script (Configuración › IA local) y su menú enseña la respuesta */
+    ai: boolean;
 }
 
 export type TopBarSize = "compact" | "normal" | "large";
@@ -232,6 +234,7 @@ export const DEFAULT_TOP_BAR: TopBarSettings = {
     camera: true,
     tray: true,
     trayInline: false,
+    ai: true,
 };
 
 // Salvapantallas (src/saver/ y src-tauri/src/screensaver.rs): cómo se ve. Cuándo sale (y Win+L) lo

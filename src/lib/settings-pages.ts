@@ -72,7 +72,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         title: "Conexiones",
         pages: [
             { id: "phone", label: "Teléfono", description: "Archivos, textos, botonera y avisos por la red local", icon: Smartphone, keywords: ["movil", "compartir", "qr", "token", "archivos", "botones", "deck"] },
-            { id: "ai-api", label: "IA local", description: "Una API de solo lectura para que Ollama (u otra IA de tu PC) entienda el dock", icon: BrainCircuit, keywords: ["ia", "inteligencia artificial", "ollama", "llm", "api", "json", "token", "localhost", "estado", "sugerencias", "modelo"], isNew: true },
+            { id: "ai-api", label: "IA local", description: "Tu script de Python con Ollama (el botón de la barra superior) y la API de solo lectura para que la IA entienda el dock", icon: BrainCircuit, keywords: ["ia", "inteligencia artificial", "ollama", "llm", "api", "json", "token", "localhost", "estado", "sugerencias", "modelo", "python", "script", "prompt", "instrucciones", "programador de tareas", "qwen"], isNew: true },
             { id: "cloud", label: "Nube y cuenta", description: "Supabase, tu usuario y la sincronización", icon: Globe, keywords: ["supabase", "usuario", "internet", "sincronizar"] },
         ],
     },

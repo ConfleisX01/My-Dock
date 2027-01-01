@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { AnimatePresence } from "motion/react";
+import { useAiScript } from "@/hooks/useAiScript";
 import { useMediaBridge } from "@/hooks/useMediaBridge";
 import { useBattery, useTrayIcons } from "@/hooks/useSystemFeeds";
 import { useNow } from "@/hooks/useNow";
+import { runAiScript } from "@/lib/ai-script";
 import { financeView, widgetPackages } from "@/lib/desktop-widgets";
 import { STATS_MS, STATS_OPEN_MS, TOPBAR_HEIGHTS, type TopBarPanel } from "@/lib/topbar";
 import { useAppsStore } from "@/stores/apps.store";
@@ -11,7 +13,8 @@ import { useNotificationStore } from "@/stores/notification.store";
 import { usePackagesStore } from "@/stores/packages.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useSubscriptionsStore } from "@/stores/subscriptions.store";
-import { Bar } from "./Bar";
+import { AiPanel } from "./AiPanel";
+import { Bar, type AiBarState } from "./Bar";
 import { ClockPanel } from "./ClockPanel";
 import { useBarStats, useCameraReady, useHueLive, useOutsideClick, usePrivacyFeed, useTopBarStatus } from "./hooks";
 import { CameraPanel, ExpensesPanel, HuePanel, KeyboardPanel, PackagesPanel, PrivacyPanel, StatsPanel, TrayPanel } from "./ModulePanels";
@@ -30,6 +33,7 @@ const WIDTHS: Record<TopBarPanel, number> = {
     privacy: 280,
     stats: 280,
     tray: 320,
+    ai: 380,
 };
 
 const LABELS: Record<TopBarPanel, string> = {
@@ -43,6 +47,7 @@ const LABELS: Record<TopBarPanel, string> = {
     privacy: "Micrófono y cámara en uso",
     stats: "Monitor del sistema",
     tray: "Iconos en segundo plano",
+    ai: "IA local",
 };
 
 /**
@@ -68,6 +73,14 @@ export function TopBar() {
     // enseña). La batería, con su interruptor de la barra de apps: uno para las dos barras
     const tray = useTrayIcons(settings.tray);
     const battery = useBattery(useAppsStore((s) => s.settings.battery));
+    // La IA local: su script y lo que terminó sin que vieras su menú (al cerrarlo, ya lo viste)
+    const aiOn = settings.ai && !!window.dockApi?.aiScript;
+    const ai = useAiScript(aiOn);
+    const aiOpen = panel?.id === "ai";
+    const [aiSeenAt, setAiSeenAt] = useState(() => Date.now());
+    useEffect(() => {
+        if (aiOpen) return () => setAiSeenAt(Date.now());
+    }, [aiOpen]);
 
     const now = useNow(settings.seconds ? "second" : "minute");
     const minute = useNow("minute").getTime();
@@ -93,6 +106,18 @@ export function TopBar() {
         setPanel((p) => (p?.id === id ? null : { id, x: rect.left + rect.width / 2 }));
     }, []);
 
+    // La chispa: le pregunta ya con el último modo y abre su menú para ver cómo va (si falta algo, el
+    // menú dice qué)
+    const { state: aiState, apply: applyAi } = ai;
+    const askAi = useCallback((anchor: HTMLElement) => {
+        const rect = anchor.getBoundingClientRect();
+        setPanel({ id: "ai", x: rect.left + rect.width / 2 });
+        void runAiScript(aiState, aiState?.mode ?? "sugerencia").then(applyAi);
+    }, [aiState, applyAi]);
+    const lastRun = aiState?.run;
+    const aiFresh = !aiOpen && lastRun?.finishedAt && lastRun.finishedAt > aiSeenAt && lastRun.outcome !== "stopped" ? (lastRun.outcome === "ok" ? "ok" : "error") : null;
+    const aiBar: AiBarState | null = aiOn ? { state: aiState, fresh: aiFresh, onAsk: askAi } : null;
+
     const content = (id: TopBarPanel) => {
         switch (id) {
             case "clock":
@@ -113,6 +138,8 @@ export function TopBar() {
                 return <PrivacyPanel onClose={close} />;
             case "stats":
                 return <StatsPanel />;
+            case "ai":
+                return <AiPanel state={aiState} onState={applyAi} onClose={close} />;
             case "tray":
                 return (
                     <TrayPanel
@@ -146,6 +173,7 @@ export function TopBar() {
                 tray={tray.icons}
                 onTrayClick={tray.click}
                 battery={battery}
+                ai={aiBar}
             />
             <AnimatePresence>
                 {panel && (

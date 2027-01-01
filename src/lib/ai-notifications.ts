@@ -160,14 +160,24 @@ export interface AiResult {
     reason?: string;
 }
 
+/** Lo que pediste con el botón de la barra: sale aunque sea de noche o ya hayan salido muchos (solo se calla con las tarjetas apagadas) */
+function decideRequested(s: AiNotificationSettings): AiDecision {
+    return s.enabled ? { show: true } : { show: false, reason: "Las tarjetas de la IA están apagadas: la respuesta está en el menú de la barra", keep: true };
+}
+
 /**
  * Lo que hace el dock con un aviso: la tarjeta del monitor del dock (y a la lista de notificaciones)
- * si pasa los filtros. `force`: la prueba de Configuración sin los filtros
+ * si pasa los filtros. `force`: la prueba de Configuración sin los filtros. Los que llegan mientras
+ * corre el script que lanzaste tú (`requested`), sin filtros: los pediste
  */
 export function presentAiNotification(n: AiNotification, force = false): AiResult {
     const settings = useSettingsStore.getState().aiNotifications;
     const now = Date.now();
-    const decision = force ? ({ show: true } as const) : decide(n, settings, { now, dnd: isDndActive(), sentLastHour: sentSince(now - HOUR) });
+    const decision = force
+        ? ({ show: true } as const)
+        : n.requested
+          ? decideRequested(settings)
+          : decide(n, settings, { now, dnd: isDndActive(), sentLastHour: sentSince(now - HOUR) });
     if (!decision.show) {
         if (decision.keep && settings.history && !n.test) keepInHistory(n);
         return { shown: false, reason: decision.reason };
