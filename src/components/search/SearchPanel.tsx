@@ -10,6 +10,7 @@ import { holdFocus, settle } from "@/lib/focus";
 import { calendarCommands, clipCommands, clockCommands, dockActions, productivityCommands } from "@/lib/palette/commands";
 import { arrange, nextTab, optionId, TABS, type SearchTab } from "@/lib/search/arrange";
 import { cancelPendingIcons } from "@/lib/search/icons";
+import { askDock, failed, failureText, needsDock, reportToDock, showSearchFailure } from "@/lib/search/remote";
 import {
     appResults, dockResult, fileFromPath, fileResults, gameResults, knownApps, programFromPath, programResults, quickResults, specialResults,
     webResults,
@@ -22,12 +23,11 @@ import {
 import { shortcutKeys } from "@/lib/shortcuts";
 import { fold } from "@/lib/text";
 import { useAppsStore } from "@/stores/apps.store";
+import { useClipboardStore } from "@/stores/clipboard.store";
 import { useHueStore } from "@/stores/hue.store";
 import { usePaletteStore } from "@/stores/palette.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useThemeStore } from "@/stores/theme.store";
-import { TOAST_ID, useToastStore } from "@/stores/toast.store";
-import { useWidgetsStore } from "@/stores/widgets.store";
 import type { InstalledApp } from "@/types/apps";
 import type { Game } from "@/types/games";
 import type { SearchHits, SearchState } from "@/types/search";
@@ -48,11 +48,24 @@ const SUGGESTED: Partial<Record<SearchTab, string[]>> = {
 const STAYS: ActionKeys[] = ["ctrl+c", "ctrl+p"];
 
 /**
+ * Dónde sale: en el dock, arriba y centrado, con lo de detrás oscurecido (sin `placement`); en la
+ * ventana del escritorio, pegado a la barra de tareas como el de Windows: a `offset` píxeles del
+ * borde `edge` de la ventana, sin oscurecer nada (los clics fuera van a las apps y lo cierran)
+ */
+export interface SearchPlacement {
+    edge: "bottom" | "top" | "left" | "right";
+    offset: number;
+    /** Lo que queda libre de la ventana en el otro sentido (para que no se salga) */
+    room: number;
+}
+
+/**
  * Buscador del dock (la tecla Windows, Win+S, el botón Buscar de la barra o su atajo): apps,
  * archivos y carpetas del índice propio, ajustes y comandos de Windows, lo del dock, cuentas y la
  * web. Mientras está abierto retiene el foco del teclado; se cierra al hacer clic en otra app.
+ * `remote`: en la ventana del escritorio, lo que lleva el dock se lo pide a él (lib/search/remote)
  */
-export function SearchPanel() {
+export function SearchPanel({ placement, remote = false }: { placement?: SearchPlacement; remote?: boolean }) {
     const isOpen = usePaletteStore((s) => s.isOpen);
     const close = usePaletteStore((s) => s.close);
 
@@ -71,24 +84,50 @@ export function SearchPanel() {
     return (
         <MotionConfig reducedMotion="user">
             <AnimatePresence>
-                {isOpen && (
-                    <div key="search" data-island-exclude className="absolute inset-0 z-950 flex justify-center pt-[12vh]">
-                        <motion.div
-                            data-interactive
-                            aria-hidden
-                            onClick={close}
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.12 }}
-                            className="absolute inset-0 bg-black/25"
-                        />
-                        <Search onClose={close} />
-                    </div>
-                )}
+                {isOpen &&
+                    (placement ? (
+                        // Sin fondo: lo de alrededor sigue siendo de la barra y de las apps
+                        <div key="search" data-island-exclude className={`pointer-events-none absolute inset-0 z-950 flex ${PLACED[placement.edge]}`} style={{ [PADDING[placement.edge]]: placement.offset }}>
+                            <Search onClose={close} placement={placement} remote={remote} />
+                        </div>
+                    ) : (
+                        <div key="search" data-island-exclude className="absolute inset-0 z-950 flex justify-center pt-[12vh]">
+                            <motion.div
+                                data-interactive
+                                aria-hidden
+                                onClick={close}
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.12 }}
+                                className="absolute inset-0 bg-black/25"
+                            />
+                            <Search onClose={close} remote={remote} />
+                        </div>
+                    ))}
             </AnimatePresence>
         </MotionConfig>
     );
+}
+
+// Pegado a la barra: centrado a lo largo de su borde
+const PLACED: Record<SearchPlacement["edge"], string> = {
+    bottom: "items-end justify-center",
+    top: "items-start justify-center",
+    left: "items-center justify-start",
+    right: "items-center justify-end",
+};
+const PADDING = { bottom: "paddingBottom", top: "paddingTop", left: "paddingLeft", right: "paddingRight" } as const;
+// De dónde llega: de la barra hacia fuera
+const FROM: Record<SearchPlacement["edge"], { x?: number; y?: number }> = { bottom: { y: 14 }, top: { y: -10 }, left: { x: -14 }, right: { x: 14 } };
+
+/** Su tamaño: el de siempre, sin salirse de lo que queda libre */
+function panelSize(placement: SearchPlacement | undefined) {
+    if (!placement) return { width: "min(760px, calc(100vw - 32px))", height: "min(600px, calc(88vh - 24px))" };
+    const across = placement.edge === "bottom" || placement.edge === "top";
+    return across
+        ? { width: "min(760px, calc(100vw - 32px))", height: `${Math.max(320, Math.min(600, placement.room - 24))}px` }
+        : { width: `${Math.max(420, Math.min(760, placement.room - 24))}px`, height: "min(600px, calc(100vh - 48px))" };
 }
 
 function statusText(state: SearchState | null) {
@@ -107,23 +146,6 @@ function flashText(result: SearchResult, action: ResultAction) {
     return "Copiado";
 }
 
-const failed = (value: unknown) =>
-    value === false || (typeof value === "object" && value !== null && "ok" in value && (value as { ok: unknown }).ok === false);
-
-// El buscador ya se cerró: el aviso sale en la isla
-function notifyFailure(result: SearchResult, action: ResultAction) {
-    useToastStore.getState().show({
-        id: `search-failed-${Date.now()}`,
-        variant: "warning",
-        title: "Buscador",
-        source: "Buscador",
-        message: action.failure ?? `No se pudo ${action.label.toLowerCase()} «${result.title}»`,
-        receivedAt: Date.now(),
-        origin: "local",
-    });
-    useWidgetsStore.getState().open(TOAST_ID);
-}
-
 /** Qué teclas son (null: ninguna de las de las acciones) */
 function keysOf(e: AriaKeyboardEvent): ActionKeys | null {
     if (e.metaKey || e.shiftKey) return null;
@@ -137,7 +159,7 @@ function keysOf(e: AriaKeyboardEvent): ActionKeys | null {
 // Qué hace Ctrl+Enter con lo elegido, para el pie
 const CTRL_HINT: Record<string, string> = { admin: "como administrador", openwith: "abrir con…", calculator: "en la Calculadora" };
 
-function Search({ onClose }: { onClose: () => void }) {
+function Search({ onClose, placement, remote }: { onClose: () => void; placement?: SearchPlacement; remote: boolean }) {
     const [query, setQuery] = useState("");
     const [tab, setTab] = useState<SearchTab>("all");
     const [picked, setPicked] = useState<string | null>(null); // elegido con las flechas o el puntero
@@ -202,8 +224,11 @@ function Search({ onClose }: { onClose: () => void }) {
         };
     }, [trimmed, indexedAt]);
 
-    // Lo del dock y Windows se lee al abrir (depende del estado: temporizador, No molestar...)
-    const [dock] = useState(() => [...dockActions(), ...productivityCommands(), ...calendarCommands(), ...clockCommands(), ...clipCommands()].map(dockResult));
+    // Lo del dock y Windows se lee al abrir (depende del estado: temporizador, No molestar...); lo
+    // copiado, también cuando llega (en la ventana del escritorio se pide al abrir: DeskSearch)
+    const [commands] = useState(() => [...dockActions(), ...productivityCommands(), ...calendarCommands(), ...clockCommands()].map(dockResult));
+    const clips = useClipboardStore((s) => s.items);
+    const dock = useMemo(() => [...commands, ...(clips.length ? clipCommands().map(dockResult) : [])], [commands, clips]);
     const [windows] = useState(windowsResults);
     const known = useMemo(() => knownApps(installed, pinned), [installed, pinned]);
     const apps = useMemo(() => appResults(installed, pinned), [installed, pinned]);
@@ -282,10 +307,12 @@ function Search({ onClose }: { onClose: () => void }) {
         }
         // Una ventana no se recuerda: al cerrarla, deja de existir
         if (result.kind !== "web" && result.kind !== "calc" && result.kind !== "window") used(result.id);
-        // Primero la acción (si abre una píldora, retiene ella el foco); después se cierra
+        // Primero la acción (si abre una píldora, retiene ella el foco); después se cierra. Lo que
+        // lleva el dock, desde la ventana del escritorio lo hace el dock (y él avisa si sale mal)
+        const inDock = remote && needsDock(result, action);
         let outcome: unknown;
         try {
-            outcome = action.run();
+            outcome = inDock ? askDock(result, action, query) : action.run();
         } catch {
             outcome = false;
         }
@@ -295,10 +322,9 @@ function Search({ onClose }: { onClose: () => void }) {
         } else {
             onClose();
         }
-        void Promise.resolve(outcome).then(
-            (value) => failed(value) && notifyFailure(result, action),
-            () => notifyFailure(result, action)
-        );
+        if (inDock) return;
+        const report = () => (remote ? reportToDock : showSearchFailure)(failureText(result, action));
+        void Promise.resolve(outcome).then((value) => failed(value) && report(), report);
     };
 
     const onKeyDown = (e: AriaKeyboardEvent) => {
@@ -351,15 +377,15 @@ function Search({ onClose }: { onClose: () => void }) {
             role="dialog"
             aria-modal
             aria-label="Buscador"
-            initial={{ opacity: 0, y: -8, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.11, ease: "easeIn" } }}
+            initial={{ opacity: 0, ...(placement ? FROM[placement.edge] : { y: -8 }), scale: 0.97 }}
+            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+            exit={{ opacity: 0, ...(placement ? FROM[placement.edge] : { y: -6 }), scale: 0.98, transition: { duration: 0.11, ease: "easeIn" } }}
             transition={{ type: "spring", duration: 0.26, bounce: 0.12 }}
-            style={{ width: "min(760px, calc(100vw - 32px))", height: "min(600px, calc(88vh - 24px))" }}
+            style={panelSize(placement)}
             // Debajo, el fondo opaco de Configuración (sale del tema): la ventana del dock no puede
             // desenfocar lo que hay detrás y, con un tema transparente como Cristal, el texto quedaría
             // encima de lo que haya en la pantalla (al 95 % aún se adivinaba el de una ventana clara)
-            className="pill-scope rounded-[18px] bg-(--panel-bg) text-pill-fg shadow-[0_30px_80px_rgb(0_0_0/0.5)]"
+            className="pill-scope pointer-events-auto rounded-[18px] bg-(--panel-bg) text-pill-fg shadow-[0_30px_80px_rgb(0_0_0/0.5)]"
         >
             {/* Encima, la superficie del tema, la de las píldoras y los menús de la barra: su color,
                 degradado, borde y cristal */}

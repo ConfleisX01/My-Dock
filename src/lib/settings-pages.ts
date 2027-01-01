@@ -1,6 +1,6 @@
 import {
-    Bell, CalendarDays, ClipboardList, Cloud, createLucideIcon, Globe, Keyboard, LayoutDashboard, Lightbulb, Monitor, Moon, Package, PanelBottom, PanelTop, Pen,
-    Power, Search, Smartphone, Sparkles, Wallet, WalletCards, type LucideIcon,
+    Bell, BotMessageSquare, BrainCircuit, CalendarDays, ClipboardList, Cloud, createLucideIcon, Globe, Keyboard, LayoutDashboard, Lightbulb, Monitor, MonitorPause, Moon,
+    Package, PanelBottom, PanelTop, Pen, Power, Search, Smartphone, Sparkles, Wallet, WalletCards, type LucideIcon,
 } from "lucide-react";
 import type { ScreenSection } from "@/stores/screen-panel.store";
 
@@ -49,6 +49,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         title: "Avisos",
         pages: [
             { id: "notifications", label: "Notificaciones", description: "Aviso emergente, sonido, lista y reglas por app", icon: Bell, keywords: ["sonido", "reglas", "banner", "volumen", "prioridad", "windows"] },
+            { id: "ai-notifications", label: "Avisos de IA", description: "Las sugerencias de tu IA local en una tarjeta: cuáles salen y probarlas", icon: BotMessageSquare, keywords: ["ia", "inteligencia artificial", "ollama", "sugerencias", "avisos", "tarjetas", "notify", "llm", "modelo", "prioridad", "horas de silencio"], isNew: true },
             { id: "cards", label: "Tarjetas del centro", description: "La tarjeta grande del centro: banco y suscripciones", icon: WalletCards, keywords: ["suscripciones", "cobros", "banco", "nu", "klar", "gmail", "correo", "netflix"], isNew: true },
             { id: "packages", label: "Paquetes", description: "Tus compras de Mercado Libre y Amazon, desde el correo; WhatsApp y la app las ponen al día", icon: Package, keywords: ["mercado libre", "amazon", "envios", "entregas", "pedidos", "compras", "paqueteria", "gmail", "correo", "whatsapp", "repartidor", "push", "avisos de la app", "telefono", "camara", "xvr", "dahua", "cctv", "puerta", "mapa", "ubicacion", "seguimiento", "sesion", "enlace", "actualizar", "lista de compras"], isNew: true },
             { id: "expenses", label: "Gastos", description: "Lo que gastas con Nu, Klar y en efectivo: el mes, categorías y presupuestos", icon: Wallet, keywords: ["control de gastos", "presupuesto", "dinero", "finanzas", "banco", "nu", "klar", "efectivo", "categorias", "ahorro", "ingresos", "csv", "excel"], isNew: true },
@@ -60,6 +61,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         title: "Widgets",
         pages: [
             { id: "desktop", label: "Widgets del escritorio", description: "Tus paquetes y tus finanzas en el monitor principal, sobre el fondo de pantalla", icon: LayoutDashboard, keywords: ["escritorio", "monitor principal", "paquetes", "finanzas", "gastos", "presupuesto", "cobros", "cuadros", "esquina", "cristal", "pildoras", "fondo de pantalla"], isNew: true },
+            { id: "screensaver", label: "Salvapantallas", description: "El reloj en grande sobre el fondo esmerilado, tras un rato sin usar el equipo", icon: MonitorPause, keywords: ["protector de pantalla", "reloj", "inactividad", "win+l", "bloquear", "linux", "gnome", "esmerilado", "procesos", "ausente"], isNew: true },
             { id: "weather", label: "Clima", description: "Ciudad, unidades y pronóstico", icon: Cloud, keywords: ["ciudad", "ubicacion", "unidades", "temperatura", "viento"] },
             { id: "calendar", label: "Calendario", description: "Tus calendarios iCal y avisos antes de cada evento", icon: CalendarDays, keywords: ["google", "outlook", "ical", "eventos", "suscripcion"] },
             { id: "clipboard", label: "Portapapeles", description: "Historial de lo que copias", icon: ClipboardList, keywords: ["copiado", "historial", "pegar"], isNew: true },
@@ -70,6 +72,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         title: "Conexiones",
         pages: [
             { id: "phone", label: "Teléfono", description: "Archivos, textos, botonera y avisos por la red local", icon: Smartphone, keywords: ["movil", "compartir", "qr", "token", "archivos", "botones", "deck"] },
+            { id: "ai-api", label: "IA local", description: "Una API de solo lectura para que Ollama (u otra IA de tu PC) entienda el dock", icon: BrainCircuit, keywords: ["ia", "inteligencia artificial", "ollama", "llm", "api", "json", "token", "localhost", "estado", "sugerencias", "modelo"], isNew: true },
             { id: "cloud", label: "Nube y cuenta", description: "Supabase, tu usuario y la sincronización", icon: Globe, keywords: ["supabase", "usuario", "internet", "sincronizar"] },
         ],
     },

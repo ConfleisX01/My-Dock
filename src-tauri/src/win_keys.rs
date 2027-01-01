@@ -4,8 +4,11 @@
 //!   nueva). La barra de Windows se queda esas teclas aunque esté oculta y cuenta por su propio
 //!   orden, así que el gancho las coge antes.
 //! - Win sola (pulsarla y soltarla sin nada más), Win+S y Win+Q abren el buscador del dock en vez
-//!   del menú Inicio y de la búsqueda de Windows. Las demás combinaciones (Win+E, Win+D, Win+L,
+//!   del menú Inicio y de la búsqueda de Windows. Las demás combinaciones (Win+E, Win+D,
 //!   Win+Mayús+S...) siguen siendo de Windows.
+//! - Win+L, si se eligió (Configuración › Salvapantallas), abre el salvapantallas en vez de
+//!   bloquear el equipo. Windows bloquea con Win+L antes de que el gancho pueda impedirlo: para eso
+//!   screensaver.rs desactiva el bloqueo con la directiva de Windows mientras el dock está abierto.
 //!
 //! Cómo no se abre el menú Inicio: Windows lo abre al soltar Win si lo último que vio fue esa Win
 //! (también si se mantuvo pulsada y se repitió). Al bajarla se pulsa una tecla sin significado
@@ -60,6 +63,8 @@ const LWIN: u32 = VK_LWIN.0 as u32;
 const RWIN: u32 = VK_RWIN.0 as u32;
 /// Con Win, abren el buscador (las dos abren la búsqueda de Windows)
 const SEARCH_KEYS: [u32; 2] = [b'S' as u32, b'Q' as u32];
+/// Con Win, bloquea el equipo (o abre el salvapantallas)
+const LOCK_KEY: u32 = b'L' as u32;
 
 /// Lo que se avisa desde el gancho
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +73,8 @@ enum Event {
     Number(usize, bool),
     /// Win sola, Win+S o Win+Q
     Search,
+    /// Win+L (con el salvapantallas en su lugar)
+    Lock,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,6 +90,7 @@ struct Mods {
 struct Features {
     numbers: bool,
     search: bool,
+    lock: bool,
 }
 
 /// Qué hacer con una tecla
@@ -185,6 +193,10 @@ impl Tracker {
             self.held = vk;
             return Outcome { swallow: true, mask: true, event: Some(Event::Search), ..Outcome::default() };
         }
+        if on.lock && vk == LOCK_KEY && mods.win && !mods.shift && !mods.other {
+            self.held = vk;
+            return Outcome { swallow: true, mask: true, event: Some(Event::Lock), ..Outcome::default() };
+        }
         if self.win != 0 {
             self.passed = true;
         }
@@ -233,6 +245,7 @@ fn release_masked(k: &KBDLLHOOKSTRUCT) -> bool {
 
 static NUMBERS: AtomicBool = AtomicBool::new(false);
 static SEARCH: AtomicBool = AtomicBool::new(false);
+static LOCK: AtomicBool = AtomicBool::new(false);
 /// Adónde apunta el gancho lo que pasa
 static EVENTS: Mutex<Option<Sender<Event>>> = Mutex::new(None);
 
@@ -248,7 +261,7 @@ unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
         // Con HC_ACTION, lParam apunta a la tecla (KBDLLHOOKSTRUCT)
         let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
         if k.flags.0 & LLKHF_INJECTED.0 == 0 {
-            let on = Features { numbers: NUMBERS.load(Ordering::Relaxed), search: SEARCH.load(Ordering::Relaxed) };
+            let on = Features { numbers: NUMBERS.load(Ordering::Relaxed), search: SEARCH.load(Ordering::Relaxed), lock: LOCK.load(Ordering::Relaxed) };
             let up = k.flags.0 & LLKHF_UP.0 != 0;
             let mut out = TRACKER.with_borrow_mut(|t| t.key(k.vkCode, up, k.time, mods(), on));
             // Fuera del préstamo: SendInput podría volver a llamar al gancho. Antes de avisar: lo
@@ -332,15 +345,17 @@ struct Hook {
     running: Option<Running>,
     on_number: Option<OnNumber>,
     on_search: Option<OnSearch>,
+    on_lock: Option<OnSearch>,
 }
 
-static HOOK: Mutex<Hook> = Mutex::new(Hook { running: None, on_number: None, on_search: None });
+static HOOK: Mutex<Hook> = Mutex::new(Hook { running: None, on_number: None, on_search: None, on_lock: None });
 
 /// Pone el gancho si algo lo necesita y lo quita si ya nada
 fn sync(hook: &mut Hook) {
-    let want = hook.on_number.is_some() || hook.on_search.is_some();
+    let want = hook.on_number.is_some() || hook.on_search.is_some() || hook.on_lock.is_some();
     NUMBERS.store(hook.on_number.is_some(), Ordering::Relaxed);
     SEARCH.store(hook.on_search.is_some(), Ordering::Relaxed);
+    LOCK.store(hook.on_lock.is_some(), Ordering::Relaxed);
     match (want, hook.running.is_some()) {
         (true, false) => hook.running = start(),
         (false, true) => {
@@ -363,9 +378,9 @@ fn start() -> Option<Running> {
     thread::spawn(move || {
         for event in rx {
             // Se copia lo que toca y se suelta el candado antes de avisar
-            let (on_number, on_search) = {
+            let (on_number, on_search, on_lock) = {
                 let hook = HOOK.lock().unwrap();
-                (hook.on_number.clone(), hook.on_search.clone())
+                (hook.on_number.clone(), hook.on_search.clone(), hook.on_lock.clone())
             };
             match event {
                 Event::Number(n, shift) => {
@@ -375,6 +390,11 @@ fn start() -> Option<Running> {
                 }
                 Event::Search => {
                     if let Some(f) = on_search {
+                        f();
+                    }
+                }
+                Event::Lock => {
+                    if let Some(f) = on_lock {
                         f();
                     }
                 }
@@ -433,12 +453,25 @@ pub fn set_search(on_search: Option<OnSearch>) {
     sync(&mut hook);
 }
 
+/// Win+L abre el salvapantallas (`on_lock`, desde otro hilo) en vez de bloquear; con None vuelve a
+/// ser de Windows. Solo sirve con el bloqueo de Windows desactivado (screensaver.rs)
+pub fn set_lock(on_lock: Option<OnSearch>) {
+    let mut hook = HOOK.lock().unwrap();
+    if on_lock.is_some() == hook.on_lock.is_some() {
+        hook.on_lock = on_lock;
+        return;
+    }
+    println!("[win-keys] Win+L {}", if on_lock.is_some() { "abre el salvapantallas" } else { "vuelve a ser de Windows" });
+    hook.on_lock = on_lock;
+    sync(&mut hook);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const WIN: Mods = Mods { win: true, shift: false, other: false };
-    const BOTH: Features = Features { numbers: true, search: true };
+    const BOTH: Features = Features { numbers: true, search: true, lock: false };
     const S: u32 = b'S' as u32;
     const E: u32 = b'E' as u32;
 
@@ -549,7 +582,7 @@ mod tests {
         let keys = [(LWIN, false, WIN), (u32::from(b'2'), false, WIN), (u32::from(b'2'), true, WIN), (LWIN, true, WIN)];
         assert_eq!(events(&mut t, BOTH, &keys), [Event::Number(1, false)]);
         // Solo los números: Win sola es del menú Inicio y no se tapa
-        let only = Features { numbers: true, search: false };
+        let only = Features { numbers: true, search: false, lock: false };
         let mut t = Tracker::default();
         assert_eq!(t.key(LWIN, false, 10, Mods::default(), only), Outcome::default());
         assert_eq!(t.key(LWIN, true, 90, WIN, only), Outcome::default());
@@ -567,5 +600,21 @@ mod tests {
         assert_eq!(t.key(LWIN, true, 60_090, WIN, BOTH).event, Some(Event::Search));
         // Un soltar que llega sin su pulsación no hace nada
         assert_eq!(Tracker::default().key(LWIN, true, 10, Mods::default(), BOTH), Outcome::default());
+    }
+
+    #[test]
+    fn win_l_opens_the_screensaver_only_when_asked() {
+        let lock = Features { lock: true, ..BOTH };
+        let keys = [(LWIN, false, WIN), (LOCK_KEY, false, WIN), (LOCK_KEY, true, WIN), (LWIN, true, WIN)];
+        assert_eq!(events(&mut Tracker::default(), lock, &keys), [Event::Lock]);
+        // La L no le llega a nadie (ni su soltar)
+        let mut t = Tracker::default();
+        t.key(LWIN, false, 10, Mods::default(), lock);
+        assert!(t.key(LOCK_KEY, false, 20, WIN, lock).swallow);
+        assert!(t.key(LOCK_KEY, true, 30, WIN, lock).swallow);
+        // Sin elegirlo, Win+L sigue siendo de Windows; y la L sola, una letra
+        assert_eq!(events(&mut Tracker::default(), BOTH, &keys), []);
+        assert_eq!(Tracker::default().key(LOCK_KEY, false, 10, Mods::default(), lock), Outcome::default());
+        assert_eq!(Tracker::default().key(LOCK_KEY, false, 10, Mods { other: true, ..WIN }, lock), Outcome::default());
     }
 }

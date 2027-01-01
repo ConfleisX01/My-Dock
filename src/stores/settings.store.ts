@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { dockStorage } from "@/lib/storage";
 import type { AppRuleLevel } from "@/types/notification";
+import type { AiCategory, AiPriority } from "@/types/ai";
 import type { LocationSource, TemperatureUnit, WeatherLocation, WindUnit } from "@/lib/weather";
 import { DEFAULT_SHORTCUTS, type ShortcutAction, type ShortcutMap } from "@/lib/shortcuts";
 import {
@@ -210,8 +211,10 @@ export interface TopBarSettings {
     hue: boolean;
     /** La cámara de la entrada (si está configurada) */
     camera: boolean;
-    /** Los iconos en segundo plano (la bandeja de Windows): los que tiene a la vista y, en su flecha, los ocultos */
+    /** Los iconos en segundo plano (la bandeja de Windows): un botón que despliega la lista de todos */
     tray: boolean;
+    /** Además, los que Windows tiene a la vista, sueltos en la barra (como en la de Windows) */
+    trayInline: boolean;
 }
 
 export type TopBarSize = "compact" | "normal" | "large";
@@ -228,6 +231,123 @@ export const DEFAULT_TOP_BAR: TopBarSettings = {
     hue: true,
     camera: true,
     tray: true,
+    trayInline: false,
+};
+
+// Salvapantallas (src/saver/ y src-tauri/src/screensaver.rs): cómo se ve. Cuándo sale (y Win+L) lo
+// guarda Rust (screensaver.json): también funciona con la Configuración cerrada
+export interface ScreensaverSettings {
+    /** 24 h (como la barra superior) o 12 h */
+    clock: "24" | "12";
+    seconds: boolean;
+    date: boolean;
+    /** Desenfoque del fondo de pantalla (px) */
+    blur: number;
+    /** Lo oscuro encima del fondo (0–0.8) */
+    dim: number;
+    /** El reloj se mueve muy despacio por la pantalla (para que no se marque) */
+    drift: boolean;
+    /** Los programas que más trabajan (los que merecen verse) */
+    processes: boolean;
+    /** Lo que suena */
+    media: boolean;
+    /** Lo próximo: un evento, el temporizador, un paquete que llega hoy */
+    agenda: boolean;
+    /** Las notificaciones que llegan mientras se ve */
+    notifications: boolean;
+    /** Con su texto (si no, solo de qué app y cuántas) */
+    notificationText: boolean;
+    /** En los otros monitores: un reloj pequeño o solo el fondo */
+    secondary: "clock" | "blank";
+}
+
+export const DEFAULT_SCREENSAVER: ScreensaverSettings = {
+    clock: "24",
+    seconds: false,
+    date: true,
+    blur: 48,
+    dim: 0.35,
+    drift: true,
+    processes: true,
+    media: true,
+    agenda: true,
+    notifications: true,
+    notificationText: false,
+    secondary: "clock",
+};
+
+// La API para la IA local (src-tauri/src/ai_api.rs; encenderla y el token los guarda Rust): qué
+// secciones comparte /api/state. Nunca van tokens, contraseñas, direcciones ni enlaces
+export interface AiShareSettings {
+    weather: boolean;
+    packages: boolean;
+    finances: boolean;
+    /** Los movimientos recientes, con el comercio (si no, solo los totales y presupuestos) */
+    financeMoves: boolean;
+    /** Foco Hue, No molestar, Pomodoro y Modo juego */
+    focus: boolean;
+    /** Calendario, recordatorios, tareas y títulos de las notas */
+    agenda: boolean;
+    notifications: boolean;
+    /** El texto de las notificaciones (si no, la app, el título y cuándo) */
+    notificationText: boolean;
+    media: boolean;
+    /** CPU, memoria, batería y los programas que más trabajan */
+    system: boolean;
+    /** Los ajustes del dock (sin datos privados) */
+    settings: boolean;
+}
+
+export const DEFAULT_AI_SHARE: AiShareSettings = {
+    weather: true,
+    packages: true,
+    finances: true,
+    financeMoves: true,
+    focus: true,
+    agenda: true,
+    notifications: true,
+    notificationText: false,
+    media: true,
+    system: true,
+    settings: true,
+};
+
+// Avisos de la IA local (POST /api/notify): cuáles salen en la tarjeta del monitor del dock
+export interface AiNotificationSettings {
+    enabled: boolean;
+    durationMs: number;
+    /** Los de menos prioridad no salen */
+    minPriority: AiPriority;
+    /** Lo seguro que debe estar el modelo (0–1; los que no lo dicen, pasan) */
+    minConfidence: number;
+    /** Categorías que no salen */
+    muted: AiCategory[];
+    /** Horas de silencio: solo los de prioridad alta */
+    quietHours: boolean;
+    quietFrom: string;
+    quietTo: string;
+    /** Como mucho, tantos por hora (los de prioridad alta también cuentan) */
+    maxPerHour: number;
+    /** Con No molestar, solo los de prioridad alta */
+    respectDnd: boolean;
+    sound: boolean;
+    /** También a la lista de notificaciones del dock */
+    history: boolean;
+}
+
+export const DEFAULT_AI_NOTIFICATIONS: AiNotificationSettings = {
+    enabled: true,
+    durationMs: 12_000,
+    minPriority: "baja",
+    minConfidence: 0,
+    muted: [],
+    quietHours: true,
+    quietFrom: "23:00",
+    quietTo: "08:00",
+    maxPerHour: 6,
+    respectDnd: true,
+    sound: false,
+    history: true,
 };
 
 /**
@@ -242,6 +362,12 @@ export function pillOnDesktop(w: DesktopWidgetSettings, id: string): boolean {
 interface SettingsState {
     topBar: TopBarSettings;
     setTopBar: (patch: Partial<TopBarSettings>) => void;
+    screensaver: ScreensaverSettings;
+    setScreensaver: (patch: Partial<ScreensaverSettings>) => void;
+    aiShare: AiShareSettings;
+    setAiShare: (patch: Partial<AiShareSettings>) => void;
+    aiNotifications: AiNotificationSettings;
+    setAiNotifications: (patch: Partial<AiNotificationSettings>) => void;
     hue: HueSettings;
     setHue: (patch: Partial<HueSettings>) => void;
     updates: UpdateSettings;
@@ -298,6 +424,12 @@ export const useSettingsStore = create<SettingsState>()(
             setHue: (patch) => set((s) => ({ hue: { ...s.hue, ...patch } })),
             topBar: DEFAULT_TOP_BAR,
             setTopBar: (patch) => set((s) => ({ topBar: { ...s.topBar, ...patch } })),
+            screensaver: DEFAULT_SCREENSAVER,
+            setScreensaver: (patch) => set((s) => ({ screensaver: { ...s.screensaver, ...patch } })),
+            aiShare: DEFAULT_AI_SHARE,
+            setAiShare: (patch) => set((s) => ({ aiShare: { ...s.aiShare, ...patch } })),
+            aiNotifications: DEFAULT_AI_NOTIFICATIONS,
+            setAiNotifications: (patch) => set((s) => ({ aiNotifications: { ...s.aiNotifications, ...patch } })),
             updates: DEFAULT_UPDATES,
             setUpdates: (patch) => set((s) => ({ updates: { ...s.updates, ...patch } })),
             desktopWidgets: DEFAULT_DESKTOP_WIDGETS,
@@ -359,6 +491,9 @@ export const useSettingsStore = create<SettingsState>()(
                     updates: { ...current.updates, ...p.updates },
                     desktopWidgets: { ...current.desktopWidgets, ...p.desktopWidgets },
                     topBar: { ...current.topBar, ...p.topBar },
+                    screensaver: { ...current.screensaver, ...p.screensaver },
+                    aiShare: { ...current.aiShare, ...p.aiShare },
+                    aiNotifications: { ...current.aiNotifications, ...p.aiNotifications },
                 };
             },
         }

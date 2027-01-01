@@ -5,9 +5,9 @@ import { currentView } from "@/lib/tauri-bridge";
 const SECTIONS = [
     "startup", "display", "keyboard", "search",
     "appearance", "pills", "bar", "topbar",
-    "notifications", "cards", "packages", "expenses", "focus", "activities",
-    "desktop", "weather", "calendar", "clipboard", "hue",
-    "phone", "cloud",
+    "notifications", "cards", "ai-notifications", "packages", "expenses", "focus", "activities",
+    "desktop", "screensaver", "weather", "calendar", "clipboard", "hue",
+    "phone", "cloud", "ai-api",
 ] as const;
 
 export type ScreenSection = (typeof SECTIONS)[number];
@@ -21,6 +21,8 @@ const RENAMED: Record<string, ScreenSection> = {
     paquetes: "packages",
     gastos: "expenses",
     gamemode: "focus",
+    salvapantallas: "screensaver",
+    ia: "ai-api",
 };
 
 /** Para lo que llega de fuera (la barra de tareas pide abrir una sección): la sección, o nada. */

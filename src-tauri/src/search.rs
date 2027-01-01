@@ -767,7 +767,8 @@ fn run_hidden(program: &str, args: &[&str]) -> bool {
 /// UI; vaciar la papelera lo confirma Windows. Abrir la papelera es la de la barra de tareas
 pub fn system(action: &str) -> bool {
     match action {
-        "lock" => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.is_ok(),
+        // Con Win+L en el salvapantallas, quita un momento la directiva que no deja bloquear
+        "lock" => crate::screensaver::lock_workstation(),
         "sleep" => {
             // Un momento para que el buscador se cierre antes
             thread::spawn(|| {

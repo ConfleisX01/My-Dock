@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { luminance } from "@/lib/color";
+import { runFromDesk, showSearchFailure } from "@/lib/search/remote";
 import { PRESETS } from "@/lib/themes";
 import { useNotificationStore } from "@/stores/notification.store";
 import { useThemeStore } from "@/stores/theme.store";
@@ -32,7 +33,10 @@ export function followDarkMode(dark: boolean) {
     }
 }
 
-/** En el dock: lo que pide la barra superior, que no guarda nada (los avisos y el tema son del dock) */
+/**
+ * En el dock: lo que pide la ventana del escritorio, que no guarda nada (los avisos y el tema son
+ * del dock, y lo del dock que se elige en su buscador lo hace el dock)
+ */
 export function useTopBarRequests() {
     useEffect(
         () =>
@@ -41,6 +45,8 @@ export function useTopBarRequests() {
                 if (request.type === "notification-dismiss") notifications.dismissNotification(String(request.id));
                 else if (request.type === "notifications-clear") notifications.clearNotifications();
                 else if (request.type === "theme-dark") followDarkMode(Boolean(request.dark));
+                else if (request.type === "search-run") void runFromDesk(String(request.id), String(request.action), String(request.query ?? ""));
+                else if (request.type === "search-failed") showSearchFailure(String(request.message));
             }),
         []
     );

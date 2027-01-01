@@ -36,9 +36,10 @@ const DOCK_OWNED_KEYS = new Set(["my-dock:cloud", "my-dock:app-inbox", "my-dock:
  * (src-tauri/src/taskbar.rs), la tarjeta del centro de la pantalla (src-tauri/src/alert.rs) o la
  * Configuración. Todas cargan la misma página; main.tsx monta una cosa u otra.
  */
-export function currentView(): "dock" | "desk" | "taskbar" | "alert" | "settings" {
+export function currentView(): "dock" | "desk" | "taskbar" | "alert" | "settings" | "saver" {
     const label = currentLabel();
     if (label.startsWith("alert-")) return "alert";
+    if (label.startsWith("saver-")) return "saver";
     if (label === "desk") return "desk";
     if (label === "settings") return "settings";
     return label === "taskbar" || label.startsWith("taskbar-") ? "taskbar" : "dock";
@@ -120,13 +121,14 @@ function reportHitRegions() {
  * Suscripción a un evento de Rust con la forma de `window.dockApi` (cancelar de forma síncrona).
  * `listen` es asíncrono: si se cancela antes de que termine, se deshace al terminar.
  * `current` entrega el estado actual nada más suscribirse, para no depender de que el evento
- * llegue después de registrar el listener.
+ * llegue después de registrar el listener. `here`: solo lo que va a esta ventana (`subscribeHere`).
  */
-function subscribe<T>(event: string, callback: (payload: T) => void, current?: () => Promise<T>) {
+function subscribe<T>(event: string, callback: (payload: T) => void, current?: () => Promise<T>, here = false) {
     let cancelled = false;
     let off: (() => void) | null = null;
+    const options = here ? { target: { kind: "WebviewWindow" as const, label: currentLabel() } } : undefined;
 
-    void listen<T>(event, (e) => callback(e.payload)).then((unlisten) => {
+    void listen<T>(event, (e) => callback(e.payload), options).then((unlisten) => {
         if (cancelled) return unlisten();
         off = unlisten;
         void current?.().then((value) => !cancelled && callback(value));
@@ -136,6 +138,15 @@ function subscribe<T>(event: string, callback: (payload: T) => void, current?: (
         cancelled = true;
         off?.();
     };
+}
+
+/**
+ * Solo lo que Rust manda a esta ventana (`emit_to`) o a todas (`emit`). Un `listen` sin destino lo
+ * recibe todo, también lo que va a otra ventana (Tauri 2): el atajo del buscador iba a la ventana
+ * del escritorio y se abría también en el dock
+ */
+function subscribeHere<T>(event: string, callback: (payload: T) => void) {
+    return subscribe(event, callback, undefined, true);
 }
 
 // Ventanas abiertas (barra de tareas): Rust manda la lista sin iconos y cada icono una sola vez
@@ -363,7 +374,8 @@ function install() {
         // Atajos globales (src-tauri/src/shortcuts.rs): devuelven el estado de cada acción
         setShortcuts: (map) => invoke("shortcuts_set", { map }),
         suspendShortcuts: (value) => invoke("shortcuts_suspend", { value: Boolean(value) }),
-        onShortcut: (callback) => subscribe("dock:shortcut", callback),
+        // Rust lo manda solo a la ventana que abre el buscador (el dock o la del escritorio)
+        onShortcut: (callback) => subscribeHere("dock:shortcut", callback),
         // Bandeja del sistema (src-tauri/src/tray.rs): lo demás lo resuelve Rust
         onTrayAction: (callback) => subscribe("dock:tray", callback),
 
@@ -457,6 +469,29 @@ function install() {
             setDarkMode: (dark) => invoke("quick_dark_set", { on: Boolean(dark) }),
         },
         // El fondo de pantalla para el tema Vidrio Esmerilado (src-tauri/src/wallpaper.rs)
+        // IA local (src-tauri/src/ai_api.rs): solo lectura, en 127.0.0.1 y con token
+        aiApi: {
+            info: () => invoke("ai_api_info"),
+            setEnabled: (enabled) => invoke("ai_api_set", { enabled: Boolean(enabled) }),
+            regenerate: () => invoke("ai_api_regenerate"),
+            publish: (snapshot) => void invoke("ai_api_publish", { snapshot }).catch(() => undefined),
+            preview: () => invoke("ai_api_preview"),
+            onChange: (callback) => subscribe("ai-api:changed", callback),
+            onNotification: (callback) => subscribe("dock:ai-notification", callback),
+            notifyResult: (request, result) => void invoke("ai_notify_result", { request, result }),
+        },
+        processes: {
+            top: (limit, minCpu) => invoke("processes_top", { limit: limit ?? null, minCpu: minCpu ?? null }),
+        },
+        // Salvapantallas (src-tauri/src/screensaver.rs)
+        saver: {
+            get: () => invoke("saver_get"),
+            set: (patch) => invoke("saver_set", { patch }),
+            show: () => invoke("saver_show"),
+            hide: () => invoke("saver_hide"),
+            info: () => invoke("saver_info"),
+            onState: (callback) => subscribe("saver:state", callback),
+        },
         wallpaper: {
             get: (fresh) => invoke("wallpaper_get", { fresh: Boolean(fresh) }),
             release: () => void invoke("wallpaper_release"),
@@ -535,8 +570,8 @@ function install() {
     window.dockApi = api;
 
     // La tarjeta del centro informa ella misma de sus botones (alert.setHitRegions), cuando se quedan quietos.
-    // La Configuración es una ventana normal: todo en ella recibe el ratón
-    if (currentView() === "alert" || currentView() === "settings") return;
+    // La Configuración y el salvapantallas son ventanas normales: todo en ellas recibe el ratón
+    if (currentView() === "alert" || currentView() === "settings" || currentView() === "saver") return;
     if (document.body) reportHitRegions();
     else document.addEventListener("DOMContentLoaded", reportHitRegions, { once: true });
 }

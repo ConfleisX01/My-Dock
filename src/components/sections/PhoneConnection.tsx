@@ -6,7 +6,8 @@ import type { RemoteInfo } from "@/types/remote";
 import { useFlash } from "@/hooks/useFlash";
 import { SettingsGroup, SettingsRow } from "./SettingsControls";
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+/** Copia ese texto al pulsarlo (y lo dice con una palomita) */
+export function CopyButton({ text, label }: { text: string; label: string }) {
     const [copied, flashCopied] = useFlash(1500);
     const copy = async () => {
         try {

@@ -3,13 +3,15 @@
 // la música, el foco Hue, las apps y ventanas abiertas, la bandeja y la papelera son inventados
 // (fake-icons.ts). Se importa lo primero, antes que los stores. Nada de lo que se pulsa hace nada de
 // verdad. `?notopbar`: sin la barra superior (la barra de tareas lleva entonces su bandeja, su
-// reloj y la configuración); `?emptybin`: con la papelera vacía.
+// reloj y la configuración); `?emptybin`: con la papelera vacía. También el salvapantallas, los
+// programas que trabajan y la API de la IA local (para ?saver y las páginas de Configuración).
 import type { DockMediaState, MediaVolume } from "@/types/media";
 import type { HueSnapshot } from "@/types/hue";
 import type { RunningInfo } from "@/types/apps";
 import type { DeskLayout, DeskRect } from "@/types/desk";
 import type { TaskbarState } from "@/types/taskbar";
 import type { AudioDevices, RadiosState, TopBarStatus } from "@/types/topbar";
+import type { AiApiInfo, BusyProgram, SaverState } from "@/types/ai";
 import { FAKE_BIN_ICONS, FAKE_RUNNING, FAKE_TRAY, FAKE_WINDOWS } from "./fake-icons";
 import { fakeWallpaperApi } from "./fake-wallpaper";
 
@@ -92,6 +94,31 @@ export function fakeCovering(): DeskRect[] {
     return [{ x: window.innerWidth - 760, y: 140, width: 560, height: 380 }];
 }
 
+const SAVER: SaverState = {
+    config: { enabled: true, idleMinutes: 120, monitors: "all", skipFullscreen: true, skipBusy: true, winL: false },
+    showing: false,
+    idleSeconds: 95,
+    winLActive: false,
+    winLError: null,
+};
+
+const BUSY: BusyProgram[] = [
+    { name: "Compilador", exe: "compilador.exe", cpu: 42.5, memoryMb: 1830, processes: 6 },
+    { name: "Editor de video", exe: "editor.exe", cpu: 17.8, memoryMb: 2410, processes: 2 },
+];
+
+const AI_INFO: AiApiInfo = {
+    enabled: PARAMS.has("aion"),
+    listening: PARAMS.has("aion"),
+    error: null,
+    port: 47210,
+    url: "http://127.0.0.1:47210/api",
+    token: "ejemplo-de-token-0000",
+    publishedAt: Date.now() - 20_000,
+    served: 14,
+    lastRequestAt: Date.now() - 3 * 60_000,
+};
+
 // Los ajustes, en memoria: cada carga empieza con los de siempre
 const MEMORY = new Map<string, string>();
 
@@ -129,7 +156,21 @@ const api = {
         const timer = setTimeout(() => callback(FAKE_RUNNING), 30);
         return () => clearTimeout(timer);
     },
-    search: { system: () => later(true) },
+    // El buscador (?search): sin archivos ni programas, solo para verlo en su sitio
+    requestFocus: () => {},
+    getGames: () => later([]),
+    clipboard: { list: () => later([]) },
+    search: {
+        system: () => later(true),
+        get: () => later({ winKey: true, programs: true, custom: false, folders: [], drives: [], status: { files: 0, programs: 0, truncated: false, scanning: false, updatedAt: Date.now() } }),
+        query: () => later({ files: [], programs: [] }),
+        refresh: () => {},
+        onChange: off,
+        icon: () => later(null),
+        appInfo: () => later({ packaged: false, program: null }),
+        open: () => later(true),
+        appAction: () => later(true),
+    },
     settings: { open: () => later(undefined) },
     desk: {
         onLayout: (callback: (layout: DeskLayout) => void) => {
@@ -202,6 +243,25 @@ const api = {
         onError: off,
     },
     wallpaper: fakeWallpaperApi,
+    saver: {
+        get: () => later(SAVER),
+        set: (patch: Partial<SaverState["config"]>) => later({ ...SAVER, config: { ...SAVER.config, ...patch } }),
+        show: () => later(undefined),
+        hide: () => later(undefined),
+        info: () => later({ primary: !PARAMS.has("secondary"), reason: "idle", monitors: 2 }),
+        onState: off,
+    },
+    processes: { top: () => later(BUSY) },
+    aiApi: {
+        info: () => later(AI_INFO),
+        setEnabled: (enabled: boolean) => later({ ...AI_INFO, enabled, listening: enabled }),
+        regenerate: () => later(AI_INFO),
+        publish: () => {},
+        preview: () => later(null),
+        onChange: off,
+        onNotification: off,
+        notifyResult: () => {},
+    },
 };
 
 window.dockApi = api as unknown as NonNullable<Window["dockApi"]>;

@@ -124,10 +124,16 @@ fn to_css(r: &Rect, monitor: &Monitor) -> Value {
     json!({ "x": px(r.x - monitor.bounds.x), "y": px(r.y - monitor.bounds.y), "width": px(r.width), "height": px(r.height) })
 }
 
-/// Lo que ve la UI: dónde va cada parte en la ventana (null: no está)
+/// Lo que ve la UI: dónde va cada parte en la ventana (null: no está) y el área de trabajo (lo que
+/// no reservan las barras: el buscador sale pegado a la de abajo)
 fn layout(parts: &Parts, monitor: &Monitor) -> Value {
     let css = |r: &Option<Rect>| r.as_ref().map_or(Value::Null, |r| to_css(r, monitor));
-    json!({ "taskbar": css(&parts.taskbar), "topbar": css(&parts.topbar), "widgets": css(&parts.widgets) })
+    json!({
+        "taskbar": css(&parts.taskbar),
+        "topbar": css(&parts.topbar),
+        "widgets": css(&parts.widgets),
+        "work": to_css(&monitor.work_area, monitor),
+    })
 }
 
 /// Las ventanas que se ven en el monitor, para esconder los widgets que pisan. En orden de sitio
@@ -319,6 +325,14 @@ impl Desk {
             Ok(window) => {
                 self.hwnd.store(0, Ordering::SeqCst);
                 let _ = window.set_ignore_cursor_events(true);
+                // Con el buscador abierto tiene el foco (lib.rs, take_focus): al perderlo vuelve a
+                // no activarse con los clics
+                let w = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Focused(false) = event {
+                        let _ = w.set_focusable(false);
+                    }
+                });
                 {
                     let mut state = self.state.lock().unwrap();
                     state.placed = None;
@@ -554,12 +568,14 @@ mod tests {
     #[test]
     fn parts_in_window_css_pixels() {
         // El principal a la derecha del vertical, al 125 %
-        let m = Monitor { bounds: rect(1080, 0, 2560, 1440), ..monitor(2, 1080, 2560, 1440, true, 1.25) };
+        let m = Monitor { bounds: rect(1080, 0, 2560, 1440), work_area: rect(1080, 40, 2560, 1320), ..monitor(2, 1080, 2560, 1440, true, 1.25) };
         let parts = Parts { topbar: Some(rect(1080, 0, 2560, 850)), widgets: Some(rect(3140, 40, 500, 1350)), taskbar: None };
         let value = layout(&parts, &m);
         assert_eq!(value["topbar"], json!({ "x": 0.0, "y": 0.0, "width": 2048.0, "height": 680.0 }));
         assert_eq!(value["widgets"], json!({ "x": 1648.0, "y": 32.0, "width": 400.0, "height": 1080.0 }));
         assert!(value["taskbar"].is_null());
+        // Lo que dejan libre las barras: 32 px arriba y 64 abajo
+        assert_eq!(value["work"], json!({ "x": 0.0, "y": 32.0, "width": 2048.0, "height": 1056.0 }));
     }
 
     #[test]

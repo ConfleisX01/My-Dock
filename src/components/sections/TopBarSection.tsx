@@ -1,4 +1,4 @@
-import { CalendarDays, Cctv, Cpu, Keyboard, Layers, Lightbulb, Maximize2, Package, PanelBottom, PanelTop, Ruler, Shapes, Timer, Wallet, type LucideIcon } from "lucide-react";
+import { CalendarDays, Cctv, Cpu, Grid2x2, Keyboard, Layers, Lightbulb, Maximize2, Package, PanelBottom, PanelTop, Ruler, Shapes, Timer, Wallet, type LucideIcon } from "lucide-react";
 import { Chip } from "@heroui/react";
 import { useTopBar } from "@/hooks/useTopBar";
 import { DEFAULT_TOP_BAR, useSettingsStore, type TopBarSettings, type TopBarSize } from "@/stores/settings.store";
@@ -11,6 +11,8 @@ interface ShowItem {
     label: string;
     hint: string;
     icon: LucideIcon;
+    /** Solo con esto a la vista */
+    needs?: ShowKey;
 }
 
 const LEFT: ShowItem[] = [
@@ -32,8 +34,15 @@ const RIGHT: ShowItem[] = [
     {
         key: "tray",
         label: "Iconos en segundo plano",
-        hint: "Los de la bandeja de Windows: los que tiene a la vista y, en la flecha, los ocultos. Clic derecho: su menú",
+        hint: "Los de la bandeja de Windows, en una lista que se despliega: su nombre, lo que dicen y sus opciones a un clic",
         icon: Shapes,
+    },
+    {
+        key: "trayInline",
+        label: "También sueltos en la barra",
+        hint: "Los que Windows tiene a la vista, como en su barra (la lista sigue teniéndolos todos)",
+        icon: Grid2x2,
+        needs: "tray",
     },
 ];
 
@@ -42,16 +51,19 @@ function ShowGroup({ title, items, isDisabled }: { title: string; items: ShowIte
     const setTopBar = useSettingsStore((s) => s.setTopBar);
     return (
         <SettingsGroup title={title}>
-            {items.map(({ key, label, hint, icon }) => (
-                <SettingsRow key={key} label={label} hint={hint} icon={icon} isDisabled={isDisabled}>
-                    <SettingsSwitch
-                        label={`${label} en la barra superior`}
-                        isSelected={topBar[key]}
-                        isDisabled={isDisabled}
-                        onChange={(on) => setTopBar({ [key]: on } as Partial<TopBarSettings>)}
-                    />
-                </SettingsRow>
-            ))}
+            {items.map(({ key, label, hint, icon, needs }) => {
+                const disabled = isDisabled || (needs !== undefined && !topBar[needs]);
+                return (
+                    <SettingsRow key={key} label={label} hint={hint} icon={icon} isDisabled={disabled}>
+                        <SettingsSwitch
+                            label={`${label} en la barra superior`}
+                            isSelected={topBar[key]}
+                            isDisabled={disabled}
+                            onChange={(on) => setTopBar({ [key]: on } as Partial<TopBarSettings>)}
+                        />
+                    </SettingsRow>
+                );
+            })}
         </SettingsGroup>
     );
 }

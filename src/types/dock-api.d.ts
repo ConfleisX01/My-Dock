@@ -20,6 +20,7 @@ import type { AppInfo, FileOpen, SearchHits, SearchPatch, SearchState, SystemAct
 import type { BatteryState, TaskbarPeek, TaskbarPress, TaskbarSettings, TaskbarState, ThumbnailSlot, TrayClick, TrayIconInfo, DropTarget, FileDragEvent } from "@/types/taskbar";
 import type { AudioDevices, RadioKind, RadiosState, TopBarAction, TopBarNativeSettings, TopBarRequest, TopBarState, TopBarStatus, WallpaperState, WindowPlacement } from "@/types/topbar";
 import type { DeskLayout, DeskRect } from "@/types/desk";
+import type { AiAlert, AiAlertAction, AiApiInfo, AiNotification, BusyProgram, SaverConfig, SaverInfo, SaverState } from "@/types/ai";
 
 /** API del dock: la implementa src/lib/tauri-bridge.ts. */
 declare global {
@@ -153,15 +154,15 @@ declare global {
             /** Tarjeta en el centro de la pantalla, encima de todo (src-tauri/src/alert.rs) */
             alert?: {
                 /** Desde el dock: la muestra (o la deja esperando a que termine la anterior) */
-                show: (alert: BankAlert | SubscriptionAlert | PackageAlert) => Promise<void>;
+                show: (alert: BankAlert | SubscriptionAlert | PackageAlert | AiAlert) => Promise<void>;
                 /** Desde la ventana de la tarjeta: la siguiente, o null (y la ventana se cierra) */
-                next: () => Promise<BankAlert | SubscriptionAlert | PackageAlert | null>;
+                next: () => Promise<BankAlert | SubscriptionAlert | PackageAlert | AiAlert | null>;
                 /** Desde la ventana de la tarjeta: dónde están sus botones (el resto deja pasar el ratón) */
                 setHitRegions: (rects: { x: number; y: number; width: number; height: number }[]) => void;
                 /** Desde la ventana de la tarjeta: se pulsó un botón (lo recibe el dock) */
-                action: (action: SubscriptionAction | PackageAction) => Promise<void>;
+                action: (action: SubscriptionAction | PackageAction | AiAlertAction) => Promise<void>;
                 /** En el dock: los botones pulsados en las tarjetas */
-                onAction: (callback: (action: SubscriptionAction | PackageAction) => void) => () => void;
+                onAction: (callback: (action: SubscriptionAction | PackageAction | AiAlertAction) => void) => () => void;
                 /** Desde la ventana de la tarjeta, mientras se ve una que se queda («en tu puerta»): sigue viva */
                 alive: () => Promise<void>;
                 /** Desde el dock: la de «en tu puerta» de ese paquete ya no va (se quita de la pantalla y de la cola) */
@@ -325,6 +326,36 @@ declare global {
                 setMicrophone: (patch: { level?: number; muted?: boolean }) => Promise<boolean>;
                 darkMode: () => Promise<boolean>;
                 setDarkMode: (dark: boolean) => Promise<boolean>;
+            };
+            /** API de solo lectura para una IA local (src-tauri/src/ai_api.rs; solo Tauri) */
+            aiApi?: {
+                info: () => Promise<AiApiInfo>;
+                setEnabled: (enabled: boolean) => Promise<AiApiInfo>;
+                regenerate: () => Promise<AiApiInfo>;
+                /** Desde el dock: su estado, para /api/state */
+                publish: (snapshot: object) => void;
+                /** Lo que responde /api/state ahora (con la hora, la batería y los procesos) */
+                preview: () => Promise<Record<string, unknown> | null>;
+                /** Encendida, apagada o token nuevo (desde cualquier ventana) */
+                onChange: (callback: (info: AiApiInfo) => void) => () => void;
+                /** En el dock: un aviso que mandó la IA (POST /api/notify) */
+                onNotification: (callback: (notification: AiNotification) => void) => () => void;
+                /** En el dock: si se enseñó (la respuesta de la petición) */
+                notifyResult: (request: number, result: { shown: boolean; reason?: string }) => void;
+            };
+            /** Los programas que más trabajan ahora (src-tauri/src/processes.rs) */
+            processes?: {
+                top: (limit?: number, minCpu?: number) => Promise<BusyProgram[]>;
+            };
+            /** Salvapantallas (src-tauri/src/screensaver.rs; solo Tauri) */
+            saver?: {
+                get: () => Promise<SaverState>;
+                set: (patch: Partial<SaverConfig>) => Promise<SaverState>;
+                show: () => Promise<void>;
+                hide: () => Promise<void>;
+                /** Para su ventana: si es la del monitor principal */
+                info: () => Promise<SaverInfo>;
+                onState: (callback: (state: { showing: boolean }) => void) => () => void;
             };
             /** El fondo de pantalla, para el tema Vidrio Esmerilado (src-tauri/src/wallpaper.rs; solo Tauri) */
             wallpaper?: {

@@ -1068,7 +1068,7 @@ export function AppBar({ edge = "bottom", align = "center", className = "w-full"
                         // Casi sin relleno, como el dock de Ubuntu; en notch, algo más a lo largo para que
                         // el hueco resaltado de los extremos no se salga de sus esquinas redondas (el
                         // grosor no cambia: barThickness)
-                        className={`pill-scope pointer-events-auto relative flex ${layout.bar} gap-1 ${notch ? layout.notchBar : "border"} text-(--pill-fg) border-(--pill-border) pill-surface ${
+                        className={`pill-scope pointer-events-auto relative flex ${layout.bar} gap-2 ${notch ? layout.notchBar : "border"} text-(--pill-fg) border-(--pill-border) pill-surface ${
                             notch ? (layout.vertical ? "px-0.5 py-2" : "px-2 py-0.5") : "p-0.5"
                         } shadow-2xl shadow-black/40 backdrop-blur-xl ${
                             dropOver === "bar" ? "ring-2 ring-pill-accent" : ""

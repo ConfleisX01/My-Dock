@@ -12,7 +12,7 @@ const BAR_CHROME = 2 * 2 + 2;
 const EDGE_GAP = 8;
 
 /** Radio de las esquinas de la barra flotante (px): poco redondeada, como la del dock de Ubuntu */
-export const barRadius = (size: AppBarSize) => Math.round(SIZES[size] * 0.12 + 1);
+export const barRadius = (size: AppBarSize) => Math.round(SIZES[size] * 0.20 + 1);
 
 /** Grosor de la barra sin lupa (lo que la barra de tareas reserva para que no la tapen). En notch
  * va pegada al borde: sin separación ni borde por ese lado */

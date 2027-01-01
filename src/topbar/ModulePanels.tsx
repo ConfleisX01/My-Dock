@@ -1,5 +1,5 @@
 import { createElement, useMemo } from "react";
-import { Camera, Check, Cpu, Lightbulb, LightbulbOff, Mic, Package, PanelBottom, Settings } from "lucide-react";
+import { Camera, Check, Cpu, EllipsisVertical, Lightbulb, LightbulbOff, Mic, Package, PanelBottom, Settings } from "lucide-react";
 import { CameraView } from "@/alert/CameraView";
 import { packageUrl, packageView, packagesChip, type FinanceView } from "@/lib/desktop-widgets";
 import { sendHue } from "@/lib/hue";
@@ -12,7 +12,6 @@ import { usePrivacyStore } from "@/stores/privacy.store";
 import { useSystemStore } from "@/stores/system.store";
 import type { TrayClick, TrayIconInfo } from "@/types/taskbar";
 import type { KeyboardState } from "@/types/topbar";
-import { TrayButton } from "@/widgets/taskbar/TrayItems";
 import { useThrottle } from "./hooks";
 import { PanelRow, PanelTitle } from "./Panel";
 import { BarSlider } from "./Slider";
@@ -260,25 +259,87 @@ export function PrivacyPanel({ onClose }: { onClose: () => void }) {
  * los del Explorador (la red y el volumen ya están en los ajustes rápidos). Al final, la bandeja de
  * Windows, por si falta alguno
  */
+/** Lo que dice un icono de la bandeja: la primera línea es su nombre y el resto, cómo está */
+function trayText(icon: TrayIconInfo) {
+    const [name, ...rest] = icon.tip
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+    return { name: name ?? "Icono sin nombre", detail: rest.join(" · ") };
+}
+
+// Los de la bandeja por grupos: los que Windows tiene a la vista, los de su flecha y los suyos
+const TRAY_GROUPS: { key: string; label: string; has: (icon: TrayIconInfo) => boolean }[] = [
+    { key: "shown", label: "A la vista", has: (i) => !i.hidden && !i.system },
+    { key: "hidden", label: "Ocultos", has: (i) => i.hidden && !i.system },
+    { key: "system", label: "De Windows", has: (i) => !!i.system },
+];
+
+/**
+ * Los iconos en segundo plano, en una lista que se despliega: cada uno con su nombre, cómo está y
+ * sus opciones a mano. Pulsar la fila es el clic de siempre (abre la app o su ventana); «Opciones»,
+ * el clic derecho: su menú, el de la propia app, sale junto al puntero
+ */
 export function TrayPanel({ icons, onClick, onWindows }: { icons: TrayIconInfo[]; onClick: (key: string, click: TrayClick) => void; onWindows: () => void }) {
+    const groups = TRAY_GROUPS.map((g) => ({ ...g, items: icons.filter(g.has) })).filter((g) => g.items.length > 0);
     return (
-        <div className="flex flex-col gap-1.5 p-2.5">
-            <div className="px-1 pt-0.5">
-                <PanelTitle>Iconos ocultos</PanelTitle>
+        <div className="flex min-h-0 flex-col gap-1 p-2">
+            <div className="px-1.5 pt-1">
+                <PanelTitle end={icons.length > 0 && <span className="text-[11px] tabular-nums text-pill-fg/45">{icons.length}</span>}>En segundo plano</PanelTitle>
             </div>
-            {icons.length > 0 ? (
-                <div className="grid grid-cols-6 gap-1 px-1">
-                    {icons.map((icon) => (
-                        <TrayButton key={icon.key} icon={icon} tip={null} onClick={onClick} className="size-9 rounded-xl" iconClassName="size-5" />
-                    ))}
-                </div>
-            ) : (
-                <p className="px-2 text-[12px] text-pill-fg/55">Ninguno</p>
-            )}
-            <PanelRow onPress={onWindows}>
-                <PanelBottom className="size-4 shrink-0 text-pill-fg/55" />
-                <span className="text-[12px] text-pill-fg/70">Bandeja de Windows…</span>
-            </PanelRow>
+            {icons.length === 0 && <p className="px-2.5 pb-1 text-[12px] text-pill-fg/55">Ninguno</p>}
+            <div className="-mx-0.5 flex min-h-0 flex-col gap-2 overflow-y-auto px-0.5">
+                {groups.map((g) => (
+                    <div key={g.key} role="group" aria-label={g.label} className="flex flex-col gap-px">
+                        {groups.length > 1 && <p className="px-2.5 pb-0.5 text-[10.5px] font-medium text-pill-fg/45">{g.label}</p>}
+                        {g.items.map((icon) => (
+                            <TrayRow key={icon.key} icon={icon} onClick={onClick} />
+                        ))}
+                    </div>
+                ))}
+            </div>
+            <div className="mt-0.5 border-t border-pill-fg/8 pt-1">
+                <PanelRow onPress={onWindows}>
+                    <PanelBottom className="size-4 shrink-0 text-pill-fg/55" />
+                    <span className="text-[12px] text-pill-fg/70">Bandeja de Windows…</span>
+                </PanelRow>
+            </div>
+        </div>
+    );
+}
+
+/** Una fila de la lista: el icono, su nombre y cómo está; a la derecha, sus opciones */
+function TrayRow({ icon, onClick }: { icon: TrayIconInfo; onClick: (key: string, click: TrayClick) => void }) {
+    const { name, detail } = trayText(icon);
+    return (
+        <div className="flex items-center gap-0.5 rounded-xl transition-colors hover:bg-pill-fg/8 has-[button:focus-visible]:bg-pill-fg/8">
+            <button
+                type="button"
+                title={icon.tip.trim() || name}
+                onClick={() => onClick(icon.key, "left")}
+                onContextMenu={(e) => {
+                    e.preventDefault();
+                    onClick(icon.key, "right");
+                }}
+                className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-1.5 pl-2 pr-1 text-left outline-none"
+            >
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-pill-fg/6">
+                    {icon.icon ? <img src={icon.icon} alt="" draggable={false} className="size-[18px] object-contain" /> : <span className="size-2 rounded-full bg-pill-fg/40" />}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[12.5px] font-medium leading-tight">{name}</span>
+                    {detail && <span className="truncate text-[11px] leading-tight text-pill-fg/55">{detail}</span>}
+                </span>
+            </button>
+            <button
+                type="button"
+                aria-label={`Opciones de ${name}`}
+                title="Opciones"
+                onClick={() => onClick(icon.key, "right")}
+                className="mr-1 flex size-7 shrink-0 items-center justify-center rounded-lg text-pill-fg/55 outline-none transition-colors hover:bg-pill-fg/12 hover:text-pill-fg focus-visible:bg-pill-fg/12 focus-visible:text-pill-fg"
+            >
+                <EllipsisVertical className="size-4" />
+            </button>
         </div>
     );
 }

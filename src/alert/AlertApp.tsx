@@ -3,14 +3,17 @@ import { AnimatePresence } from "motion/react";
 import type { BankAlert } from "@/lib/bank-movements";
 import type { PackageAlert } from "@/lib/packages";
 import type { SubscriptionAlert } from "@/lib/subscriptions";
+import type { AiAlert } from "@/types/ai";
+import { AiCard, type AiCardAction } from "./AiCard";
 import { BankCard } from "./BankCard";
 import { PackageCard, PackagePill, type PackageCardAction } from "./PackageCard";
 import { SnoozePill, SubscriptionCard, type CardAction } from "./SubscriptionCard";
 
-type DockAlert = BankAlert | SubscriptionAlert | PackageAlert;
+type DockAlert = BankAlert | SubscriptionAlert | PackageAlert | AiAlert;
 
 const isSubscription = (alert: DockAlert): alert is SubscriptionAlert => (alert as SubscriptionAlert).type === "subscription";
 const isPackage = (alert: DockAlert): alert is PackageAlert => (alert as PackageAlert).type === "package";
+const isAi = (alert: DockAlert): alert is AiAlert => (alert as AiAlert).type === "ai";
 
 /** Cuánto queda la píldora (de «Recordar mañana» o de «guardado en el dock») antes de irse */
 const PILL_MS = 2600;
@@ -81,7 +84,7 @@ export function AlertApp() {
 
     // Los botones reciben el ratón cuando se quedan quietos; antes y después, nada
     const alert = current?.alert;
-    const interactive = visible && !tucked && !!alert && (isSubscription(alert) || isPackage(alert)) && alert.interactive;
+    const interactive = visible && !tucked && !!alert && (isSubscription(alert) || isPackage(alert) || isAi(alert)) && alert.interactive;
     const sticky = visible && !tucked && !!alert && isPackage(alert) && alert.sticky === true;
 
     // Mientras se ve una que se queda, Rust no debe darla por colgada (y cambiar la ventana por otra)
@@ -127,8 +130,15 @@ export function AlertApp() {
         else setVisible(false);
     };
 
+    const actAi = (alert: AiAlert, action: AiCardAction) => {
+        const { id, action: open } = alert.notification;
+        void window.dockApi?.alert?.action({ type: "ai", action, id, open: action === "open" ? open?.open : undefined }).catch((err) => console.error("[tarjeta]", err));
+        setVisible(false);
+    };
+
     const card = () => {
         if (!current || !alert) return null;
+        if (isAi(alert)) return <AiCard key={current.key} alert={alert} onAction={(action) => actAi(alert, action)} />;
         if (isSubscription(alert)) return <SubscriptionCard key={current.key} alert={alert} tucked={tucked !== null} onAction={(action) => actSubscription(alert, action)} />;
         if (isPackage(alert)) return <PackageCard key={current.key} alert={alert} tucked={tucked !== null} onAction={(action) => actPackage(alert, action)} />;
         return <BankCard key={current.key} alert={alert} />;

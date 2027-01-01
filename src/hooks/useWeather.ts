@@ -3,6 +3,7 @@ import {
     fetchWeather, resolveLocation, type WeatherData, type WeatherLocation,
 } from "@/lib/weather";
 import { useSettingsStore } from "@/stores/settings.store";
+import { useWeatherStore } from "@/stores/weather.store";
 
 const RETRY_MS = 60 * 1000; // reintento más rápido si la petición falla
 
@@ -45,6 +46,7 @@ export function useWeather() {
             }
             const data = await fetchWeather(location, { temperatureUnit, windUnit, forecastDays }, ac.signal);
             setState({ data, location, error: null, updatedAt: new Date() });
+            useWeatherStore.getState().save(data, location);
         } catch (err) {
             if (ac.signal.aborted) return;
             // Conserva los últimos datos válidos y solo muestra el error

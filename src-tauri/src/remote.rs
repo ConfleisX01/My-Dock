@@ -76,12 +76,12 @@ fn is_loopback(ip: IpAddr) -> bool {
 }
 
 /// Comparación en tiempo constante (como crypto.timingSafeEqual)
-fn safe_eq(a: &str, b: &str) -> bool {
+pub(crate) fn safe_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// 16 bytes aleatorios en base64url, como crypto.randomBytes en Node
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).expect("generador aleatorio del sistema");
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
@@ -176,7 +176,7 @@ pub(crate) fn query_param<'a>(url: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// Lee el token de `Authorization: Bearer`, `X-Dock-Token` o `?token=`
-fn read_token(req: &Request) -> String {
+pub(crate) fn read_token(req: &Request) -> String {
     if let Some(auth) = header(req, "Authorization") {
         if auth.len() > 7 && auth[..7].eq_ignore_ascii_case("bearer ") {
             return auth[7..].trim().to_owned();

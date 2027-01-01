@@ -1,0 +1,31 @@
+/* El salvapantallas (SaverApp.tsx): sin cursor y con el reloj moviéndose muy despacio */
+.saver-root {
+  cursor: none;
+  user-select: none;
+  background: #050507;
+}
+
+@keyframes saver-drift {
+  0% { transform: translate(-3vw, -2.5vh); }
+  25% { transform: translate(2.5vw, -1vh); }
+  50% { transform: translate(3vw, 2.5vh); }
+  75% { transform: translate(-2vw, 1.5vh); }
+  100% { transform: translate(-3vw, -2.5vh); }
+}
+
+.saver-drift {
+  animation: saver-drift 240s linear infinite;
+}
+
+@keyframes saver-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.saver-in {
+  animation: saver-in 900ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saver-drift { animation: none; }
+}

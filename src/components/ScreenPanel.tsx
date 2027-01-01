@@ -5,6 +5,8 @@ import { CloseButton, Header, Kbd, ListBox, SearchField } from "@heroui/react";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { cn } from "cn";
 import { ActivitiesSection } from "@/components/sections/ActivitiesSection";
+import { AiApiSection } from "@/components/sections/AiApiSection";
+import { AiNotificationsSection } from "@/components/sections/AiNotificationsSection";
 import { AppearanceSection } from "@/components/sections/AppearanceSection";
 import { BarSection } from "@/components/sections/BarSection";
 import { CalendarSection } from "@/components/sections/CalendarSection";
@@ -20,6 +22,7 @@ import { NotificationsSection } from "@/components/sections/NotificationsSection
 import { PackagesSection } from "@/components/sections/PackagesSection";
 import { PhoneSection } from "@/components/sections/PhoneSection";
 import { PillsSection } from "@/components/sections/PillsSection";
+import { ScreensaverSection } from "@/components/sections/ScreensaverSection";
 import { SearchSection } from "@/components/sections/SearchSection";
 import { MovedHints, PageActionsSlot } from "@/components/sections/settings-context";
 import { StartupSection } from "@/components/sections/StartupSection";
@@ -42,17 +45,20 @@ const PAGES: Record<ScreenSection, ComponentType> = {
     topbar: TopBarSection,
     notifications: NotificationsSection,
     cards: SubscriptionsSection,
+    "ai-notifications": AiNotificationsSection,
     packages: PackagesSection,
     expenses: ExpensesSection,
     focus: FocusSection,
     activities: ActivitiesSection,
     desktop: DesktopWidgetsSection,
+    screensaver: ScreensaverSection,
     weather: WeatherSection,
     calendar: CalendarSection,
     clipboard: ClipboardSection,
     hue: HueSection,
     phone: PhoneSection,
     cloud: CloudSection,
+    "ai-api": AiApiSection,
 };
 
 // Páginas ya visitadas desde la reorganización: dejan de llevar «Nueva» y «Antes en…»

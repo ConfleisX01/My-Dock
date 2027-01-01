@@ -133,7 +133,7 @@ export function Bar({ height, settings, status, open, onToggle, now, packages, f
                         ), "px-1.5")}
                     {showKeyboard &&
                         button("keyboard", `Teclado: ${current?.language ?? current?.short ?? ""}`, <span className="font-semibold">{current?.short ?? "??"}</span>)}
-                    {settings.tray && <TraySection key="tray" icons={tray} open={open === "tray"} onToggle={onToggle} onClick={onTrayClick} />}
+                    {settings.tray && <TraySection key="tray" icons={tray} inline={settings.trayInline} open={open === "tray"} onToggle={onToggle} onClick={onTrayClick} />}
                 </AnimatePresence>
                 {/* El grupo del sistema, en una sola píldora partida en dos: la configuración del dock
                     y los ajustes rápidos (girar la rueda encima cambia el volumen) */}
@@ -222,18 +222,25 @@ function PlainButton({ label, onPress, className = "px-3", children }: { label: 
  * la flecha, los ocultos y los del Explorador (la red y el volumen ya están en los ajustes
  * rápidos). Si no se pueden leer, la flecha hace asomar la bandeja de Windows
  */
-function TraySection({ icons, open, onToggle, onClick }: {
+/**
+ * Los iconos en segundo plano: un botón que despliega la lista de todos (con su nombre y sus
+ * opciones: ModulePanels, TrayPanel), con los primeros en pequeño. Con `inline`, además, los que
+ * Windows tiene a la vista, sueltos como en su barra
+ */
+function TraySection({ icons, inline, open, onToggle, onClick }: {
     icons: TrayIconInfo[] | null;
+    inline: boolean;
     open: boolean;
     onToggle: (panel: TopBarPanel, anchor: HTMLElement) => void;
     onClick: (key: string, click: TrayClick) => void;
 }) {
     const shown = icons?.filter((i) => !i.hidden && !i.system) ?? [];
+    const preview = inline ? [] : shown.filter((i) => i.icon).slice(0, 3);
     const chevron = <ChevronDown className={`size-4 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />;
     return (
         <motion.div layout="position" {...ITEM} role="group" aria-label="Iconos en segundo plano" className="flex shrink-0 items-center">
             <AnimatePresence initial={false}>
-                {shown.map((icon) => (
+                {(inline ? shown : []).map((icon) => (
                     <motion.div key={icon.key} layout="position" {...ITEM} className="flex">
                         <TrayButton
                             icon={icon}
@@ -246,7 +253,14 @@ function TraySection({ icons, open, onToggle, onClick }: {
                 ))}
             </AnimatePresence>
             {icons ? (
-                <BarButton panel="tray" open={open} onToggle={onToggle} label="Iconos ocultos" className="px-1.5">
+                <BarButton panel="tray" open={open} onToggle={onToggle} label="Iconos en segundo plano" className={preview.length ? "gap-1.5 pl-2.5 pr-1.5" : "px-1.5"}>
+                    {preview.length > 0 && (
+                        <span aria-hidden className="flex items-center gap-1">
+                            {preview.map((icon) => (
+                                <img key={icon.key} src={icon.icon!} alt="" draggable={false} className="size-[15px] object-contain" />
+                            ))}
+                        </span>
+                    )}
                     {chevron}
                 </BarButton>
             ) : (

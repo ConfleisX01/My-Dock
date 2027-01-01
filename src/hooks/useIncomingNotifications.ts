@@ -15,6 +15,7 @@ import { noteExpense } from "@/hooks/useExpenses";
 import { notePackageChat, notePackagePush } from "@/hooks/usePackageAlerts";
 import { PACKAGE_SOURCE } from "@/lib/package-email";
 import { EMAIL_SOURCE } from "@/lib/subscription-email";
+import { AI_SOURCE } from "@/lib/ai-notifications";
 
 /**
  * Detecta notificaciones nuevas en el store de notificaciones y las anuncia:
@@ -57,6 +58,8 @@ export function useIncomingNotifications() {
             else if (sameMs.has(arrivalKey(head))) return;
             sameMs.add(arrivalKey(head));
             lastAnnounced = head.receivedAt;
+            // Los de la IA local ya salieron en su tarjeta (o se callaron por sus filtros): solo al historial
+            if (head.source === AI_SOURCE && head.origin === "local") return;
 
             // Un cobro de una suscripción la pasa a su siguiente fecha, y todo movimiento va a tus gastos
             // (aunque el banco esté en silencio)

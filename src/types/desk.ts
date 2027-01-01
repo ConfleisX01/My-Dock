@@ -14,4 +14,6 @@ export interface DeskLayout {
     taskbar: DeskRect | null;
     topbar: DeskRect | null;
     widgets: DeskRect | null;
+    /** El área de trabajo del monitor: lo que no reservan las barras (la de Windows o las del dock) */
+    work?: DeskRect;
 }

@@ -429,6 +429,17 @@ pub(crate) fn windows_on_screen(own_pid: u32) -> Vec<Seen> {
     all.into_iter().filter_map(|h| seen(hwnd(h), own_pid)).collect()
 }
 
+/// Si `outer` tapa entero `inner`
+fn covers(outer: &Rect, inner: &Rect) -> bool {
+    outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height
+}
+
+/// Si en el monitor hay una app o un juego en pantalla completa: una ventana a la vista que lo tapa
+/// entero sin estar maximizada (una maximizada deja ver las barras). Cuenta aunque no sea la activa
+pub(crate) fn fullscreen_on(monitor: &Rect, own_pid: u32) -> bool {
+    windows_on_screen(own_pid).iter().any(|w| !w.maximized && covers(&w.rect, monitor))
+}
+
 // --- Barra de tareas de Windows ----------------------------------------------------------------
 
 fn raw(hwnd: HWND) -> isize {
@@ -1280,6 +1291,17 @@ mod tests {
     fn monitor(id: u32, label: &str, x: i32, primary: bool, scale: f64) -> Monitor {
         let bounds = Rect { x, y: 0, width: 1920, height: 1080 };
         Monitor { id, label: label.into(), bounds, work_area: Rect { height: 1040, ..bounds }, scale, primary }
+    }
+
+    #[test]
+    fn fullscreen_means_covering_the_whole_monitor() {
+        let screen = Rect { x: 0, y: 0, width: 2560, height: 1440 };
+        assert!(covers(&screen, &screen));
+        // Un poco más grande (el marco fuera de la pantalla) también la tapa
+        assert!(covers(&Rect { x: -8, y: -8, width: 2576, height: 1456 }, &screen));
+        // Una ventana que deja ver la barra de tareas, o en el otro monitor, no
+        assert!(!covers(&Rect { x: 0, y: 0, width: 2560, height: 1380 }, &screen));
+        assert!(!covers(&Rect { x: -1080, y: -170, width: 1080, height: 1920 }, &screen));
     }
 
     #[test]

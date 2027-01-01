@@ -182,11 +182,11 @@ fn is_allowed(command: &str) -> bool {
     COMMANDS.contains(&command) || SEEK.is_match(command) || VOLUME.is_match(command) || STATS.is_match(command) || SESSIONS.is_match(command)
 }
 
-/// Al dock y a la barra superior (si está abierta)
+/// Al dock, a la barra superior (si está abierta) y al salvapantallas (lo que suena, si se ve)
 fn emit_views(app: &AppHandle, event: &str, payload: &Value) {
     let _ = app.emit_filter(event, payload, |target| match target {
         EventTarget::WebviewWindow { label } | EventTarget::Webview { label } | EventTarget::Window { label } => {
-            label == DOCK || label == DESK
+            label == DOCK || label == DESK || crate::screensaver::is_saver(label)
         }
         _ => false,
     });

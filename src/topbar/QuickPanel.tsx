@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Bluetooth, BluetoothOff, Check, ChevronRight, EthernetPort, Globe, Lock, LogOut, Mic, MicOff, Moon, Power, RotateCcw, Settings, Sun, Wifi, WifiOff } from "lucide-react";
+import { Bluetooth, BluetoothOff, Check, ChevronRight, EthernetPort, Globe, Lock, LogOut, Mic, MicOff, MonitorPause, Moon, Power, RotateCcw, Settings, Sun, Wifi, WifiOff } from "lucide-react";
 import { VolumeIcon } from "@/components/media/Volume";
 import { networkText } from "@/lib/topbar";
 import { useMediaStore } from "@/stores/media.store";
@@ -35,8 +35,8 @@ export function NetworkIcon({ network, className }: { network: NetworkState | nu
 }
 
 /**
- * Ajustes rápidos, como el menú del sistema de GNOME: arriba la Configuración del dock, bloquear y
- * apagar; luego el volumen y el micrófono (con su lista de dispositivos) y los interruptores de la
+ * Ajustes rápidos, como el menú del sistema de GNOME: arriba la Configuración del dock, el
+ * salvapantallas (el reloj en grande, sin bloquear el equipo), bloquear y apagar; luego el volumen y el micrófono (con su lista de dispositivos) y los interruptores de la
  * red, el Wi-Fi, el Bluetooth y el modo oscuro
  */
 export function QuickPanel({ network, onClose }: { network: NetworkState | null; onClose: () => void }) {
@@ -107,6 +107,14 @@ export function QuickPanel({ network, onClose }: { network: NetworkState | null;
                 }}>
                     <Settings className="size-4" />
                 </RoundButton>
+                {window.dockApi?.saver && (
+                    <RoundButton label="Salvapantallas (sin bloquear el equipo)" onPress={() => {
+                        onClose();
+                        void window.dockApi?.saver?.show();
+                    }}>
+                        <MonitorPause className="size-4" />
+                    </RoundButton>
+                )}
                 <RoundButton label="Bloquear" onPress={() => power("lock")}>
                     <Lock className="size-4" />
                 </RoundButton>

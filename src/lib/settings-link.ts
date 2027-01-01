@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { getCloudClient, sendCloudTest } from "@/lib/cloud";
 import { backupSettings, restoreSettings } from "@/lib/cloud-backup";
+import { showTestAiNotification } from "@/lib/ai-notifications";
+import { buildAiSnapshot } from "@/lib/ai-snapshot";
 import { showBankAlert } from "@/lib/bank-alert";
 import { noteCamera, refreshCamera } from "@/lib/camera";
 import { noteSession, refreshSession } from "@/lib/delivery-map";
@@ -92,6 +94,9 @@ const DOCK_ACTIONS = {
     openPackageOrders,
     showSubscriptionAlert,
     showBankAlert,
+    showTestAiNotification,
+    /** Lo que el dock le contaría a la IA (para verlo en Configuración con la API apagada) */
+    aiSnapshot: () => buildAiSnapshot(null),
     syncFeeds,
     syncNow,
     readPurchases,

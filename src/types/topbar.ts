@@ -101,8 +101,15 @@ export interface WindowPlacement {
     scale: number;
 }
 
-/** Lo que la barra superior le pide al dock (es el que guarda los avisos y el tema) */
+/**
+ * Lo que la ventana del escritorio (la barra superior, su buscador) le pide al dock: es el que
+ * guarda los avisos y el tema y el que hace lo suyo (src/lib/search/remote.ts)
+ */
 export type TopBarRequest =
     | { type: "notification-dismiss"; id: string }
     | { type: "notifications-clear" }
-    | { type: "theme-dark"; dark: boolean };
+    | { type: "theme-dark"; dark: boolean }
+    /** Un resultado del buscador que lleva el dock (`id`, la acción y el texto buscado) */
+    | { type: "search-run"; id: string; action: string; query: string }
+    /** Algo del buscador salió mal: el aviso, en la isla */
+    | { type: "search-failed"; message: string };

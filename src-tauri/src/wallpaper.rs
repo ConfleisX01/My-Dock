@@ -466,6 +466,12 @@ impl Wallpaper {
         self.refresh(fresh)
     }
 
+    /// Si alguna ventana lo está usando (el tema puesto): el salvapantallas lo suelta al irse solo
+    /// si antes nadie lo usaba
+    pub fn in_use(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
+    }
+
     /// Con otro tema: deja de vigilar y suelta las imágenes
     pub fn release(&self) {
         self.active.store(false, Ordering::SeqCst);

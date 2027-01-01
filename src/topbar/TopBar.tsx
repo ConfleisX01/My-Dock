@@ -29,7 +29,7 @@ const WIDTHS: Record<TopBarPanel, number> = {
     camera: 400,
     privacy: 280,
     stats: 280,
-    tray: 280,
+    tray: 320,
 };
 
 const LABELS: Record<TopBarPanel, string> = {
@@ -116,7 +116,7 @@ export function TopBar() {
             case "tray":
                 return (
                     <TrayPanel
-                        icons={(tray.icons ?? []).filter((i) => i.hidden || i.system)}
+                        icons={tray.icons ?? []}
                         onClick={(key, click) => {
                             close();
                             tray.click(key, click);

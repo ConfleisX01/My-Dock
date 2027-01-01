@@ -15,6 +15,8 @@ import { useAppInbox } from "@/hooks/useAppInbox";
 import { useCloudInbox } from "@/hooks/useCloudInbox";
 import { useCloudSync } from "@/hooks/useCloudSync";
 import { useClipboardHistory } from "@/hooks/useClipboardHistory";
+import { useAiApi } from "@/hooks/useAiApi";
+import { useAiNotifications } from "@/hooks/useAiNotifications";
 import { usePrivacy } from "@/hooks/usePrivacy";
 import { useHue } from "@/hooks/useHue";
 import { useTopBarRequests } from "@/hooks/useTopBarRequests";
@@ -134,6 +136,9 @@ function App() {
   useUpdater();
   useGameMode();
   useClipboardHistory();
+  // La IA local (Configuración › IA local y Avisos de IA): su foto del dock y sus avisos
+  useAiApi();
+  useAiNotifications();
 
   return (
     <LayoutGroup>

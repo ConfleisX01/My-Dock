@@ -44,6 +44,7 @@ mod notifications;
 mod open_with;
 mod paths;
 mod priority;
+mod processes;
 mod quick;
 mod remote;
 mod search;
@@ -59,6 +60,8 @@ mod taskbar;
 mod thumbnails;
 mod topbar;
 mod recycle_bin;
+mod ai_api;
+mod screensaver;
 mod tray_icons;
 mod tray;
 mod updater;
@@ -118,6 +121,7 @@ fn own_view(label: &str) -> bool {
     label == DOCK
         || label == desk::LABEL
         || label == settings_window::LABEL
+        || screensaver::is_saver(label)
         || taskbar::is_bar(label)
         || alert::is_alert(label)
 }
@@ -136,6 +140,17 @@ fn emit_views<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload
     let _ = app.emit_filter(event, payload, |target| match target {
         EventTarget::WebviewWindow { label } | EventTarget::Webview { label } | EventTarget::Window { label } => {
             label == DOCK || label == settings_window::LABEL
+        }
+        _ => false,
+    });
+}
+
+/// El estado del buscador: a las de `emit_views` y a la ventana del escritorio (el buscador sale
+/// allí, encima de la barra de tareas)
+fn emit_search<S: serde::Serialize + Clone>(app: &AppHandle, payload: S) {
+    let _ = app.emit_filter("dock:search", payload, |target| match target {
+        EventTarget::WebviewWindow { label } | EventTarget::Webview { label } | EventTarget::Window { label } => {
+            label == DOCK || label == settings_window::LABEL || label == desk::LABEL
         }
         _ => false,
     });
@@ -275,6 +290,10 @@ fn shutdown_services(app: &AppHandle) {
     if let Some(search) = app.try_state::<Arc<Search>>() {
         search.shutdown();
     }
+    // Win+L vuelve a bloquear el equipo (al abrir el dock se vuelve a cambiar)
+    if let Some(saver) = app.try_state::<Arc<screensaver::Screensaver>>() {
+        saver.shutdown();
+    }
     if let Some(helper) = app.try_state::<Arc<Helper>>() {
         helper.stop();
     }
@@ -282,6 +301,98 @@ fn shutdown_services(app: &AppHandle) {
     if let Some(hue) = app.try_state::<Arc<Hue>>() {
         hue.stop();
     }
+}
+
+// --- API para la IA local (ai_api.rs) y los programas que más trabajan (processes.rs) ------------
+
+#[tauri::command]
+fn ai_api_info(api: State<Arc<ai_api::AiApi>>) -> Value {
+    api.info()
+}
+
+/// Encenderla o apagarla (abre o cierra el puerto). El dock y Configuración se enteran con
+/// «ai-api:changed» (el dock publica su estado solo con ella encendida)
+#[tauri::command]
+async fn ai_api_set(app: AppHandle, enabled: bool) -> Value {
+    let api = Arc::clone(&app.state::<Arc<ai_api::AiApi>>());
+    let info = blocking(move || api.set_enabled(enabled), Value::Null).await;
+    emit_views(&app, "ai-api:changed", info.clone());
+    info
+}
+
+#[tauri::command]
+fn ai_api_regenerate(app: AppHandle, api: State<Arc<ai_api::AiApi>>) -> Value {
+    let info = api.regenerate_token();
+    emit_views(&app, "ai-api:changed", info.clone());
+    info
+}
+
+/// El estado que arma la UI del dock (solo el dock: es el que tiene los datos)
+#[tauri::command]
+fn ai_api_publish(window: WebviewWindow, api: State<Arc<ai_api::AiApi>>, snapshot: Value) -> Result<(), String> {
+    if window.label() != DOCK {
+        return Err("Solo el dock".into());
+    }
+    if !snapshot.is_object() || snapshot.to_string().len() > ai_api::MAX_SNAPSHOT {
+        return Err("Estado no válido".into());
+    }
+    api.publish(snapshot);
+    Ok(())
+}
+
+/// Lo que responde /api/state ahora (para verlo en Configuración). Tarda: mira los procesos
+#[tauri::command]
+async fn ai_api_preview(app: AppHandle) -> Value {
+    let api = Arc::clone(&app.state::<Arc<ai_api::AiApi>>());
+    blocking(move || api.state(), Value::Null).await
+}
+
+/// El dock dice si enseñó un aviso de la IA (la respuesta de POST /api/notify)
+#[tauri::command]
+fn ai_notify_result(window: WebviewWindow, api: State<Arc<ai_api::AiApi>>, request: u64, result: Value) {
+    if window.label() == DOCK {
+        api.notify_result(request, result);
+    }
+}
+
+#[tauri::command]
+async fn processes_top(app: AppHandle, limit: Option<usize>, min_cpu: Option<f64>) -> Value {
+    let processes = Arc::clone(&app.state::<Arc<processes::Processes>>());
+    let limit = limit.unwrap_or(5).min(20);
+    let min_cpu = min_cpu.unwrap_or(1.0).clamp(0.0, 100.0);
+    blocking(move || Value::Array(processes.top(limit, min_cpu).iter().map(|b| b.to_json()).collect()), json!([])).await
+}
+
+// --- Salvapantallas (screensaver.rs) ---------------------------------------------------------------
+
+#[tauri::command]
+fn saver_get(saver: State<Arc<screensaver::Screensaver>>) -> Value {
+    saver.state()
+}
+
+#[tauri::command]
+async fn saver_set(app: AppHandle, patch: Value) -> Value {
+    let saver = Arc::clone(&app.state::<Arc<screensaver::Screensaver>>());
+    blocking(move || saver.update(&patch), Value::Null).await
+}
+
+/// Lo saca ahora (el botón de los ajustes rápidos, «Probar» en Configuración). Asíncrono: abre ventanas
+#[tauri::command]
+async fn saver_show(app: AppHandle) {
+    let saver = Arc::clone(&app.state::<Arc<screensaver::Screensaver>>());
+    blocking(move || saver.show("manual"), ()).await
+}
+
+/// Lo quita (la propia ventana, con la primera tecla o clic, sin esperar a que Rust lo note)
+#[tauri::command]
+async fn saver_hide(app: AppHandle) {
+    let saver = Arc::clone(&app.state::<Arc<screensaver::Screensaver>>());
+    blocking(move || saver.hide(), ()).await
+}
+
+#[tauri::command]
+fn saver_info(window: WebviewWindow, saver: State<Arc<screensaver::Screensaver>>) -> Value {
+    saver.info(window.label())
 }
 
 // Avisos desde el teléfono (remote.rs): todo lanza netsh, así que va fuera del hilo principal
@@ -510,7 +621,7 @@ fn deck_dock(app: &AppHandle, function: deck::DockFunction) -> Result<(), String
             Some(hue) if hue.command(&json!({ "cmd": "toggle" })) => Ok(()),
             _ => Err("La luz no está conectada: actívala en Configuración › Píldoras".into()),
         },
-        DockFunction::Lock => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|err| format!("No se pudo bloquear la PC: {err}")),
+        DockFunction::Lock => screensaver::lock_workstation().then_some(()).ok_or_else(|| "No se pudo bloquear la PC".to_owned()),
     }
 }
 
@@ -901,12 +1012,19 @@ fn request_focus(window: WebviewWindow, previous: State<PreviousForeground>, foc
 fn take_focus(window: &WebviewWindow, previous: &PreviousForeground) {
     let Ok(hwnd) = window.hwnd() else { return };
     let foreground = unsafe { GetForegroundWindow() };
-    if foreground != hwnd && !foreground.is_invalid() {
+    // El dock y la del escritorio no se activan con los clics: si el foco pasa de una a otra (el
+    // buscador de una abre una píldora de la otra), la de antes sigue siendo la app de antes
+    let passing = [DOCK, desk::LABEL].iter().any(|label| app_hwnd(window.app_handle(), label) == Some(foreground));
+    if foreground != hwnd && !foreground.is_invalid() && !passing {
         *previous.0.lock().unwrap() = Some(foreground.0 as isize);
     }
     let _ = window.set_focusable(true);
     let _ = window.set_focus();
     println!("[focus] pedido (antes tenía el foco {:?})", foreground.0);
+}
+
+fn app_hwnd(app: &AppHandle, label: &str) -> Option<HWND> {
+    app.get_webview_window(label).and_then(|w| w.hwnd().ok())
 }
 
 // --- Monitor del dock ---------------------------------------------------------------------------
@@ -1045,9 +1163,14 @@ async fn taskbar_reserve(app: AppHandle, thickness: f64) {
 /// menú Inicio (con su búsqueda) encima de la barra. Ctrl+Esc, o «Menú Inicio de Windows» en el
 /// buscador, siguen abriéndolo
 #[tauri::command]
-async fn taskbar_press(app: AppHandle, action: String) -> bool {
+async fn taskbar_press(app: AppHandle, window: WebviewWindow, action: String) -> bool {
     if (action == "search" || action == "start") && app.state::<Arc<Search>>().replaces_windows() {
-        on_shortcut(&app, "palette");
+        // Desde la barra del monitor principal, encima de ella; desde la de otro monitor, en el dock
+        if window.label() == desk::LABEL {
+            on_shortcut(&app, "palette");
+        } else {
+            shortcut_in_dock(&app, "palette");
+        }
         return true;
     }
     app.state::<Arc<Taskbar>>().press(&action)
@@ -1359,6 +1482,32 @@ async fn search_icon(app: AppHandle, path: String) -> Value {
 /// acción no lo necesita. Si estaba oculto
 /// desde la bandeja, vuelve a verse: si no, el atajo no haría nada visible
 fn on_shortcut(app: &AppHandle, action: &str) {
+    if action == "palette" {
+        if let Some(desk) = palette_window(app) {
+            take_focus(&desk, &app.state::<PreviousForeground>());
+            let _ = app.emit_to(desk::LABEL, "dock:shortcut", action);
+            return;
+        }
+    }
+    shortcut_in_dock(app, action);
+}
+
+/// Dónde sale el buscador: encima de la barra de tareas, en la ventana del escritorio (el monitor
+/// principal), como el de Windows. En el dock (el otro monitor) si esa ventana no está o si en el
+/// principal hay una app o un juego en pantalla completa: así no sale encima de lo que ves
+fn palette_window(app: &AppHandle) -> Option<WebviewWindow> {
+    let window = app.get_webview_window(desk::LABEL)?;
+    let monitors = display::monitors();
+    let primary = desk::target(&monitors)?;
+    if taskbar::fullscreen_on(&primary.bounds, std::process::id()) {
+        println!("[buscador] pantalla completa en el monitor principal: se abre en el dock");
+        return None;
+    }
+    Some(window)
+}
+
+/// El atajo, en el dock
+fn shortcut_in_dock(app: &AppHandle, action: &str) {
     set_dock_hidden(app, false);
     if let Some(window) = app.get_webview_window(DOCK) {
         take_focus(&window, &app.state::<PreviousForeground>());
@@ -1641,7 +1790,19 @@ pub fn run() {
             hue_scan,
             updater_get,
             updater_check,
-            updater_install
+            updater_install,
+            ai_api_info,
+            ai_api_set,
+            ai_api_regenerate,
+            ai_api_publish,
+            ai_api_preview,
+            ai_notify_result,
+            processes_top,
+            saver_get,
+            saver_set,
+            saver_show,
+            saver_hide,
+            saver_info
         ])
         .setup(|app| {
             let app_data = app.path().data_dir()?;
@@ -1722,6 +1883,14 @@ pub fn run() {
             let deck = Deck::new(&app_data, deck::System::new(app.handle().clone(), deck_dock));
             let handle = app.handle().clone();
             app.manage(remote::start(&app_data, Arc::clone(&share), Arc::clone(&deck), hue, move |n| notifications::push(&handle, &n)));
+            // La IA local: lee el estado y manda avisos, que decide el dock (useAiNotifications)
+            let processes = Arc::new(processes::Processes::default());
+            let ai = app.handle().clone();
+            app.manage(ai_api::start(&app_data, Arc::clone(&processes), move |n| {
+                let _ = ai.emit_to(DOCK, "dock:ai-notification", n);
+            }));
+            app.manage(processes);
+            app.manage(screensaver::start(app.handle().clone(), &app_data));
             app.manage(share);
             app.manage(deck);
             app.manage(alert::Alerts::default());
@@ -1750,7 +1919,7 @@ pub fn run() {
                 known,
                 move || on_shortcut(&open, "palette"),
                 move |state| {
-                    emit_views(&changed, "dock:search", state);
+                    emit_search(&changed, state);
                 },
             ));
             app.manage(WindowListUsers::default());
@@ -1810,6 +1979,11 @@ pub fn run() {
                 if label == desk::LABEL {
                     if let Some(desk) = app.try_state::<Arc<Desk>>() {
                         desk.closed();
+                    }
+                }
+                if screensaver::is_saver(label) {
+                    if let Some(saver) = app.try_state::<Arc<screensaver::Screensaver>>() {
+                        saver.closed(label);
                     }
                 }
                 // La del escritorio también lleva una barra de tareas
