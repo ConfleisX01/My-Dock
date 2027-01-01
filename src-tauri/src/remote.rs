@@ -75,6 +75,29 @@ fn is_loopback(ip: IpAddr) -> bool {
     }
 }
 
+/// HMAC-SHA256 (RFC 2104)
+fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut block = [0u8; 64];
+    if key.len() > 64 {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let pad = |byte: u8| block.map(|b| b ^ byte);
+    let inner = Sha256::new().chain_update(pad(0x36)).chain_update(message).finalize();
+    let outer = Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&outer);
+    out
+}
+
+/// Lo que responde /hello: prueba que esta PC sabe el token sin enseñarlo. Lleva la IP de la PC
+/// para que otro equipo no pueda pasarle al teléfono la respuesta de esta (y quedarse los avisos)
+fn hello_proof(token: &str, nonce: &str, ip: &str) -> String {
+    hmac_sha256(token.as_bytes(), format!("my-dock-hello:{nonce}:{ip}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Comparación en tiempo constante (como crypto.timingSafeEqual)
 pub(crate) fn safe_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
@@ -340,6 +363,21 @@ fn handle(
             .with_header(h("Content-Security-Policy", PAGE_CSP));
         let _ = req.respond(res);
         return;
+    }
+
+    // 2b) El teléfono busca la PC por la red si cambió su IP (la app prueba las de su red): sin
+    //     token, pero sin darlo; responde con la prueba de que lo sabe (`hello_proof`)
+    if *req.method() == Method::Get && path == "/hello" {
+        if !limiter.allow(remote) {
+            return respond_empty(req, 429);
+        }
+        let nonce = query_param(req.url(), "nonce").unwrap_or("");
+        if !(16..=64).contains(&nonce.len()) || !nonce.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return respond_json(req, 400, json!({ "error": "Falta nonce (16 a 64 letras o números)" }));
+        }
+        let ip = local_address().map(|ip| ip.to_string()).unwrap_or_default();
+        let proof = hello_proof(token, nonce, &ip);
+        return respond_json(req, 200, json!({ "app": "my-dock", "ip": ip, "port": PORT, "proof": proof }));
     }
 
     // 3) Compartir (imágenes, textos, portapapeles): con token siempre, también desde la propia PC
@@ -968,5 +1006,36 @@ mod tests {
         assert!((0..RATE_LIMIT).all(|_| limiter.allow(ip)));
         assert!(!limiter.allow(ip));
         assert!(limiter.allow("192.168.1.6".parse().unwrap()));
+    }
+
+    #[test]
+    fn hello_proves_the_token_without_giving_it() {
+        // RFC 4231, caso 2
+        let mac: String = hmac_sha256(b"Jefe", b"what do ya want for nothing?").iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(mac, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        // Clave más larga que el bloque (RFC 4231, caso 6)
+        let mac: String = hmac_sha256(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First").iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(mac, "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+        let proof = hello_proof("token-de-ejemplo-0000", "nonce-de-prueba-0001", "10.0.0.2");
+        assert_eq!(proof.len(), 64);
+        assert!(!proof.contains("token"));
+        assert_ne!(proof, hello_proof("token-de-ejemplo-0000", "nonce-de-prueba-0001", "10.0.0.3"));
+        assert_ne!(proof, hello_proof("otro-token-de-ejemplo", "nonce-de-prueba-0001", "10.0.0.2"));
+
+        // Por HTTP, sin token: la prueba con la IP que dice tener y nada del token
+        let dir = temp_dir("hello");
+        let (addr, _) = spawn_server(Share::new(&dir, crate::share::tests::folders(&dir), |_| {}, |_| {}));
+        let (code, body) = get(addr, "/hello?nonce=abcdefghijklmnop0123");
+        assert_eq!(code, 200);
+        let reply: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply["app"], "my-dock");
+        assert_eq!(reply["port"], PORT);
+        let ip = reply["ip"].as_str().unwrap();
+        assert_eq!(reply["proof"], hello_proof(TOKEN, "abcdefghijklmnop0123", ip));
+        assert!(!body.contains(TOKEN));
+        assert_eq!(get(addr, "/hello").0, 400);
+        assert_eq!(get(addr, "/hello?nonce=corto").0, 400);
+        assert_eq!(get(addr, "/hello?nonce=abcdefghijklmnop%3Cscript%3E").0, 400);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
